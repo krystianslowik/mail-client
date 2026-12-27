@@ -2,13 +2,22 @@ import Foundation
 
 /// Syncs one account. The server is the source of truth; queued local changes are kept apart.
 public actor SyncEngine {
+    /// Reported after each saved page of a full sync.
+    public struct Progress: Sendable {
+        public var phase: SyncState.Phase
+        public var processed: Int
+    }
+
+    private let progress: @Sendable (Progress) -> Void
     private let accountID: String
     private let store: MailStore
     private let client: GmailClient
     private let pageSize: Int
     private let parallel = 8
 
-    public init(accountID: String, store: MailStore, client: GmailClient, pageSize: Int = 100) {
+    public init(accountID: String, store: MailStore, client: GmailClient, pageSize: Int = 100,
+                progress: @escaping @Sendable (Progress) -> Void = { _ in }) {
+        self.progress = progress
         self.accountID = accountID
         self.store = store
         self.client = client
@@ -46,7 +55,7 @@ public actor SyncEngine {
             do {
                 try await incremental(since: history)
                 return
-            } catch GmailError.notFound {
+            } catch GmailError.historyExpired {
                 // The cursor expired. This is a normal path, not a failure.
                 _ = try await start()
             }
@@ -68,6 +77,7 @@ public actor SyncEngine {
     private func full(_ sync: SyncState.FullSync) async throws {
         var phase = sync.phase
         var token = sync.pageToken
+        var processed = 0 // in this run, per phase
         while true {
             let list: GmailClient.MessageList
             do {
@@ -81,9 +91,14 @@ public actor SyncEngine {
             let done = try store.ids(accountID, among: ids, generation: sync.generation)
             let messages = try await fetch(ids.filter { !done.contains($0) },
                                            format: phase == .recent ? .full : .metadata)
+            processed += ids.count
+            progress(Progress(phase: phase, processed: processed))
             token = list.nextPageToken
             let finished = token == nil && phase == .all
-            if token == nil { phase = .all }
+            if token == nil {
+                phase = .all
+                processed = 0
+            }
             try store.savePage(accountID, messages: messages, generation: sync.generation,
                                nextPhase: phase, nextPageToken: token)
             if finished { break }
@@ -120,9 +135,13 @@ public actor SyncEngine {
         var messages: [Message] = []
         for item in try await raw(ids, format: format) {
             let client = client
-            messages.append(try await MIME.message(from: item, includeBody: format == .full) {
-                try await client.attachmentData(message: item.id, attachment: $0)
-            })
+            do {
+                messages.append(try await MIME.message(from: item, includeBody: format == .full) {
+                    try await client.attachmentData(message: item.id, attachment: $0)
+                })
+            } catch GmailError.notFound {
+                // Deleted between the two requests.
+            }
         }
         return messages
     }

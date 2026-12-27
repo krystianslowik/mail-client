@@ -2,6 +2,8 @@ import Foundation
 
 public enum GmailError: Error, Equatable {
     case notFound
+    /// The history cursor is too old: a full sync is needed.
+    case historyExpired
     case badRequest(String)
     case http(Int, String)
 }
@@ -59,7 +61,7 @@ public struct GmailClient: Sendable {
     func history(since: String, pageToken: String?) async throws -> History {
         var items = [("startHistoryId", since), ("maxResults", "500")]
         if let pageToken { items.append(("pageToken", pageToken)) }
-        return try await get("/history", items)
+        do { return try await get("/history", items) } catch GmailError.notFound { throw GmailError.historyExpired }
     }
 
     enum Format: String { case full, metadata, minimal }

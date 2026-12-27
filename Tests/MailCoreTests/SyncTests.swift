@@ -187,6 +187,19 @@ struct SyncTests {
         #expect(try store.search("  ").isEmpty)
     }
 
+    @Test func missingBodyPartIsNotAnExpiredCursor() async throws {
+        seed(1)
+        try await engine().sync()
+        gmail.requests = []
+        gmail.deliver(.init(id: "m2", thread: "t2", bodyInAttachment: true))
+        gmail.deliver(.init(id: "m3", thread: "t3"))
+        gmail.intercept = { $0.contains("/attachments/") ? 404 : nil }
+        try await engine().sync()
+        #expect(!gmail.requests.contains("/profile"))
+        #expect(try store.syncState("me").historyID == String(gmail.historyID))
+        #expect(try inbox() == ["t1", "t3"])
+    }
+
     @Test func inboxStaysFastOnALargeMailbox() throws {
         let messages = (0..<20_000).map {
             Message(id: "m\($0)", threadID: "t\($0 / 3)", date: Date(timeIntervalSince1970: Double($0)),

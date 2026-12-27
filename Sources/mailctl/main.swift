@@ -72,12 +72,17 @@ case "accounts":
 case "sync":
     let oauth = try oauth()
     var failed = false
+    print("First sync can take long. Ctrl-C is safe: the next run resumes.")
     for account in try store.accounts() {
         let client = GmailClient(transport: transport,
                                  tokens: AccountTokens(accountID: account.id, oauth: oauth, store: tokens))
         do {
             print("\(account.email): syncing")
-            try await SyncEngine(accountID: account.id, store: store, client: client).sync()
+            try await SyncEngine(accountID: account.id, store: store, client: client) { p in
+                let what = p.phase == .recent ? "recent mail with bodies" : "all mail, headers"
+                print("  \(what): \(p.processed)")
+                fflush(stdout)
+            }.sync()
             print("\(account.email): done")
         } catch {
             // One broken account does not stop the others.

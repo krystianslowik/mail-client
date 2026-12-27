@@ -11,6 +11,7 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
         var from = "Ala <ala@example.com>"
         var body = "treść"
         var recent = true
+        var bodyInAttachment = false
     }
 
     private let lock = NSLock()
@@ -99,7 +100,9 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
                 if query["format"] == "full" {
                     let data = Data(m.body.utf8).base64EncodedString()
                         .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
-                    payload["body"] = ["data": data, "size": m.body.utf8.count]
+                    payload["body"] = m.bodyInAttachment
+                        ? ["attachmentId": "body", "size": m.body.utf8.count]
+                        : ["data": data, "size": m.body.utf8.count]
                 }
                 result["payload"] = payload
             }
