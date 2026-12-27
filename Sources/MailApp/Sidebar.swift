@@ -41,7 +41,10 @@ final class SidebarView: NSView {
                     let parent = String(title[..<slash])
                     if parent != group {
                         group = parent
-                        column.add(heading(parent, weight: .medium), gap: 4)
+                        // No heading when the parent is a label with its own row.
+                        if !section.items.contains(where: { $0.title == parent }) {
+                            column.add(heading(parent, weight: .medium), gap: 4)
+                        }
                     }
                     title = String(title[title.index(after: slash)...])
                     indent = 12
@@ -70,7 +73,7 @@ final class SidebarView: NSView {
     }
 
     private func row(_ item: SidebarItem, title: String, indent: CGFloat) -> Fixed {
-        let row = Fixed.make(32, label: item.title, action: { [model] in model.go(item.target) }) { bounds in
+        let row = Fixed.make(32, label: item.title, action: { [model] in model.activate(item) }) { bounds in
             if item.selected { Draw.box(bounds, radius: 10, fill: Theme.current) }
             var x: CGFloat = 10 + indent
             if case .account = item.target {

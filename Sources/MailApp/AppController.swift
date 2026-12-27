@@ -18,6 +18,7 @@ final class AppController: NSObject {
     private let tokens = KeychainTokenStore()
     private var engines: [String: SyncEngine] = [:]
     private var requestedBodies: Set<String> = []
+    private var running: Set<String> = []
     private var readTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
     private var syncTask: Task<Void, Never>?
@@ -161,8 +162,10 @@ final class AppController: NSObject {
     /// One engine per account, so overlapping syncs share a run.
     private func engine(_ accountID: String) throws -> SyncEngine {
         if let engine = engines[accountID] { return engine }
-        let engine = SyncEngine(accountID: accountID, store: model.store, client: try client(accountID)) { [weak self] _ in
-            Task { @MainActor in self?.model.reload() }
+        let engine = SyncEngine(accountID: accountID, store: model.store, client: try client(accountID)) { [weak self] progress in
+            Task { @MainActor in
+                if self?.running.contains(accountID) == true { self?.model.setSyncProgress(accountID, progress.processed) }
+            }
         }
         engines[accountID] = engine
         return engine
@@ -170,14 +173,17 @@ final class AppController: NSObject {
 
     private func syncAll() {
         for account in model.accounts {
+            running.insert(account.id)
             Task { [weak self] in
+                defer { self?.running.remove(account.id) }
                 do {
                     try await self?.engine(account.id).sync()
                     self?.model.reportProblem(nil)
-                    self?.model.reload()
+                    self?.model.setSyncProgress(account.id, nil)
                 } catch AuthError.reauthorizationRequired {
-                    self?.model.reload()
+                    self?.model.setSyncProgress(account.id, nil)
                 } catch {
+                    self?.model.setSyncProgress(account.id, nil)
                     self?.model.reportProblem("\(account.email): brak synchronizacji (\(error.localizedDescription))")
                 }
             }

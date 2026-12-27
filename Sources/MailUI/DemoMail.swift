@@ -3,6 +3,19 @@ import MailCore
 
 /// Fictional mail for `--demo`, snapshots and tests. Nothing here is real.
 public enum DemoMail {
+    /// Wider than the reading column, like real newsletters.
+    private static let newsletter = """
+        <html><body style="margin:0;font-family:-apple-system,sans-serif">
+        <table width="640" cellpadding="0" cellspacing="0" style="font-size:14px;line-height:1.55">
+        <tr><td style="background:#2F3B33;color:#fff;padding:18px 24px;font-size:20px;font-weight:700">Tygodnik Kolejowy</td></tr>
+        <tr><td style="padding:20px 24px">
+        <img src="https://example.org/tracking.png" width="592" height="120" alt="Zablokowany obrazek">
+        <p><b>Nocne pociągi wracają na dłużej</b></p>
+        <p>Przewoźnicy zapowiadają więcej połączeń nocnych od wiosny. Rozkład obejmie także trasy górskie i nadmorskie, a bilety trafią do sprzedaży w lutym.</p>
+        <p style="text-align:right"><a href="https://example.org/issue">Czytaj cały numer</a></p>
+        </td></tr></table></body></html>
+        """
+
     public static func store(now: Date = Date()) throws -> MailStore {
         let store = try MailStore()
         let accounts = [("praca", "praca@example.com"), ("prywatne", "prywatne@example.com"),
@@ -74,7 +87,7 @@ public enum DemoMail {
                 attachment: ("faktura-12.pdf", 98_304))
         try add("prywatne", "t6", 28, ("Tygodnik Kolejowy", "news@example.org"), "Nocne pociągi wracają na dłużej",
                 "Przewoźnicy zapowiadają więcej połączeń nocnych.",
-                html: "<html><body style=\"margin:0;font-family:-apple-system,sans-serif\"><div style=\"background:#2F3B33;color:#fff;padding:18px 24px;font-size:20px;font-weight:700\">Tygodnik Kolejowy</div><div style=\"padding:20px 24px;font-size:14px;line-height:1.55\"><img src=\"https://example.org/tracking.png\" width=\"560\" height=\"120\" alt=\"Zablokowany obrazek\"><p><b>Nocne pociągi wracają na dłużej</b></p><p>Przewoźnicy zapowiadają więcej połączeń nocnych od wiosny.</p><p><a href=\"https://example.org/issue\">Czytaj cały numer</a></p></div></body></html>")
+                html: newsletter)
         try add("prywatne", "t7", 75, ("Igor Maj", "igor@example.com"), "Klucze do piwnicy",
                 "Zostawiłem klucze u sąsiadki spod czwórki.")
         try add("praca", "t8", 120, ("Babcia Halina", "halina@example.com"), "Obiad w niedzielę",

@@ -50,7 +50,7 @@ extension MailModel {
             return search.trimmingCharacters(in: .whitespaces).isEmpty
                 ? "Wpisz nazwisko, temat albo słowo z treści" : "Brak wyników. Spróbuj innego słowa."
         }
-        return "Nic nie czeka w: \(title)"
+        return syncStatus == nil ? "Nic nie czeka w: \(title)" : "Pobieram pocztę…"
     }
 
     public func isOwn(_ address: Address, _ accountID: String) -> Bool {
@@ -96,5 +96,13 @@ extension MailModel {
         let months = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"]
         if parts.year == calendar.component(.year, from: today) { return "\(parts.day!) \(months[parts.month! - 1])" }
         return String(format: "%d.%02d.%d", parts.day!, parts.month!, parts.year!)
+    }
+}
+
+public enum Plural {
+    public static func earlierMessages(_ count: Int) -> String {
+        if count == 1 { return "1 wcześniejsza wiadomość" }
+        let few = (2...4).contains(count % 10) && !(12...14).contains(count % 100)
+        return "\(count) " + (few ? "wcześniejsze wiadomości" : "wcześniejszych wiadomości")
     }
 }

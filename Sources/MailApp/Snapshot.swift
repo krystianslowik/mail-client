@@ -10,6 +10,8 @@ enum Snapshot {
         var dark = false
         var size = NSSize(width: 1280, height: 800)
         var setup: (MailModel) -> Void = { _ in }
+        /// Applied after the content has loaded.
+        var resize: NSSize?
     }
 
     static let scenarios: [Scenario] = [
@@ -17,6 +19,11 @@ enum Snapshot {
         Scenario(name: "main-dark", dark: true),
         Scenario(name: "long-thread") { $0.open(ThreadKey("praca", "t4"), byUser: false) },
         Scenario(name: "newsletter") { $0.open(ThreadKey("prywatne", "t6"), byUser: false) },
+        Scenario(name: "newsletter-small", size: NSSize(width: 760, height: 520)) {
+            $0.open(ThreadKey("prywatne", "t6"), byUser: false)
+        },
+        Scenario(name: "newsletter-resized", setup: { $0.open(ThreadKey("prywatne", "t6"), byUser: false) },
+                 resize: NSSize(width: 760, height: 520)),
         Scenario(name: "search") { $0.startSearch("zielinska") },
         Scenario(name: "folders", dark: true) { $0.show(.folders) },
         Scenario(name: "commands") { $0.show(.commands) },
@@ -39,6 +46,11 @@ enum Snapshot {
             controller.root.layoutSubtreeIfNeeded()
             scenario.setup(model)
             try await Task.sleep(for: .seconds(2))
+            if let size = scenario.resize {
+                controller.window.setContentSize(size)
+                controller.root.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .seconds(2))
+            }
             controller.root.layoutSubtreeIfNeeded()
             try await png(of: controller, to: folder.appendingPathComponent("\(scenario.name).png"))
             controller.window.orderOut(nil)

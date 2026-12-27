@@ -163,6 +163,25 @@ struct ModelTests {
         #expect(h.model.sidebar[0].items[0].count == 2)
     }
 
+    @Test func polishPlurals() {
+        #expect(Plural.earlierMessages(2) == "2 wcześniejsze wiadomości")
+        #expect(Plural.earlierMessages(5) == "5 wcześniejszych wiadomości")
+        #expect(Plural.earlierMessages(12) == "12 wcześniejszych wiadomości")
+        #expect(Plural.earlierMessages(22) == "22 wcześniejsze wiadomości")
+    }
+
+    @Test func syncStatusAndRelogin() throws {
+        let h = try Harness()
+        h.model.setSyncProgress("praca", 300)
+        #expect(h.model.syncStatus?.hasPrefix("Synchronizuję: 300") == true)
+        h.model.setSyncProgress("praca", nil)
+        #expect(h.model.syncStatus == nil)
+        try h.model.store.setNeedsLogin("praca", true)
+        h.model.reload()
+        h.model.activate(h.model.sidebar.last!.items.first { $0.warning }!)
+        #expect(h.effects.contains(.addAccount))
+    }
+
     @Test func dates() throws {
         let h = try Harness()
         var calendar = Calendar(identifier: .gregorian)

@@ -10,6 +10,8 @@ final class HTMLView: NSView, Sizing, WKNavigationDelegate {
 
     private(set) var web: Web?
     private var contentHeight: CGFloat = 120
+    private var loaded = false
+    private var measuredWidth: CGFloat = 0
     private let html: String
     private let images: Bool
     var onHeight: () -> Void = {}
@@ -44,7 +46,8 @@ final class HTMLView: NSView, Sizing, WKNavigationDelegate {
         addSubview(web)
         // Second line of defence; a policy inside the mail can only tighten it.
         let source = images ? "https: data:" : "data:"
-        let policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src \(source)\">"
+        // Our doctype first: anything before the mail's own would switch to quirks mode.
+        let policy = "<!DOCTYPE html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src \(source)\">"
         web.loadHTMLString(policy + html, baseURL: nil)
     }
 
@@ -55,6 +58,28 @@ final class HTMLView: NSView, Sizing, WKNavigationDelegate {
     override func layout() {
         super.layout()
         web?.frame = bounds
+        if loaded && abs(bounds.width - measuredWidth) > 0.5 { fit() }
+    }
+
+    /// Wide mail is scaled down to the column; then the height follows.
+    private func fit() {
+        guard let web, bounds.width > 0 else { return }
+        let width = bounds.width
+        measuredWidth = width
+        web.pageZoom = 1
+        // A short view lets scrollHeight shrink again.
+        web.frame = NSRect(x: 0, y: 0, width: width, height: 10)
+        web.evaluateJavaScript("document.documentElement.scrollWidth") { [weak self, weak web] value, _ in
+            guard let self, let web, self.measuredWidth == width, let content = value as? Double else { return }
+            let zoom = min(1, width / max(CGFloat(content), 1))
+            web.pageZoom = zoom
+            web.evaluateJavaScript("document.body.getBoundingClientRect().bottom") { [weak self] value, _ in
+                guard let self, self.measuredWidth == width, let bottom = value as? Double else { return }
+                self.contentHeight = max(40, ceil(CGFloat(bottom) * zoom) + 8)
+                self.web?.frame = NSRect(x: 0, y: 0, width: width, height: self.contentHeight)
+                self.onHeight()
+            }
+        }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
@@ -67,11 +92,8 @@ final class HTMLView: NSView, Sizing, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        // Page scripts are off; this is the app asking.
-        webView.evaluateJavaScript("document.documentElement.scrollHeight") { [weak self] value, _ in
-            guard let self, let height = value as? Double else { return }
-            self.contentHeight = max(40, CGFloat(height))
-            self.onHeight()
-        }
+        // Page scripts are off; the measuring is the app asking.
+        loaded = true
+        fit()
     }
 }

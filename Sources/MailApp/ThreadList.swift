@@ -86,6 +86,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate {
         column.removeAll()
         column.insets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
         rows = [:]
+        if let status = model.syncStatus { column.add(Paragraph.make(status, size: 12, color: Theme.ink2), gap: 0) }
         for thread in model.threads {
             let row = makeRow(thread)
             rows[thread.key] = row

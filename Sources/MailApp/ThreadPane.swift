@@ -85,8 +85,8 @@ final class ThreadPaneView: NSView {
         (toolbarLeft + toolbarRight).forEach { $0.removeFromSuperview() }
         toolbarLeft = []
         toolbarRight = []
-        guard thread != nil, model.marked.isEmpty else { return }
-        if compact {
+        guard thread != nil else { return }
+        if compact && model.marked.isEmpty {
             toolbarLeft.append(Buttons.make("Lista", key: narrow ? nil : "Esc", symbol: "chevron.left", kind: .quiet) { [model] in
                 model.back()
             })
@@ -100,7 +100,7 @@ final class ThreadPaneView: NSView {
         toolbarLeft.append(Buttons.make("Etykiety", key: narrow ? nil : "L", symbol: "tag") { [model] in
             model.show(.labels)
         })
-        if !narrow {
+        if !narrow && model.marked.isEmpty {
             toolbarRight.append(Buttons.make("Otwórz w Gmailu", symbol: "arrow.up.forward", kind: .main) { [model] in
                 model.openInGmail()
             })
@@ -164,7 +164,7 @@ final class ThreadPaneView: NSView {
     }
 
     private func gapRow(_ count: Int) -> Fixed {
-        let title = "\(count) wcześniejsze wiadomości"
+        let title = Plural.earlierMessages(count)
         return Fixed.make(44, label: title, action: { [model] in model.revealGap() }) { bounds in
             Theme.line.setFill()
             NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
@@ -201,10 +201,11 @@ final class ThreadPaneView: NSView {
         guard expanded else { return }
 
         let body = Column()
-        body.insets = NSEdgeInsets(top: 2, left: 44, bottom: 20, right: 0)
         let html = message.bodyHTML ?? ""
         let lower = html.lowercased()
         let rich = ["<img", "<table", "<a "].contains { lower.contains($0) }
+        // Designed mail gets the full column width.
+        body.insets = NSEdgeInsets(top: 2, left: rich && HTMLView.isAvailable ? 0 : 44, bottom: 20, right: 0)
         if rich && HTMLView.isAvailable {
             let images = showImages.contains(message.id)
             let cacheKey = "\(message.id)|\(images)"

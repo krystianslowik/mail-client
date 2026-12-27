@@ -198,6 +198,25 @@ public final class MailModel {
         reload()
     }
 
+    /// A sidebar row was clicked. An account that lost access asks to sign in again.
+    public func activate(_ item: SidebarItem) {
+        if item.warning { onEffect(.addAccount) }
+        go(item.target)
+    }
+
+    /// Messages downloaded so far by running syncs, per account.
+    private var syncing: [String: Int] = [:]
+
+    public var syncStatus: String? {
+        syncing.isEmpty ? nil : "Synchronizuję: \(syncing.values.reduce(0, +)). Szukanie będzie pełne po zakończeniu."
+    }
+
+    /// `count` is nil when the account's sync ends.
+    public func setSyncProgress(_ accountID: String, _ count: Int?) {
+        syncing[accountID] = count
+        reload()
+    }
+
     public func toggleSidebar() {
         sidebarVisible.toggle()
         onChange()
