@@ -218,61 +218,6 @@ def side_c(t, o):
              f'<span style="font-size:11px;color:{t["ink2"]};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">k.kowalska@firma.example</span></span>{ico("down", 14)}</div>')
     return (f'<aside style="width:240px;flex:none;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:4px 10px 0 2px;min-height:0;height:100%">{body}</aside>')
 
-# --- B+C: account rail from B, work-first panel from C ------------------------------
-def side_bc(t, o):
-    cur = o.get('acc', 'praca')
-    accounts = o.get('accounts', ['all', 'praca', 'prywatne', 'projekt'])
-    head_row = (f'<div style="display:flex;align-items:center;height:30px;flex:none;gap:2px;color:{t["ink2"]};padding-right:6px">'
-                f'{lights(t)}<span style="flex:1"></span>' + icon_btn(t, 'search', label='Polecenia ⌘K')
-                + f'<span role="button" aria-label="Nowa wiadomość (C)" style="width:28px;height:28px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:{t["f1"]}">{ico("compose")}</span>'
-                + f'<span style="width:28px;height:28px;display:flex;align-items:center;justify-content:center">{ico("side")}</span></div>')
-    rail = '<div style="width:44px;flex:none;display:flex;flex-direction:column;align-items:center;gap:6px">'
-    for a in accounts:
-        on = a == cur
-        dot = (f'<b aria-label="wymaga logowania" style="position:absolute;right:1px;top:1px;width:8px;height:8px;border-radius:50%;background:{t["main"]}"></b>') if a == o.get('warn') else ''
-        rail += (f'<span aria-label="Konto {NAMES[a]}" style="position:relative;width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;'
-                 f'background:{t["cur"] if on else "transparent"};box-shadow:{t["sh"] if on else "none"}">{acct(a, 26, 8)}{dot}</span>')
-    rail += (f'<span aria-label="Dodaj konto" style="width:38px;height:32px;display:flex;align-items:center;justify-content:center;color:{t["ink2"]}">{ico("plus")}</span>'
-             '<span style="flex:1"></span>' + icon_btn(t, 'gear', label='Ustawienia') + '</div>')
-
-    cells = ''
-    for name, icon, n in SPLITS[:3]:
-        on = name == 'Klienci'
-        cells += (f'<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;box-sizing:border-box;border-radius:12px;padding:8px;'
-                  f'background:{t["cur"] if on else t["f0"]};box-shadow:{t["sh"] if on else "none"}">'
-                  f'<div style="display:flex;justify-content:space-between;align-items:center">{ico(icon)}<b style="font-size:15px;font-weight:600">{n or ""}</b></div>'
-                  f'<span style="font-size:12px;font-weight:{600 if on else 500};white-space:nowrap">{name}</span></div>')
-    body = f'<div style="display:flex;gap:4px;flex:none;margin-bottom:3px">{cells}</div>'
-    for name, icon, n in SPLITS[3:]:
-        body += row(t, name, icon, n, h=27, color=t['ink2'])
-    body += head(t, 'Etykiety', ico('plus', 12))
-    firms, flat = o.get('firms', FIRMS), o.get('labels', LABELS)
-    # past a few, the rest folds away so that folders stay on screen
-    body += labels(t, firms[:5], flat[:3], h=27)
-    hidden = max(0, len(firms) - 5) + max(0, len(flat) - 3)
-    if hidden:
-        body += row(t, f'Jeszcze {hidden}', h=27, lead=ico('chev'), color=t['ink2'])
-    body += head(t, 'Foldery', ico('plus', 12))
-    for name, n in o.get('folders', FOLDERS):
-        body += row(t, name, 'folder', n, h=27)
-    body += head(t, 'Pozostałe', '', False)
-
-    foot = (f'<div style="display:flex;flex-direction:column;gap:1px;flex:none;padding:6px 0 8px;border-top:1px solid {t["line"]}">'
-            + automation(t, 28) + '</div>')
-    status = o.get('status')
-    if status:
-        foot = (f'<div style="display:flex;align-items:center;gap:8px;flex:none;border-radius:12px;background:{t["panel"]};padding:8px 8px 8px 12px;font-size:12px;line-height:1.35">'
-                f'<span style="flex:1;min-width:0">{status[0]}</span>'
-                f'<span style="flex:none;height:28px;display:flex;align-items:center;padding:0 12px;border-radius:8px;background:{t["f1"]};font-weight:600">{status[1]}</span></div>') + foot
-    title = o.get('title', NAMES[cur].capitalize())
-    sub = o.get('sub', 'k.kowalska@firma.example')
-    panel = (f'<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;box-sizing:border-box;padding:0 8px;border-radius:14px;background:{t["f0"]}">'
-             + account_title(t, title, sub).replace('padding:8px 10px 2px', 'padding:10px 8px 0')
-             + f'<div style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:1px;-webkit-mask-image:linear-gradient(#000 calc(100% - 24px),transparent)">{body}</div>'
-             + foot + '</div>')
-    return (f'<aside style="width:272px;flex:none;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:4px 8px 0 0;min-height:0;height:100%">'
-            + head_row + f'<div style="flex:1;min-height:0;display:flex;gap:4px">{rail}{panel}</div></aside>')
-
 # --- the rest of the window, the same in every variant ----------------------------
 MAILS = [('MZ', 'Marta, Ja', 3, 'Umowa z Norwidem: dwie poprawki przed podpisem', 'Prawnicy Norwida odesłali umowę. Zostały dwie rzeczy.', '9:42', True),
          ('TW', 'Tomek Wilk', 0, 'Borealis: okno wdrożeniowe w przyszłym tygodniu', 'Proponuję wtorek po 18:00, potrzebuję potwierdzenia.', '8:15', True),
@@ -354,14 +299,6 @@ for name, title, o in [
         ('Small', 'A: 760×520, pasek jako szuflada ([)', dict(drawer=True, size=(760, 520)))]:
     for dark in (False, True):
         BOARDS.append((f'SA{name}{"Dark" if dark else ""}', title + (', ciemny' if dark else ', jasny'), side_a, dark, o))
-
-for name, title, o in [
-        ('', 'B+C. Szyna kont i praca na wierzchu', {}),
-        ('Worst', 'B+C: 5 kont i długie nazwy', WORST),
-        ('Login', 'B+C: jedno konto wymaga logowania', dict(warn='prywatne', status=('Prywatne wylogowane', 'Zaloguj'))),
-        ('Small', 'B+C: 760×520, szuflada', dict(drawer=True, drawerW=290, size=(760, 520)))]:
-    for dark in (False, True):
-        BOARDS.append((f'SBC{name}{"Dark" if dark else ""}', title + (', ciemny' if dark else ', jasny'), side_bc, dark, o))
 
 PAGE = '<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>{t}</title><style>body{{margin:0}}</style></head><body>{b}</body></html>'
 DC = '''<!doctype html>
