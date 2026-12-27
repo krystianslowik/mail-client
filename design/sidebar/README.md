@@ -13,6 +13,9 @@ different, each account has its own tint (no blue) and symbol.
 Only direction A has the extra states (`SA*`): all accounts, worst case, closed sections, drag onto a folder,
 login needed, first sync, 760x520 drawer.
 
+B+C (`SBC*`): account rail from B, work-first panel from C. Three work splits are tiles, the other splits are rows.
+The panel shows five companies and three flat labels, then "Jeszcze N".
+
 Drawn here but not working in the app yet: compose, splits, rules, review queue, snooze, send later.
 
     python3 gen_sidebar.py && node render.js
