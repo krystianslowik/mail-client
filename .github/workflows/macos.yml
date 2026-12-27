@@ -1,0 +1,20 @@
+name: macos
+# macOS minutes on private repos are billed at a higher rate, so run only when code changes.
+on:
+  push:
+    paths: ["Sources/**", "Tests/**", "Package.swift", ".github/workflows/macos.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift build
+      - run: swift test
