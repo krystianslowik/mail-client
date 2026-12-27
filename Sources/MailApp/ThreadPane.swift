@@ -25,7 +25,7 @@ final class ThreadPaneView: NSView {
     private var showImages: Set<String> = []
     private(set) var htmlViews: [String: HTMLView] = [:]
     var compact = false
-    /// Too little room for key caps and the Gmail button; both stay in ⌘K.
+    /// Too little room for key caps; the shortcuts are listed in ⌘K.
     var narrow = false
     var leadingInset: CGFloat = 0
     var onLink: (URL) -> Void = { _ in }
@@ -102,8 +102,9 @@ final class ThreadPaneView: NSView {
         toolbarLeft.append(Buttons.make("Etykiety", key: narrow ? nil : "L", symbol: "tag") { [model] in
             model.show(.labels)
         })
-        if !narrow && model.marked.isEmpty {
-            toolbarRight.append(Buttons.make("Otwórz w Gmailu", symbol: "arrow.up.forward", kind: .main) { [model] in
+        // A rare action: a small dimmed icon, not the heavy button of the window.
+        if model.marked.isEmpty {
+            toolbarRight.append(Buttons.icon("arrow.up.forward", label: "Otwórz w Gmailu") { [model] in
                 model.openInGmail()
             })
         }
