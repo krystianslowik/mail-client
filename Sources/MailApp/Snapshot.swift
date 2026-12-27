@@ -30,6 +30,26 @@ enum Snapshot {
         Scenario(name: "multi") { $0.toggleMark(); $0.move(1); $0.toggleMark() },
         Scenario(name: "archived") { $0.archive() },
         Scenario(name: "small", size: NSSize(width: 760, height: 520)),
+        Scenario(name: "account") { $0.select(account: "praca") },
+        Scenario(name: "account-dark", dark: true) { $0.select(account: "prywatne") },
+        Scenario(name: "folder") { $0.go(to: .named("Umowy")) },
+        Scenario(name: "drawer", size: NSSize(width: 760, height: 520)) { $0.toggleSidebar() },
+        Scenario(name: "width-900", size: NSSize(width: 900, height: 800)),
+        Scenario(name: "width-1040", size: NSSize(width: 1040, height: 800)),
+        Scenario(name: "width-1600", size: NSSize(width: 1600, height: 800)),
+        Scenario(name: "signed-out") {
+            try? $0.store.setNeedsLogin("prywatne", true)
+            $0.reload()
+        },
+        Scenario(name: "many-labels") { model in
+            for number in 1...30 {
+                for account in model.accounts {
+                    try? model.store.addLabel(account.id, MailLabel(
+                        id: "T\(number)", name: "temat-o-bardzo-dlugiej-nazwie-\(number)", isSystem: false, kind: .label))
+                }
+            }
+            model.reload()
+        },
     ]
 
     static func run(directory: String) async throws {
@@ -53,8 +73,35 @@ enum Snapshot {
             }
             controller.root.layoutSubtreeIfNeeded()
             try await png(of: controller, to: folder.appendingPathComponent("\(scenario.name).png"))
+            report(controller, scenario.name)
             controller.window.orderOut(nil)
             print("snapshot \(scenario.name)")
+        }
+    }
+
+    /// Geometry and click targets, which the pictures cannot show.
+    private static func report(_ controller: AppController, _ name: String) {
+        let root = controller.root
+        func describe(_ view: NSView) -> String {
+            let frame = view.convert(view.bounds, to: root)
+            return "\(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height))"
+        }
+        print("snapshot \(name) window-buttons \(controller.windowButtons.map(describe)) card \(describe(root.list.superview!)) list \(Int(root.list.frame.width))")
+        guard controller.model.overlay == nil, let frameView = root.superview else { return }
+        var controls: [NSView] = controller.windowButtons
+        if !root.sidebar.isHidden { controls += root.sidebar.headerButtons }
+        // Under the drawer the card is covered on purpose.
+        if !controller.model.drawerOpen {
+            if !root.list.isHidden { controls += root.list.headerControls }
+            if !root.pane.isHidden { controls += root.pane.toolbarControls }
+        }
+        for control in controls where !control.isHidden {
+            let centre = control.convert(NSPoint(x: control.bounds.midX, y: control.bounds.midY), to: nil)
+            let hit = frameView.hitTest(centre)
+            if hit == nil || !(hit === control || hit!.isDescendant(of: control)) {
+                let title = control.accessibilityLabel() ?? "window button"
+                print("snapshot \(name) HIT-FAIL \(title) at \(describe(control)) got \(hit.map { String(describing: type(of: $0)) } ?? "nil")")
+            }
         }
     }
 
@@ -71,6 +118,17 @@ enum Snapshot {
             NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
             image.draw(in: NSRect(x: frame.minX, y: root.bounds.height - frame.maxY,
                                   width: frame.width, height: frame.height))
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        // The window buttons belong to the frame view, not to the content.
+        for button in controller.windowButtons where !button.isHidden {
+            guard let picture = button.bitmapImageRepForCachingDisplay(in: button.bounds) else { continue }
+            button.cacheDisplay(in: button.bounds, to: picture)
+            let frame = button.convert(button.bounds, to: root)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+            picture.draw(in: NSRect(x: frame.minX, y: root.bounds.height - frame.maxY,
+                                    width: frame.width, height: frame.height))
             NSGraphicsContext.restoreGraphicsState()
         }
         try bitmap.representation(using: .png, properties: [:])?.write(to: url)

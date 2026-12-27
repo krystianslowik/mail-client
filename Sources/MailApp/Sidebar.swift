@@ -2,95 +2,178 @@ import AppKit
 import MailCore
 import MailUI
 
+/// Account rail and the panel of the account, on the grid of design/sidebar.
+/// The view covers the window inset, the rail, the panel and the gap to the card.
 final class SidebarView: NSView {
+    private struct Signature: Equatable {
+        var rail: [RailAccount]
+        var title: String
+        var subtitle: String
+        var mailboxes: [SidebarRow]
+        var sections: [SidebarSection]
+        var notice: LoginNotice?
+    }
+
+    private typealias Grid = WindowLayout
     private let model: MailModel
     private let scroller = Scroller()
-    private var signature: [SidebarSection] = []
+    private let titleView = Canvas()
+    private var railViews: [NSView] = []
+    private var noticeView: NSView?
+    private var signature: Signature?
+    private(set) var headerButtons: [NSView] = []
 
     override var isFlipped: Bool { true }
+
+    private var panel: NSRect {
+        let x = CGFloat(Grid.inset + Grid.rail + Grid.railGap)
+        let top = CGFloat(Grid.inset + Grid.header)
+        return NSRect(x: x, y: top, width: CGFloat(Grid.panel), height: max(0, bounds.height - top - CGFloat(Grid.inset)))
+    }
 
     init(model: MailModel) {
         self.model = model
         super.init(frame: .zero)
+        headerButtons = [
+            Buttons.icon("magnifyingglass", label: "Polecenia (⌘K)") { [model] in model.show(.commands) },
+            Buttons.icon("sidebar.left", label: "Pasek boczny ([)") { [model] in model.toggleSidebar() },
+        ]
+        headerButtons.forEach(addSubview)
+        addSubview(titleView)
         addSubview(scroller)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    override func draw(_ dirtyRect: NSRect) {
+        Draw.box(panel, radius: CGFloat(Grid.panelRadius), fill: Theme.f0)
+    }
+
     override func layout() {
         super.layout()
-        // Room for the window buttons at the top.
-        scroller.frame = NSRect(x: 0, y: 30, width: bounds.width, height: max(0, bounds.height - 30))
+        let panel = panel, pad = CGFloat(Grid.padding), slot = CGFloat(Grid.slot)
+        // Centred on the same line as the list header and the window buttons.
+        let headY = CGFloat(Grid.inset + Grid.header / 2) - 14
+        headerButtons[1].frame.origin = NSPoint(x: panel.maxX - 28, y: headY)
+        headerButtons[0].frame.origin = NSPoint(x: panel.maxX - 58, y: headY)
+
+        var y = panel.minY + pad
+        for view in railViews {
+            view.frame = NSRect(x: CGFloat(Grid.inset) + (CGFloat(Grid.rail) - slot) / 2, y: y, width: slot, height: slot)
+            y += slot + 4
+        }
+        titleView.frame = NSRect(x: panel.minX, y: panel.minY + pad, width: panel.width, height: slot)
+        var bottom = panel.maxY - pad
+        if let noticeView {
+            noticeView.frame = NSRect(x: panel.minX + pad, y: bottom - 44, width: panel.width - 2 * pad, height: 44)
+            bottom -= 44 + pad
+        }
+        let top = titleView.frame.maxY + pad - CGFloat(Grid.rowGap)
+        scroller.frame = NSRect(x: panel.minX, y: top, width: panel.width, height: max(0, bottom - top))
     }
 
     func update() {
-        let sections = model.sidebar
-        guard sections != signature else { return }
-        signature = sections
+        let next = Signature(rail: model.rail, title: model.sidebarTitle, subtitle: model.sidebarSubtitle,
+                             mailboxes: model.mailboxRows, sections: model.sidebarSections, notice: model.loginNotice)
+        guard next != signature else { return }
+        signature = next
+        updateRail(next.rail)
+        updateTitle(next.title, next.subtitle)
+        updateRows(next)
+        updateNotice(next.notice)
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    private func updateRail(_ accounts: [RailAccount]) {
+        railViews.forEach { $0.removeFromSuperview() }
+        railViews = accounts.map { account in
+            let view = Canvas(label: "Konto \(account.name)", action: { [model] in model.select(account: account.id) }) { bounds in
+                if account.selected { Draw.raised(bounds, radius: CGFloat(Grid.slotRadius)) }
+                let mark = bounds.insetBy(dx: 6, dy: 6)
+                Draw.box(mark, radius: CGFloat(Grid.slotRadius) - 6, fill: account.slot.map(Theme.tint) ?? Theme.ownTint)
+                Draw.symbol(Theme.symbol(account.slot), in: mark, size: 13, color: .white)
+                if account.needsLogin {
+                    Draw.box(NSRect(x: bounds.maxX - 10, y: 2, width: 8, height: 8), radius: 4, fill: Theme.main)
+                }
+            }
+            view.toolTip = account.needsLogin ? "\(account.name): zaloguj ponownie" : account.name
+            return view
+        }
+        let add = Canvas(label: "Dodaj konto", action: { [model] in model.onEffect(.addAccount) }) { bounds in
+            Draw.symbol("plus", in: bounds, size: 13, color: Theme.ink2)
+        }
+        add.toolTip = "Dodaj konto"
+        railViews.append(add)
+        railViews.forEach(addSubview)
+    }
+
+    private func updateTitle(_ title: String, _ subtitle: String) {
+        titleView.painter = { bounds in
+            let width = bounds.width - 32
+            Draw.text(title, in: NSRect(x: 16, y: 2, width: width, height: 18), font: Theme.font(15, .semibold), color: Theme.ink)
+            Draw.text(subtitle, in: NSRect(x: 16, y: 22, width: width, height: 16), font: Theme.font(12), color: Theme.ink2)
+        }
+    }
+
+    private func updateRows(_ state: Signature) {
         let column = scroller.column
         column.removeAll()
-        column.insets = NSEdgeInsets(top: 6, left: 10, bottom: 10, right: 10)
-        column.add(searchRow())
-        for section in sections {
-            column.add(heading(section.title), gap: 12)
-            var group = ""
-            for item in section.items {
-                // "a/b" is shown as "b" under "a".
-                var title = item.title, indent: CGFloat = 0
-                if case .mailbox(.named) = item.target, let slash = title.lastIndex(of: "/") {
-                    let parent = String(title[..<slash])
-                    if parent != group {
-                        group = parent
-                        // No heading when the parent is a label with its own row.
-                        if !section.items.contains(where: { $0.title == parent }) {
-                            column.add(heading(parent, weight: .medium), gap: 4)
-                        }
-                    }
-                    title = String(title[title.index(after: slash)...])
-                    indent = 12
-                }
-                column.add(row(item, title: title, indent: indent), gap: 2)
-            }
+        let pad = CGFloat(Grid.padding), gap = CGFloat(Grid.rowGap)
+        column.insets = NSEdgeInsets(top: 0, left: pad, bottom: 0, right: pad)
+        for (index, row) in state.mailboxes.enumerated() {
+            column.add(view(row), gap: index == 0 ? 0 : gap)
+        }
+        for section in state.sections {
+            column.add(heading(section), gap: pad)
+            for row in section.rows { column.add(view(row), gap: gap) }
         }
         scroller.relayout()
     }
 
-    private func searchRow() -> Fixed {
-        Fixed.make(32, label: "Polecenia", action: { [model] in model.show(.commands) }) { bounds in
-            Draw.symbol("magnifyingglass", in: NSRect(x: 10, y: 0, width: 16, height: bounds.height), size: 12, color: Theme.ink2)
-            Draw.text("Polecenia", in: NSRect(x: 34, y: 0, width: 110, height: bounds.height),
-                      font: Theme.font(13, .medium), color: Theme.ink2)
-            let cap = NSRect(x: 34 + Draw.width("Polecenia", Theme.font(13, .medium)) + 8, y: 7, width: 30, height: 18)
-            Draw.box(cap, radius: 5, fill: Theme.f1)
-            Draw.text("⌘K", in: cap, font: Theme.font(11, .medium), color: Theme.ink2, align: .center)
+    private func heading(_ section: SidebarSection) -> Fixed {
+        Fixed.make(CGFloat(Grid.row), label: section.title, action: { [model] in model.toggleSection(section.title) }) { bounds in
+            let pad = CGFloat(Grid.padding)
+            Draw.text(section.title, in: NSRect(x: pad, y: 0, width: bounds.width - 40, height: bounds.height),
+                      font: Theme.font(12, .semibold), color: Theme.ink2)
+            Draw.symbol(section.open ? "chevron.down" : "chevron.right",
+                        in: NSRect(x: bounds.width - pad - 12, y: 0, width: 12, height: bounds.height), size: 9, color: Theme.ink2)
         }
     }
 
-    private func heading(_ title: String, weight: NSFont.Weight = .semibold) -> Fixed {
-        Fixed.drawing(22) { bounds in
-            Draw.text(title, in: bounds.insetBy(dx: 10, dy: 0), font: Theme.font(12, weight), color: Theme.ink2)
-        }
-    }
-
-    private func row(_ item: SidebarItem, title: String, indent: CGFloat) -> Fixed {
-        let row = Fixed.make(32, label: item.title, action: { [model] in model.activate(item) }) { bounds in
-            if item.selected { Draw.box(bounds, radius: 10, fill: Theme.current) }
-            var x: CGFloat = 10 + indent
-            if case .account = item.target {
-                Draw.box(NSRect(x: x + 4, y: bounds.midY - 4, width: 8, height: 8), radius: 4,
-                         fill: item.tint.map(Theme.tint) ?? Theme.ink2)
-                x += 26
+    private func view(_ row: SidebarRow) -> Fixed {
+        let view = Fixed.make(CGFloat(Grid.row), label: row.title, action: { [model] in
+            // On a group that is also a label, the chevron folds and the rest opens it.
+            model.activate(row)
+        }) { bounds in
+            let pad = CGFloat(Grid.padding)
+            if row.selected { Draw.raised(bounds, radius: CGFloat(Grid.rowRadius)) }
+            let quiet = row.kind == .more
+            var x = pad + (row.nested ? 16 + pad : 0)
+            let icon = NSRect(x: x, y: (bounds.height - 16) / 2, width: 16, height: 16)
+            if row.nested {
+                Draw.box(icon, radius: 5, fill: Theme.f1)
+                Draw.text(String(row.title.prefix(1)).uppercased(), in: icon, font: Theme.font(10, .bold),
+                          color: Theme.ink, align: .center)
+            } else {
+                Draw.symbol(Self.symbol(row), in: icon, size: 12, color: quiet ? Theme.ink2 : Theme.ink)
             }
-            let tail = item.warning ? "zaloguj" : (item.count > 0 ? String(item.count) : "")
-            Draw.text(title, in: NSRect(x: x, y: 0, width: bounds.width - x - 56, height: bounds.height),
-                      font: Theme.font(13, item.selected ? .semibold : .medium), color: Theme.ink)
-            Draw.text(tail, in: NSRect(x: bounds.width - 58, y: 0, width: 48, height: bounds.height),
-                      font: Theme.font(12, item.warning ? .semibold : .medium),
-                      color: item.warning ? Theme.ink : Theme.ink2, align: .right)
+            x += 16 + pad
+            let count = row.count > 0 ? String(row.count) : ""
+            let countWidth = count.isEmpty ? 0 : Draw.width(count, Theme.font(12, .medium))
+            Draw.text(row.title, in: NSRect(x: x, y: 0, width: bounds.width - x - pad - (countWidth > 0 ? countWidth + pad : 0), height: bounds.height),
+                      font: Theme.font(13, row.selected ? .semibold : .medium), color: quiet ? Theme.ink2 : Theme.ink)
+            Draw.text(count, in: NSRect(x: bounds.width - pad - countWidth - 2, y: 0, width: countWidth + 2, height: bounds.height),
+                      font: Theme.font(12, .medium), color: Theme.ink2, align: .right)
         }
-        if case .mailbox(.named(let name)) = item.target {
-            let isFolder = model.names(.folder).contains(name)
-            row.contextMenu = { [model] in
+        if case .group = row.kind, row.target != nil {
+            let chevron = Canvas(label: "Zwiń \(row.title)", action: { [model] in model.toggleGroup(row) })
+            chevron.frame = NSRect(x: 0, y: 0, width: 32, height: CGFloat(Grid.row))
+            view.addSubview(chevron)
+        }
+        if case .named(let name)? = row.target {
+            let isFolder = model.names(.folder).contains { MailLabel.sameName($0, name) }
+            view.contextMenu = { [model] in
                 let menu = NSMenu()
                 menu.addItem(ClosureMenuItem(isFolder ? "Traktuj jako etykietę" : "Traktuj jako folder") {
                     model.setKind(name, isFolder ? .label : .folder)
@@ -98,7 +181,35 @@ final class SidebarView: NSView {
                 return menu
             }
         }
-        return row
+        return view
+    }
+
+    private static func symbol(_ row: SidebarRow) -> String {
+        switch row.kind {
+        case .mailbox(.inbox): "tray"
+        case .mailbox(.drafts): "pencil"
+        case .mailbox: "paperplane"
+        case .folder: "folder"
+        case .label: "tag"
+        case .group: row.open ? "chevron.down" : "chevron.right"
+        case .more: "ellipsis"
+        }
+    }
+
+    private func updateNotice(_ notice: LoginNotice?) {
+        noticeView?.removeFromSuperview()
+        noticeView = nil
+        guard let notice else { return }
+        let box = Canvas.drawing { bounds in
+            Draw.box(bounds, radius: CGFloat(Grid.panelRadius - Grid.padding), fill: Theme.panel)
+            Draw.text(notice.text, in: NSRect(x: 8, y: 0, width: bounds.width - 92, height: bounds.height),
+                      font: Theme.font(12), color: Theme.ink)
+        }
+        let button = Buttons.make("Zaloguj") { [model] in model.select(account: notice.accountID) }
+        button.frame.origin = NSPoint(x: CGFloat(Grid.panel - 2 * Grid.padding) - button.frame.width - 8, y: 8)
+        box.addSubview(button)
+        addSubview(box)
+        noticeView = box
     }
 }
 

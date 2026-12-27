@@ -30,6 +30,8 @@ final class ThreadPaneView: NSView {
     var leadingInset: CGFloat = 0
     var onLink: (URL) -> Void = { _ in }
 
+    var toolbarControls: [NSView] { toolbarLeft + toolbarRight }
+
     override var isFlipped: Bool { true }
 
     init(model: MailModel) {

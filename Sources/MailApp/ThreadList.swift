@@ -12,6 +12,10 @@ final class ThreadListView: NSView, NSTextFieldDelegate {
     private var lastCursor: ThreadKey?
     /// Set by the root view when the window buttons sit above this column.
     var leadingInset: CGFloat = 0
+    /// Without the sidebar column the list header carries the button that opens it.
+    var showsSidebarButton = false
+    private(set) var sidebarButton: NSView?
+    private var titleInset: CGFloat { leadingInset + (showsSidebarButton ? 36 : 0) }
 
     override var isFlipped: Bool { true }
 
@@ -39,10 +43,12 @@ final class ThreadListView: NSView, NSTextFieldDelegate {
     override func layout() {
         super.layout()
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 56)
-        searchField.frame = NSRect(x: leadingInset + 22, y: 19, width: max(0, bounds.width - leadingInset - 110), height: 18)
+        searchField.frame = NSRect(x: titleInset + 22, y: 19, width: max(0, bounds.width - titleInset - 110), height: 18)
         scroller.frame = NSRect(x: 0, y: 56, width: bounds.width, height: max(0, bounds.height - 56))
         layoutHeaderButtons()
     }
+
+    var headerControls: [NSView] { headerButtons + [sidebarButton].compactMap { $0 } }
 
     private func layoutHeaderButtons() {
         var x = bounds.width - 12
@@ -61,7 +67,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate {
     private func updateHeader() {
         let searching = model.search != nil
         let title = model.title
-        let inset = leadingInset
+        let inset = titleInset
         header.painter = { bounds in
             Theme.line.setFill()
             NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill()
@@ -79,6 +85,14 @@ final class ThreadListView: NSView, NSTextFieldDelegate {
             ? [Buttons.make("Anuluj", kind: .quiet) { [model] in model.closeSearch() }]
             : [Buttons.icon("magnifyingglass", label: "Szukaj w poczcie (/)") { [model] in model.startSearch() }]
         headerButtons.forEach { header.addSubview($0) }
+        sidebarButton?.removeFromSuperview()
+        sidebarButton = nil
+        if showsSidebarButton {
+            let button = Buttons.icon("sidebar.left", label: "Pasek boczny ([)") { [model] in model.toggleSidebar() }
+            button.frame.origin = NSPoint(x: leadingInset + 8, y: 14)
+            header.addSubview(button)
+            sidebarButton = button
+        }
     }
 
     private func updateRows() {

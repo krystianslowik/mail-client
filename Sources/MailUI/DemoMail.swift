@@ -21,7 +21,8 @@ public enum DemoMail {
         let accounts = [("praca", "praca@example.com"), ("prywatne", "prywatne@example.com"),
                         ("projekt", "projekt@example.com")]
         let labels: [(String, LabelKind)] = [("Umowy", .folder), ("Faktury", .folder),
-                                             ("engagements-fde/Norwid", .label), ("internal", .label)]
+                                             ("engagements-fde/Norwid", .label), ("internal", .label),
+                                             ("engagements-fde/Borealis", .label), ("VIP", .label)]
         for (id, email) in accounts {
             try store.addAccount(id: id, email: email)
             try store.saveLabels(id, labels.enumerated().map { index, label in
@@ -88,6 +89,8 @@ public enum DemoMail {
         try add("prywatne", "t6", 28, ("Tygodnik Kolejowy", "news@example.org"), "Nocne pociągi wracają na dłużej",
                 "Przewoźnicy zapowiadają więcej połączeń nocnych.",
                 html: newsletter)
+        try add("projekt", "t10", 80, ("Joanna Lis", "joanna@example.com"), "Borealis: dostęp do sandboxa",
+                "Konto testowe jest już aktywne.", labels: ["INBOX", "L4"])
         try add("prywatne", "t7", 75, ("Igor Maj", "igor@example.com"), "Klucze do piwnicy",
                 "Zostawiłem klucze u sąsiadki spod czwórki.")
         try add("praca", "t8", 120, ("Babcia Halina", "halina@example.com"), "Obiad w niedzielę",

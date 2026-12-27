@@ -23,7 +23,7 @@ public struct MailActions: Sendable {
     public func move(_ threads: [ThreadKey], toFolder name: String) throws -> [LabelChange] {
         try threads.flatMap { key -> [LabelChange] in
             let labels = try store.labels(key.accountID)
-            guard let target = labels.first(where: { $0.name == name }) else { return [] }
+            guard let target = labels.first(where: { MailLabel.sameName($0.name, name) }) else { return [] }
             let others = Set(labels.filter { $0.kind == .folder && $0.id != target.id }.map(\.id))
             // One write per message, so add and remove cannot be split by a sync.
             return try apply([key], add: [target.id], remove: others.union(["INBOX"]))
@@ -32,7 +32,7 @@ public struct MailActions: Sendable {
 
     public func setLabel(_ threads: [ThreadKey], name: String, on: Bool) throws -> [LabelChange] {
         try threads.flatMap { key -> [LabelChange] in
-            guard let label = try store.labels(key.accountID).first(where: { $0.name == name }) else { return [] }
+            guard let label = try store.labels(key.accountID).first(where: { MailLabel.sameName($0.name, name) }) else { return [] }
             return try apply([key], add: on ? [label.id] : [], remove: on ? [] : [label.id])
         }
     }

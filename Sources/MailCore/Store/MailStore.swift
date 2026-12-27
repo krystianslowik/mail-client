@@ -22,10 +22,12 @@ public final class MailStore: Sendable {
 
     public func addAccount(id: String, email: String) throws {
         try db.write { db in
+            let used = try Int.fetchSet(db, sql: "SELECT slot FROM account")
+            let slot = (0...used.count).first { !used.contains($0) } ?? 0
             try db.execute(sql: """
-                INSERT INTO account (id, email) VALUES (?, ?)
+                INSERT INTO account (id, email, slot) VALUES (?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET email = excluded.email, needs_login = 0
-                """, arguments: [id, email])
+                """, arguments: [id, email, slot])
             try db.execute(sql: "INSERT OR IGNORE INTO sync_state (account_id) VALUES (?)", arguments: [id])
         }
     }
@@ -36,8 +38,8 @@ public final class MailStore: Sendable {
 
     public func accounts() throws -> [Account] {
         try db.read { db in
-            try Row.fetchAll(db, sql: "SELECT * FROM account ORDER BY email").map {
-                Account(id: $0["id"], email: $0["email"], needsLogin: $0["needs_login"])
+            try Row.fetchAll(db, sql: "SELECT * FROM account ORDER BY slot").map {
+                Account(id: $0["id"], email: $0["email"], needsLogin: $0["needs_login"], slot: $0["slot"])
             }
         }
     }
@@ -311,27 +313,33 @@ public final class MailStore: Sendable {
 
     /// Threads in a mailbox, newest first. nil account means all accounts.
     public func threads(_ mailbox: Mailbox, accountID: String? = nil, limit: Int = 50) throws -> [ThreadSummary] {
-        let condition: String, argument: String
+        let condition: String, arguments: [String]
         switch mailbox {
-        case .inbox: (condition, argument) = ("e.label_id = ?", "INBOX")
-        case .sent: (condition, argument) = ("e.label_id = ?", "SENT")
-        case .drafts: (condition, argument) = ("e.label_id = ?", "DRAFT")
+        case .inbox: (condition, arguments) = ("e.label_id = ?", ["INBOX"])
+        case .sent: (condition, arguments) = ("e.label_id = ?", ["SENT"])
+        case .drafts: (condition, arguments) = ("e.label_id = ?", ["DRAFT"])
         case .named(let name):
-            (condition, argument) = (
-                "EXISTS (SELECT 1 FROM label l WHERE l.account_id = e.account_id AND l.id = e.label_id AND l.name = ?)",
-                name)
+            // Accounts may spell the same name with different case.
+            let spellings = try db.read { db in
+                try String.fetchAll(db, sql: "SELECT DISTINCT name FROM label WHERE is_system = 0")
+            }.filter { MailLabel.sameName($0, name) }
+            if spellings.isEmpty { return [] }
+            let marks = spellings.map { _ in "?" }.joined(separator: ", ")
+            (condition, arguments) = (
+                "EXISTS (SELECT 1 FROM label l WHERE l.account_id = e.account_id AND l.id = e.label_id AND l.name IN (\(marks)))",
+                spellings)
         }
         return try summaries(matching: """
             SELECT DISTINCT x.account_id, x.thread_id FROM effective_label e
               CROSS JOIN message x ON x.account_id = e.account_id AND x.id = e.message_id WHERE \(condition)
-            """, argument: argument, accountID: accountID, limit: limit)
+            """, arguments: arguments, accountID: accountID, limit: limit)
     }
 
     public func threads(labelID: String, accountID: String? = nil, limit: Int = 50) throws -> [ThreadSummary] {
         try summaries(matching: """
             SELECT DISTINCT x.account_id, x.thread_id FROM effective_label e
               CROSS JOIN message x ON x.account_id = e.account_id AND x.id = e.message_id WHERE e.label_id = ?
-            """, argument: labelID, accountID: accountID, limit: limit)
+            """, arguments: [labelID], accountID: accountID, limit: limit)
     }
 
     public func search(_ query: String, accountID: String? = nil, limit: Int = 50) throws -> [ThreadSummary] {
@@ -339,13 +347,13 @@ public final class MailStore: Sendable {
         return try summaries(matching: """
             SELECT DISTINCT x.account_id, x.thread_id FROM message_fts f
               CROSS JOIN message x ON x.rowid = f.rowid WHERE message_fts MATCH ?
-            """, argument: match, accountID: accountID, limit: limit)
+            """, arguments: [match], accountID: accountID, limit: limit)
     }
 
-    private func summaries(matching threads: String, argument: String, accountID: String?,
+    private func summaries(matching threads: String, arguments: [String], accountID: String?,
                            limit: Int) throws -> [ThreadSummary] {
         try db.read { db in
-            var values: [any DatabaseValueConvertible] = [argument]
+            var values: [any DatabaseValueConvertible] = arguments
             var scope = ""
             if let accountID {
                 scope = "AND m.account_id = ?"
@@ -407,6 +415,27 @@ public final class MailStore: Sendable {
                     ON i.account_id = t.account_id AND i.message_id = t.id
                     WHERE t.account_id = m.account_id AND t.thread_id = m.thread_id AND i.label_id = 'INBOX'))
                 """, arguments: [accountID]) ?? 0
+        }
+    }
+
+    /// Unread threads per label, keyed by the lower-cased name so that accounts add up.
+    public func unreadCountsByLabel(accountID: String? = nil) throws -> [String: Int] {
+        try db.read { db in
+            var counts: [String: Int] = [:]
+            for row in try Row.fetchAll(db, sql: """
+                SELECT l.name AS name, COUNT(DISTINCT m.account_id || '/' || m.thread_id) AS total
+                FROM effective_label u
+                  CROSS JOIN message m ON m.account_id = u.account_id AND m.id = u.message_id
+                  CROSS JOIN message t ON t.account_id = m.account_id AND t.thread_id = m.thread_id
+                  CROSS JOIN effective_label e ON e.account_id = t.account_id AND e.message_id = t.id
+                  CROSS JOIN label l ON l.account_id = e.account_id AND l.id = e.label_id
+                WHERE u.label_id = 'UNREAD' AND l.is_system = 0 AND (?1 IS NULL OR u.account_id = ?1)
+                GROUP BY l.name
+                """, arguments: [accountID]) {
+                let name: String = row["name"]
+                counts[name.lowercased(), default: 0] += row["total"] as Int
+            }
+            return counts
         }
     }
 

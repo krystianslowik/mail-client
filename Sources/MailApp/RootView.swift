@@ -1,10 +1,11 @@
 import AppKit
 import MailUI
 
-/// Window content: sidebar, then a card with the list and the thread.
+/// Window content: sidebar, then a card with the list and the thread. In a narrow window the
+/// sidebar is a drawer over the card.
 final class RootView: NSView {
     private let model: MailModel
-    private let sidebar: SidebarView
+    let sidebar: SidebarView
     private let card = Canvas()
     let list: ThreadListView
     let pane: ThreadPaneView
@@ -16,6 +17,12 @@ final class RootView: NSView {
     private let toast = Canvas()
     private var toastButton: NSView?
     private var toastShown: Toast?
+    private let scrim = Canvas.drawing { bounds in
+        Theme.scrim.setFill()
+        bounds.fill(using: .sourceOver)
+    }
+    private let drawer = Canvas()
+    var onLayout: () -> Void = {}
 
     override var isFlipped: Bool { true }
 
@@ -30,8 +37,8 @@ final class RootView: NSView {
             Draw.box(bounds, radius: 10, fill: Theme.line)
             Draw.box(bounds.insetBy(dx: 1, dy: 1), radius: 9, fill: Theme.page)
         }
-        addSubview(sidebar)
-        addSubview(card)
+        for view in [card, scrim, drawer, sidebar] as [NSView] { addSubview(view) }
+        scrim.action = { [model] in model.toggleSidebar() }
         for view in [list, separator, pane] { card.addSubview(view) }
         addSubview(toast)
         addSubview(overlay)
@@ -39,9 +46,16 @@ final class RootView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override func draw(_ dirtyRect: NSRect) {
-        NSGradient(starting: Theme.backgroundTop, ending: Theme.backgroundBottom)?.draw(in: bounds, angle: 90)
+    private var background: (from: NSColor, to: NSColor) {
+        Theme.background(model.scope.map(model.tint))
     }
+
+    /// Top left to bottom right, mostly downwards.
+    private func fill(_ rect: NSRect) {
+        NSGradient(starting: background.from, ending: background.to)?.draw(in: rect, angle: 55)
+    }
+
+    override func draw(_ dirtyRect: NSRect) { fill(bounds) }
 
     func update() {
         layoutColumns()
@@ -59,23 +73,38 @@ final class RootView: NSView {
         list.update()
         pane.update()
         overlay.frame = bounds
+        onLayout()
     }
 
     private func layoutColumns() {
-        let showSidebar = model.sidebarVisible && bounds.width >= 900
-        sidebar.isHidden = !showSidebar
-        sidebar.frame = NSRect(x: 0, y: 0, width: 230, height: bounds.height)
-        let left: CGFloat = showSidebar ? 230 : 10
-        card.frame = NSRect(x: left, y: 10, width: max(0, bounds.width - left - 10), height: max(0, bounds.height - 20))
+        var layout = WindowLayout(width: bounds.width, sidebarVisible: model.sidebarVisible)
+        model.setNarrow(layout.narrow)
+        layout = WindowLayout(width: bounds.width, sidebarVisible: model.sidebarVisible)
+        let inset = CGFloat(WindowLayout.inset)
+        let open = layout.narrow && model.drawerOpen
+        let sidebarWidth = inset + CGFloat(WindowLayout.sidebar)
+        sidebar.isHidden = !(layout.column || open)
+        sidebar.frame = NSRect(x: 0, y: 0, width: sidebarWidth, height: bounds.height)
+        scrim.isHidden = !open
+        scrim.frame = bounds
+        drawer.isHidden = !open
+        drawer.frame = sidebar.frame
+        drawer.painter = { [weak self] bounds in
+            NSBezierPath(roundedRect: NSRect(x: -16, y: 0, width: bounds.width + 16, height: bounds.height),
+                         xRadius: 16, yRadius: 16).addClip()
+            self?.fill(bounds)
+        }
+        card.frame = NSRect(x: CGFloat(layout.cardX), y: inset, width: CGFloat(layout.cardWidth),
+                            height: max(0, bounds.height - 2 * inset))
         let width = card.frame.width, height = card.frame.height
-        let compact = width < 720
-        let listWidth: CGFloat = width < 900 ? 320 : 360
-        pane.compact = compact
-        pane.narrow = (compact ? width : width - listWidth) < 560
-        // The window buttons overlap the first column when there is no sidebar.
-        list.leadingInset = showSidebar ? 0 : 66
-        pane.leadingInset = compact && !showSidebar ? 66 : 0
-        if compact {
+        let listWidth = CGFloat(layout.listWidth)
+        pane.compact = layout.compact
+        pane.narrow = (layout.compact ? width : width - listWidth) < 560
+        // Without the column the window buttons sit above the card's first column.
+        list.leadingInset = layout.column ? 0 : 66
+        list.showsSidebarButton = !layout.column
+        pane.leadingInset = layout.compact && !layout.column ? 66 : 0
+        if layout.compact {
             list.isHidden = model.threadInFront
             pane.isHidden = !model.threadInFront
             separator.isHidden = true

@@ -110,6 +110,13 @@ enum Schema {
             );
             """)
         }
+        migrator.registerMigration("v3") { db in
+            // Colour and symbol of an account come from its slot, so they never move to another account.
+            try db.execute(sql: """
+            ALTER TABLE account ADD COLUMN slot INTEGER NOT NULL DEFAULT 0;
+            UPDATE account SET slot = (SELECT COUNT(*) FROM account a WHERE a.rowid < account.rowid);
+            """)
+        }
         return migrator
     }
 }

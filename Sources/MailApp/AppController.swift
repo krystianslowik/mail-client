@@ -9,7 +9,7 @@ final class MainWindow: NSWindow {
 
 /// Owns the window and does what the model cannot: network, timers, other apps.
 @MainActor
-final class AppController: NSObject {
+final class AppController: NSObject, NSWindowDelegate {
     let model: MailModel
     let root: RootView
     let window: MainWindow
@@ -39,6 +39,8 @@ final class AppController: NSObject {
         window.minSize = NSSize(width: 760, height: 520)
         window.isReleasedWhenClosed = false
         window.contentView = root
+        window.delegate = self
+        root.onLayout = { [weak self] in self?.placeWindowButtons() }
         root.pane.onLink = { url in NSWorkspace.shared.open(url) }
         model.onChange = { [weak self] in self?.render() }
         model.onEffect = { [weak self] in self?.perform($0) }
@@ -58,6 +60,31 @@ final class AppController: NSObject {
             }
         }
     }
+
+    // MARK: Window buttons
+
+    var windowButtons: [NSButton] {
+        [.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
+    }
+
+    /// Puts the three buttons on the centre line of the list header. The system would place them
+    /// higher, so the title bar is made tall enough to hold them there.
+    func placeWindowButtons() {
+        let buttons = windowButtons
+        guard !window.styleMask.contains(.fullScreen), let bar = buttons.first?.superview,
+              let container = bar.superview, let frame = container.superview else { return }
+        let centre = CGFloat(WindowLayout.inset + WindowLayout.header / 2)
+        let height = centre * 2
+        container.frame = NSRect(x: 0, y: frame.bounds.height - height, width: frame.bounds.width, height: height)
+        bar.frame = container.bounds
+        for (index, button) in buttons.enumerated() {
+            button.setFrameOrigin(NSPoint(x: 18 + CGFloat(index) * 20, y: height - centre - button.frame.height / 2))
+        }
+    }
+
+    func windowDidResize(_ notification: Notification) { placeWindowButtons() }
+    func windowDidBecomeKey(_ notification: Notification) { placeWindowButtons() }
+    func windowDidExitFullScreen(_ notification: Notification) { placeWindowButtons() }
 
     private var lastToast: Toast?
 

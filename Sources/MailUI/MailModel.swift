@@ -28,24 +28,6 @@ public struct OverlayRow: Equatable, Sendable {
     public var checked = false
 }
 
-public struct SidebarItem: Equatable, Sendable {
-    public enum Target: Equatable, Sendable {
-        case mailbox(Mailbox)
-        case account(String?)
-    }
-    public var title: String
-    public var target: Target
-    public var selected: Bool
-    public var count: Int = 0
-    public var warning = false
-    public var tint: Int?
-}
-
-public struct SidebarSection: Equatable, Sendable {
-    public var title: String
-    public var items: [SidebarItem]
-}
-
 public enum ThreadItem: Equatable, Sendable {
     case message(Message, expanded: Bool)
     /// Collapsed middle of a long thread.
@@ -82,12 +64,20 @@ public final class MailModel {
     public private(set) var toast: Toast?
     public private(set) var problem: String?
     public private(set) var sidebarVisible = true
+    /// Too narrow for a sidebar column: it opens as a drawer over the window instead.
+    public private(set) var narrow = false
+    public private(set) var drawerOpen = false
+    private var closedSections: Set<String> = []
+    private var closedGroups: Set<String> = []
+    private var showAllLabels = false
     /// In a narrow window only one of list and thread is visible.
     public private(set) var threadInFront = false
     public private(set) var limit = 50
     private var lastChanges: [LabelChange] = []
     private var cursorBeforeAction: ThreadKey?
     private var labels: [String: [MailLabel]] = [:]
+    private(set) var unreadByLabel: [String: Int] = [:]
+    private(set) var unreadInbox = 0
 
     public init(store: MailStore, now: @escaping () -> Date = Date.init) {
         self.store = store
@@ -105,6 +95,8 @@ public final class MailModel {
             if let scope, !accounts.contains(where: { $0.id == scope }) { self.scope = nil }
             labels = [:]
             for account in accounts { labels[account.id] = try store.labels(account.id) }
+            unreadByLabel = try store.unreadCountsByLabel(accountID: scope)
+            unreadInbox = try store.unreadThreadCount(accountID: scope)
             if let search, !search.trimmingCharacters(in: .whitespaces).isEmpty {
                 threads = try store.search(search, accountID: scope, limit: limit)
             } else {
@@ -185,24 +177,55 @@ public final class MailModel {
         reload()
     }
 
-    public func go(_ target: SidebarItem.Target) {
-        switch target {
-        case .mailbox(let box): mailbox = box
-        case .account(let id): scope = id
-        }
+    public func go(to box: Mailbox) {
+        mailbox = box
+        show()
+    }
+
+    /// nil shows all accounts together. An account that lost access asks to sign in again.
+    public func select(account id: String?) {
+        scope = id
+        if accounts.contains(where: { $0.id == id && $0.needsLogin }) { onEffect(.addAccount) }
+        show()
+    }
+
+    private func show() {
         search = nil
         marked = []
         limit = 50
         cursor = nil
         threadInFront = false
+        drawerOpen = false
         reload()
     }
 
-    /// A sidebar row was clicked. An account that lost access asks to sign in again.
-    public func activate(_ item: SidebarItem) {
-        if item.warning { onEffect(.addAccount) }
-        go(item.target)
+    public func activate(_ row: SidebarRow) {
+        switch row.kind {
+        case .group: if let target = row.target { go(to: target) } else { toggleGroup(row) }
+        case .more: toggleMore()
+        default: if let target = row.target { go(to: target) }
+        }
     }
+
+    public func toggleGroup(_ row: SidebarRow) {
+        guard let key = row.groupKey else { return }
+        if closedGroups.remove(key) == nil { closedGroups.insert(key) }
+        onChange()
+    }
+
+    public func toggleSection(_ title: String) {
+        if closedSections.remove(title) == nil { closedSections.insert(title) }
+        onChange()
+    }
+
+    public func toggleMore() {
+        showAllLabels.toggle()
+        onChange()
+    }
+
+    func isClosed(section title: String) -> Bool { closedSections.contains(title) }
+    func isClosed(group key: String) -> Bool { closedGroups.contains(key) }
+    var showsAllLabels: Bool { showAllLabels }
 
     /// Messages downloaded so far by running syncs, per account.
     private var syncing: [String: Int] = [:]
@@ -217,9 +240,18 @@ public final class MailModel {
         reload()
     }
 
+    public var sidebarShown: Bool { narrow ? drawerOpen : sidebarVisible }
+
     public func toggleSidebar() {
-        sidebarVisible.toggle()
+        if narrow { drawerOpen.toggle() } else { sidebarVisible.toggle() }
         onChange()
+    }
+
+    /// Set by the view while it lays out, so it does not ask for another layout.
+    public func setNarrow(_ value: Bool) {
+        guard value != narrow else { return }
+        narrow = value
+        drawerOpen = false
     }
 
     public func back() {
@@ -327,11 +359,17 @@ public final class MailModel {
         onChange()
     }
 
-    /// Folder or label names across the accounts in scope.
+    /// Folder or label names across the accounts in scope, one per name whatever the case.
+    /// A name that is a folder in any account is a folder.
     public func names(_ kind: LabelKind) -> [String] {
         let shown = scope.map { [$0] } ?? accounts.map(\.id)
-        let all = shown.flatMap { labels[$0] ?? [] }.filter { !$0.isSystem && $0.kind == kind }.map(\.name)
-        return Set(all).sorted { Folding.fold($0) < Folding.fold($1) }
+        let own = shown.flatMap { labels[$0] ?? [] }.filter { !$0.isSystem }
+        let folders = Set(labels.values.joined().filter { $0.kind == .folder }.map { $0.name.lowercased() })
+        var seen: Set<String> = []
+        return own.map(\.name)
+            .filter { folders.contains($0.lowercased()) == (kind == .folder) }
+            .sorted { (Folding.fold($0), $0) < (Folding.fold($1), $1) }
+            .filter { seen.insert($0.lowercased()).inserted }
     }
 
     public func labelNames(of thread: ThreadSummary) -> [String] {
@@ -346,7 +384,7 @@ public final class MailModel {
     public func setKind(_ name: String, _ kind: LabelKind) {
         attempt {
             for (account, list) in labels {
-                for label in list where label.name == name && !label.isSystem {
+                for label in list where MailLabel.sameName(label.name, name) && !label.isSystem {
                     try store.setLabelKind(account, label.id, kind)
                 }
             }
@@ -355,12 +393,12 @@ public final class MailModel {
     }
 
     private func targetAccounts(missing name: String) -> [String] {
-        Set(targets.map(\.accountID)).filter { id in !(labels[id] ?? []).contains { $0.name == name } }.sorted()
+        Set(targets.map(\.accountID)).filter { id in !(labels[id] ?? []).contains { MailLabel.sameName($0.name, name) } }.sorted()
     }
 
     private func isOnAllTargets(_ name: String) -> Bool {
         let rows = threads.filter { targets.contains($0.key) }
-        return !rows.isEmpty && rows.allSatisfy { labelNames(of: $0).contains(name) }
+        return !rows.isEmpty && rows.allSatisfy { labelNames(of: $0).contains { MailLabel.sameName($0, name) } }
     }
 
     /// Moves to the folder, or toggles the label, chosen in the picker. Creates it first where missing.
@@ -428,11 +466,14 @@ public final class MailModel {
             (OverlayRow(title: "Odśwież", shortcut: "⌘R"), { self.onEffect(.sync) }),
             (OverlayRow(title: "Dodaj konto"), { self.onEffect(.addAccount) }),
         ]
-        for section in sidebar {
-            for item in section.items {
-                let prefix = if case .account = item.target { "Konto: " } else { "Przejdź do: " }
-                list.append((OverlayRow(title: prefix + item.title), { self.go(item.target) }))
-            }
+        let boxes: [(String, Mailbox)] = [("Odebrane", .inbox), ("Szkice", .drafts), ("Wysłane", .sent)]
+            + (names(.folder) + names(.label)).map { ($0, .named($0)) }
+        for (title, box) in boxes {
+            list.append((OverlayRow(title: "Przejdź do: \(title)"), { self.go(to: box) }))
+        }
+        list.append((OverlayRow(title: "Konto: Wszystkie"), { self.select(account: nil) }))
+        for account in accounts {
+            list.append((OverlayRow(title: "Konto: \(displayName(account))"), { self.select(account: account.id) }))
         }
         return list
     }
@@ -529,6 +570,7 @@ public final class MailModel {
 
     private func escape() {
         if overlay != nil { closeOverlay() }
+        else if drawerOpen { toggleSidebar() }
         else if !marked.isEmpty { clearMarks() }
         else if search != nil { closeSearch() }
         else if threadInFront { back() }

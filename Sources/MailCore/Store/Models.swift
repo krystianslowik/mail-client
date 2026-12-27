@@ -94,12 +94,17 @@ public struct MailLabel: Sendable, Equatable {
         self.isSystem = isSystem
         self.kind = kind
     }
+
+    /// Names are how labels of different accounts are told apart and merged.
+    public static func sameName(_ a: String, _ b: String) -> Bool { a.lowercased() == b.lowercased() }
 }
 
 public struct Account: Sendable, Equatable {
     public var id: String
     public var email: String
     public var needsLogin: Bool
+    /// Order of adding. Picks the colour and the symbol.
+    public var slot: Int
 }
 
 public struct ThreadSummary: Sendable, Equatable {

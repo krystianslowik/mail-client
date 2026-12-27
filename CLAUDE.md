@@ -7,7 +7,8 @@ Private native macOS mail client for Gmail. Working name.
 - `Sources/MailUI`: window state, keyboard handling, demo mail. No AppKit; behaviour is tested here.
 - `Sources/MailApp`: AppKit views, built on macOS only. `--demo`, `--snapshot <dir>`.
 - UI check without a Mac: push with `[screens]` in the commit message; CI commits `design/app/*.png`.
-- `docs/spec.md`: product model and stage order. `design/`: the accepted design (direction B).
+- `docs/spec.md`: product model and stage order. `design/`: the accepted design (direction B; the sidebar is B+C in `design/sidebar/`).
+- Window geometry lives in `Sources/MailUI/Layout.swift` and matches `design/sidebar/README.md`.
 
 Test: `swift test` (Linux and macOS). Linux needs `libsqlite3-dev`.
 

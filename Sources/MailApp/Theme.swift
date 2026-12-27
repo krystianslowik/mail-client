@@ -1,6 +1,6 @@
 import AppKit
 
-/// Colors of direction B (design/gen.py). Everything resolves per appearance at draw time.
+/// Colors of direction B (design/gen.py) and of the sidebar (design/sidebar). Everything resolves per appearance at draw time.
 enum Theme {
     static func rgb(_ hex: Int, _ alpha: CGFloat = 1) -> NSColor {
         NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255,
@@ -21,14 +21,30 @@ enum Theme {
     static let main = dynamic(rgb(0x202321), rgb(0xFAF9F5))
     static let onMain = dynamic(rgb(0xFAF9F5), rgb(0x202321))
     static let current = dynamic(rgb(0xFFFFFF, 0.85), rgb(0xFAFBFF, 0.20))
-    static let backgroundTop = dynamic(rgb(0xF4F1EA), rgb(0x3A3631))
-    static let backgroundBottom = dynamic(rgb(0xE4DDD2), rgb(0x211F1C))
     static let scrim = dynamic(rgb(0x000000, 0.18), rgb(0x000000, 0.45))
 
-    static let accountTints = [rgb(0x75602B), rgb(0x8E4A76), rgb(0x466B50), rgb(0x3D5A80)]
+    // By account slot. No blue.
+    static let accountTints = [rgb(0x75602B), rgb(0x8E4A76), rgb(0x466B50), rgb(0x96533C), rgb(0x66672F), rgb(0x6F4A78)]
+    static let accountSymbols = ["briefcase", "house", "shippingbox", "target", "heart", "leaf"]
     static let ownTint = rgb(0x606163)
 
-    static func tint(_ index: Int) -> NSColor { accountTints[index % accountTints.count] }
+    static func tint(_ slot: Int) -> NSColor { accountTints[slot % accountTints.count] }
+
+    static func symbol(_ slot: Int?) -> String {
+        slot.map { accountSymbols[$0 % accountSymbols.count] } ?? "square.stack.3d.up"
+    }
+
+    private static let windowTints: [(Int, Int, Int, Int)] = [
+        (0xF7EED2, 0xEBD592, 0x3D3420, 0x1E1A10), (0xF7EEF3, 0xDDB4D2, 0x4A2A3A, 0x1F1520),
+        (0xE6EDE3, 0xC4D3C0, 0x2F3B33, 0x171E1A), (0xF8ECE6, 0xE6BFAE, 0x4A2E26, 0x221613),
+        (0xEFEFE2, 0xD3D4B0, 0x35361F, 0x1B1C10), (0xF1ECF3, 0xD2C0D8, 0x3C2D42, 0x1C1520),
+    ]
+
+    /// Window background of an account; nil for all accounts.
+    static func background(_ slot: Int?) -> (from: NSColor, to: NSColor) {
+        let t = slot.map { windowTints[$0 % windowTints.count] } ?? (0xF4F1EA, 0xE4DDD2, 0x3A3631, 0x211F1C)
+        return (dynamic(rgb(t.0), rgb(t.2)), dynamic(rgb(t.1), rgb(t.3)))
+    }
 
     static func font(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
         .systemFont(ofSize: size, weight: weight)
@@ -60,6 +76,18 @@ enum Draw {
     static func box(_ rect: NSRect, radius: CGFloat, fill: NSColor) {
         fill.setFill()
         NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+    }
+
+    /// The selected row: a light plate lifted off the panel.
+    static func raised(_ rect: NSRect, radius: CGFloat) {
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.10)
+        shadow.shadowBlurRadius = 3
+        shadow.shadowOffset = NSSize(width: 0, height: -1)
+        shadow.set()
+        box(rect, radius: radius, fill: Theme.current)
+        NSGraphicsContext.restoreGraphicsState()
     }
 
     static func symbol(_ name: String, in rect: NSRect, size: CGFloat, color: NSColor) {

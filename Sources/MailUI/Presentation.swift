@@ -2,36 +2,15 @@ import Foundation
 import MailCore
 
 extension MailModel {
-    public var sidebar: [SidebarSection] {
-        func box(_ title: String, _ mailbox: Mailbox, count: Int = 0) -> SidebarItem {
-            SidebarItem(title: title, target: .mailbox(mailbox), selected: self.mailbox == mailbox && search == nil,
-                        count: count)
-        }
-        let unread = (try? store.unreadThreadCount(accountID: scope)) ?? 0
-        var sections = [SidebarSection(title: "Skrzynki", items: [
-            box("Odebrane", .inbox, count: unread), box("Szkice", .drafts), box("Wysłane", .sent),
-        ])]
-        for (title, kind) in [("Foldery", LabelKind.folder), ("Etykiety", .label)] {
-            let items = names(kind).map { box($0, .named($0)) }
-            if !items.isEmpty { sections.append(SidebarSection(title: title, items: items)) }
-        }
-        var accountItems = [SidebarItem(title: "Wszystkie", target: .account(nil), selected: scope == nil)]
-        for (index, account) in accounts.enumerated() {
-            accountItems.append(SidebarItem(title: displayName(account), target: .account(account.id),
-                                            selected: scope == account.id, warning: account.needsLogin, tint: index))
-        }
-        sections.append(SidebarSection(title: "Konta", items: accountItems))
-        return sections
-    }
-
     /// The part before "@" when that is enough to tell the accounts apart.
     public func displayName(_ account: Account) -> String {
         let local = String(account.email.prefix { $0 != "@" })
         return accounts.filter { $0.email.hasPrefix(local + "@") }.count > 1 ? account.email : local
     }
 
+    /// Colour and symbol index of an account.
     public func tint(_ accountID: String) -> Int {
-        accounts.firstIndex { $0.id == accountID } ?? 0
+        accounts.first { $0.id == accountID }?.slot ?? 0
     }
 
     public var title: String {

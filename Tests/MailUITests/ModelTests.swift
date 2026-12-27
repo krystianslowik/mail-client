@@ -101,11 +101,11 @@ struct ModelTests {
         h.model.handle(.down)
         h.model.handle(.enter)
         #expect(!h.rows.contains("t1"))
-        h.model.go(.mailbox(.named("Umowy")))
+        h.model.go(to: .named("Umowy"))
         #expect(Set(h.rows) == ["t1", "t9"])
         h.press("v")
         h.model.handle(.enter)
-        h.model.go(.mailbox(.named("Faktury")))
+        h.model.go(to: .named("Faktury"))
         #expect(h.rows.contains("t1"))
         #expect(h.model.folders(of: h.model.threads.first { $0.threadID == "t1" }!) == ["Faktury"])
     }
@@ -158,9 +158,9 @@ struct ModelTests {
 
     @Test func unreadCountFollowsReading() throws {
         let h = try Harness()
-        #expect(h.model.sidebar[0].items[0].count == 3)
+        #expect(h.model.mailboxRows[0].count == 3)
         h.model.markOpenRead(ThreadKey("praca", "t1"))
-        #expect(h.model.sidebar[0].items[0].count == 2)
+        #expect(h.model.mailboxRows[0].count == 2)
     }
 
     @Test func polishPlurals() {
@@ -178,7 +178,7 @@ struct ModelTests {
         #expect(h.model.syncStatus == nil)
         try h.model.store.setNeedsLogin("praca", true)
         h.model.reload()
-        h.model.activate(h.model.sidebar.last!.items.first { $0.warning }!)
+        h.model.select(account: h.model.rail.first { $0.needsLogin }!.id)
         #expect(h.effects.contains(.addAccount))
     }
 
