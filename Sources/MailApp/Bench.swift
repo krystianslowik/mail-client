@@ -109,7 +109,7 @@ enum Bench {
             }
             let sync = try store.beginFullSync(account, startHistoryID: "1")
             try store.savePage(account, messages: messages, generation: sync.generation,
-                               nextPhase: .rest, nextPageToken: nil)
+                               nextPhase: .all, nextPageToken: nil)
         }
     }
 }
