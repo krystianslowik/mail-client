@@ -117,6 +117,76 @@ enum Schema {
             UPDATE account SET slot = (SELECT COUNT(*) FROM account a WHERE a.rowid < account.rowid);
             """)
         }
+        migrator.registerMigration("v4") { db in
+            // Lists and counts read these instead of grouping the whole mailbox every time.
+            try db.execute(sql: """
+            -- Threads with at least one message outside spam and trash.
+            CREATE TABLE thread (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              thread_id TEXT NOT NULL,
+              latest REAL NOT NULL,
+              latest_id TEXT NOT NULL,
+              total INTEGER NOT NULL,
+              PRIMARY KEY (account_id, thread_id)
+            ) WITHOUT ROWID;
+            CREATE INDEX thread_latest ON thread(account_id, latest DESC);
+            -- Labels on any message of such a thread.
+            CREATE TABLE thread_label (
+              account_id TEXT NOT NULL,
+              thread_id TEXT NOT NULL,
+              label_id TEXT NOT NULL,
+              latest REAL NOT NULL,
+              PRIMARY KEY (account_id, thread_id, label_id),
+              FOREIGN KEY (account_id, thread_id) REFERENCES thread(account_id, thread_id) ON DELETE CASCADE
+            ) WITHOUT ROWID;
+            CREATE INDEX thread_label_latest ON thread_label(account_id, label_id, latest DESC);
+
+            -- Unread threads per label, including INBOX, so counting costs nothing.
+            CREATE TABLE label_unread (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              label_id TEXT NOT NULL,
+              total INTEGER NOT NULL,
+              PRIMARY KEY (account_id, label_id)
+            ) WITHOUT ROWID;
+
+            -- An outer upsert or OR REPLACE overrides OR IGNORE here, hence NOT EXISTS below.
+            -- Threads touched by the running write. Recomputed once, before it commits.
+            CREATE TABLE thread_dirty (
+              account_id TEXT NOT NULL,
+              thread_id TEXT NOT NULL,
+              PRIMARY KEY (account_id, thread_id)
+            ) WITHOUT ROWID;
+            CREATE TRIGGER dirty_message_insert AFTER INSERT ON message BEGIN
+              INSERT INTO thread_dirty SELECT new.account_id, new.thread_id
+                WHERE NOT EXISTS (SELECT 1 FROM thread_dirty WHERE account_id = new.account_id AND thread_id = new.thread_id);
+            END;
+            CREATE TRIGGER dirty_message_update AFTER UPDATE OF thread_id, date ON message BEGIN
+              INSERT INTO thread_dirty SELECT old.account_id, old.thread_id
+                WHERE NOT EXISTS (SELECT 1 FROM thread_dirty WHERE account_id = old.account_id AND thread_id = old.thread_id);
+              INSERT INTO thread_dirty SELECT new.account_id, new.thread_id
+                WHERE NOT EXISTS (SELECT 1 FROM thread_dirty WHERE account_id = new.account_id AND thread_id = new.thread_id);
+            END;
+            CREATE TRIGGER dirty_message_delete AFTER DELETE ON message BEGIN
+              INSERT INTO thread_dirty SELECT old.account_id, old.thread_id
+                WHERE NOT EXISTS (SELECT 1 FROM thread_dirty WHERE account_id = old.account_id AND thread_id = old.thread_id);
+            END;
+            """)
+            for (table, event, row) in [
+                ("message_label", "INSERT", "new"), ("message_label", "DELETE", "old"),
+                ("pending_label", "INSERT", "new"), ("pending_label", "UPDATE", "new"),
+                ("pending_label", "DELETE", "old"),
+            ] {
+                try db.execute(sql: """
+                    CREATE TRIGGER dirty_\(table)_\(event) AFTER \(event) ON \(table) BEGIN
+                      INSERT INTO thread_dirty SELECT account_id, thread_id FROM message m
+                        WHERE account_id = \(row).account_id AND id = \(row).message_id AND NOT EXISTS (SELECT 1
+                        FROM thread_dirty d WHERE d.account_id = m.account_id AND d.thread_id = m.thread_id);
+                    END
+                    """)
+            }
+            try db.execute(sql: "INSERT INTO thread_dirty SELECT DISTINCT account_id, thread_id FROM message")
+            try ThreadIndex.flush(db)
+        }
         return migrator
     }
 }
