@@ -5,7 +5,8 @@ on:
     paths: ["Sources/**", "Tests/**", "Package.swift", "scripts/**", ".github/workflows/macos.yml"]
   workflow_dispatch:
 permissions:
-  contents: read
+  # write only for the screenshot commit below
+  contents: write
 concurrency:
   group: macos-${{ github.ref }}
   cancel-in-progress: true
@@ -27,3 +28,15 @@ jobs:
           name: screens
           path: shots
           retention-days: 7
+      # Keeps the pictures next to the design. Only when asked: put [screens] in the commit message.
+      - name: Commit screenshots
+        if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[screens]')
+        run: |
+          mkdir -p design/app
+          cp shots/*.png design/app/
+          git add design/app
+          git diff --cached --quiet && exit 0
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Update app screenshots [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main
