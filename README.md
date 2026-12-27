@@ -1,6 +1,18 @@
 # mail-client
 
-## Uruchomienie etapu 1 (macOS 14+, Swift 6)
+## Demo (bez konta Google)
+
+    swift run MailApp --demo
+
+Albo jako aplikacja: `./scripts/bundle.sh && open build/mail-client.app --args --demo`. Zrzuty: `design/app/`.
+
+## Skróty
+
+J/K lub strzałki, Enter, E archiwizuj, V folder, L etykiety, X zaznacz (też ⌘klik), O rozwiń wątek, Z cofnij, / szukaj, ⌘K polecenia, [ pasek boczny, ⌘R odśwież, Esc.
+
+Etykietę zmieniasz w folder prawym klikiem na pasku bocznym.
+
+## Prawdziwa poczta (macOS 14+, Swift 6)
 
 1. Google Cloud: nowy projekt, włącz Gmail API.
 2. OAuth consent screen: External, scope `gmail.modify`, status **In production** (w trybie Testing refresh token wygasa po 7 dniach). Bez weryfikacji Google pokaże ostrzeżenie; limit 100 użytkowników.
@@ -9,7 +21,7 @@
 
        {"client_id": "...", "client_secret": "..."}
 
-5. `swift run mailctl login`, potem `swift run mailctl sync`, `swift run mailctl inbox`, `swift run mailctl search zielinska`.
+5. `./scripts/bundle.sh && open build/mail-client.app`, potem menu mail-client > Dodaj konto. To samo z terminala: `swift run mailctl login`, `swift run mailctl sync`.
 
 Lokalna baza: `~/Library/Application Support/mail-client/mail.db`. Poczta leży tam niezaszyfrowana (polegamy na FileVault). `mailctl logout <email>` usuwa kopię i token.
 

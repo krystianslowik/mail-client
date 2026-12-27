@@ -12,6 +12,7 @@ final class ThreadPaneView: NSView {
         var labels: [String]
         var marked: Int
         var compact: Bool
+        var narrow: Bool
         var inset: CGFloat
     }
 
@@ -24,6 +25,8 @@ final class ThreadPaneView: NSView {
     private var showImages: Set<String> = []
     private(set) var htmlViews: [String: HTMLView] = [:]
     var compact = false
+    /// Too little room for key caps and the Gmail button; both stay in ⌘K.
+    var narrow = false
     var leadingInset: CGFloat = 0
     var onLink: (URL) -> Void = { _ in }
 
@@ -64,7 +67,7 @@ final class ThreadPaneView: NSView {
         let next = Signature(
             thread: thread, items: model.threadItems, images: showImages, problem: model.problem,
             folders: thread.map(model.folders) ?? [], labels: thread.map(model.labelNames) ?? [],
-            marked: model.marked.count, compact: compact, inset: leadingInset)
+            marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset)
         guard next != signature else { return }
         let sameThread = next.thread?.key == signature?.thread?.key
         signature = next
@@ -84,12 +87,20 @@ final class ThreadPaneView: NSView {
         toolbarRight = []
         guard thread != nil, model.marked.isEmpty else { return }
         if compact {
-            toolbarLeft.append(Buttons.make("Lista", key: "Esc", symbol: "chevron.left", kind: .quiet) { [model] in model.back() })
+            toolbarLeft.append(Buttons.make("Lista", key: narrow ? nil : "Esc", symbol: "chevron.left", kind: .quiet) { [model] in
+                model.back()
+            })
         }
-        toolbarLeft.append(Buttons.make("Archiwizuj", key: "E", symbol: "archivebox") { [model] in model.archive() })
-        toolbarLeft.append(Buttons.make("Folder", key: "V", symbol: "folder") { [model] in model.show(.folders) })
-        toolbarLeft.append(Buttons.make("Etykiety", key: "L", symbol: "tag") { [model] in model.show(.labels) })
-        if !compact {
+        toolbarLeft.append(Buttons.make("Archiwizuj", key: narrow ? nil : "E", symbol: "archivebox") { [model] in
+            model.archive()
+        })
+        toolbarLeft.append(Buttons.make("Folder", key: narrow ? nil : "V", symbol: "folder") { [model] in
+            model.show(.folders)
+        })
+        toolbarLeft.append(Buttons.make("Etykiety", key: narrow ? nil : "L", symbol: "tag") { [model] in
+            model.show(.labels)
+        })
+        if !narrow {
             toolbarRight.append(Buttons.make("Otwórz w Gmailu", symbol: "arrow.up.forward", kind: .main) { [model] in
                 model.openInGmail()
             })

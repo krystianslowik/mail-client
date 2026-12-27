@@ -27,7 +27,7 @@ Reguły w aplikacji (nadrabiają po wybudzeniu). Proste można później zapisa�
 
 ## Etapy
 1. OAuth, sync, baza, wiele kont, kolejka lokalnych zmian. **(w repo)**
-2. Układ B: lista, wątek, skróty, ⌘K, archiwizacja, szukanie. Foldery i etykiety.
+2. Układ B: lista, wątek, skróty, ⌘K, archiwizacja, szukanie. Foldery i etykiety. **(w repo)**
 3. Splity i silnik reguł (bez AI), test na sucho.
 4. Warunki AI.
 5. Edytor, undo send, MCP.

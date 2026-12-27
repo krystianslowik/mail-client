@@ -156,6 +156,13 @@ struct ModelTests {
         #expect(h.effects.last == .open(URL(string: "https://mail.google.com/mail/u/?authuser=praca%40example%2Ecom#all/t1")!))
     }
 
+    @Test func unreadCountFollowsReading() throws {
+        let h = try Harness()
+        #expect(h.model.sidebar[0].items[0].count == 3)
+        h.model.markOpenRead(ThreadKey("praca", "t1"))
+        #expect(h.model.sidebar[0].items[0].count == 2)
+    }
+
     @Test func dates() throws {
         let h = try Harness()
         var calendar = Calendar(identifier: .gregorian)

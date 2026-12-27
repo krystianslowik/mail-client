@@ -69,7 +69,9 @@ final class RootView: NSView {
         card.frame = NSRect(x: left, y: 10, width: max(0, bounds.width - left - 10), height: max(0, bounds.height - 20))
         let width = card.frame.width, height = card.frame.height
         let compact = width < 720
+        let listWidth: CGFloat = width < 900 ? 320 : 360
         pane.compact = compact
+        pane.narrow = (compact ? width : width - listWidth) < 560
         // The window buttons overlap the first column when there is no sidebar.
         list.leadingInset = showSidebar ? 0 : 66
         pane.leadingInset = compact && !showSidebar ? 66 : 0
@@ -83,9 +85,9 @@ final class RootView: NSView {
             list.isHidden = false
             pane.isHidden = false
             separator.isHidden = false
-            list.frame = NSRect(x: 0, y: 0, width: 360, height: height)
-            separator.frame = NSRect(x: 360, y: 1, width: 1, height: height - 2)
-            pane.frame = NSRect(x: 361, y: 0, width: width - 361, height: height)
+            list.frame = NSRect(x: 0, y: 0, width: listWidth, height: height)
+            separator.frame = NSRect(x: listWidth, y: 1, width: 1, height: height - 2)
+            pane.frame = NSRect(x: listWidth + 1, y: 0, width: width - listWidth - 1, height: height)
         }
         overlay.frame = bounds
         toast.frame = NSRect(x: 20, y: bounds.height - 68, width: 340, height: 48)

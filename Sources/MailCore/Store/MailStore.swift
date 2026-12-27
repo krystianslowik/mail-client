@@ -396,6 +396,20 @@ public final class MailStore: Sendable {
         }
     }
 
+    /// Cheap enough to run on every redraw.
+    public func unreadThreadCount(accountID: String? = nil) throws -> Int {
+        try db.read { db in
+            try Int.fetchOne(db, sql: """
+                SELECT COUNT(*) FROM (SELECT DISTINCT m.account_id, m.thread_id FROM effective_label u
+                  CROSS JOIN message m ON m.account_id = u.account_id AND m.id = u.message_id
+                  WHERE u.label_id = 'UNREAD' AND (?1 IS NULL OR u.account_id = ?1)
+                  AND EXISTS (SELECT 1 FROM message t CROSS JOIN effective_label i
+                    ON i.account_id = t.account_id AND i.message_id = t.id
+                    WHERE t.account_id = m.account_id AND t.thread_id = m.thread_id AND i.label_id = 'INBOX'))
+                """, arguments: [accountID]) ?? 0
+        }
+    }
+
     /// Messages of a thread, oldest first, without spam and trash.
     public func thread(_ key: ThreadKey) throws -> [Message] {
         try messageIDs(key).compactMap { try message(key.accountID, $0) }

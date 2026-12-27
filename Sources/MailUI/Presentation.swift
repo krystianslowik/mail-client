@@ -7,7 +7,7 @@ extension MailModel {
             SidebarItem(title: title, target: .mailbox(mailbox), selected: self.mailbox == mailbox && search == nil,
                         count: count)
         }
-        let unread = (try? store.threads(.inbox, accountID: scope, limit: 500).filter(\.unread).count) ?? 0
+        let unread = (try? store.unreadThreadCount(accountID: scope)) ?? 0
         var sections = [SidebarSection(title: "Skrzynki", items: [
             box("Odebrane", .inbox, count: unread), box("Szkice", .drafts), box("Wysłane", .sent),
         ])]

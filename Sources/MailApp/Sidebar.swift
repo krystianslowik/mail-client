@@ -33,7 +33,21 @@ final class SidebarView: NSView {
         column.add(searchRow())
         for section in sections {
             column.add(heading(section.title), gap: 12)
-            for item in section.items { column.add(row(item), gap: 2) }
+            var group = ""
+            for item in section.items {
+                // "a/b" is shown as "b" under "a".
+                var title = item.title, indent: CGFloat = 0
+                if case .mailbox(.named) = item.target, let slash = title.lastIndex(of: "/") {
+                    let parent = String(title[..<slash])
+                    if parent != group {
+                        group = parent
+                        column.add(heading(parent, weight: .medium), gap: 4)
+                    }
+                    title = String(title[title.index(after: slash)...])
+                    indent = 12
+                }
+                column.add(row(item, title: title, indent: indent), gap: 2)
+            }
         }
         scroller.relayout()
     }
@@ -49,23 +63,23 @@ final class SidebarView: NSView {
         }
     }
 
-    private func heading(_ title: String) -> Fixed {
+    private func heading(_ title: String, weight: NSFont.Weight = .semibold) -> Fixed {
         Fixed.drawing(22) { bounds in
-            Draw.text(title, in: bounds.insetBy(dx: 10, dy: 0), font: Theme.font(12, .semibold), color: Theme.ink2)
+            Draw.text(title, in: bounds.insetBy(dx: 10, dy: 0), font: Theme.font(12, weight), color: Theme.ink2)
         }
     }
 
-    private func row(_ item: SidebarItem) -> Fixed {
+    private func row(_ item: SidebarItem, title: String, indent: CGFloat) -> Fixed {
         let row = Fixed.make(32, label: item.title, action: { [model] in model.go(item.target) }) { bounds in
             if item.selected { Draw.box(bounds, radius: 10, fill: Theme.current) }
-            var x: CGFloat = 10
+            var x: CGFloat = 10 + indent
             if case .account = item.target {
                 Draw.box(NSRect(x: x + 4, y: bounds.midY - 4, width: 8, height: 8), radius: 4,
-                         fill: item.tint.map(Theme.tint) ?? Theme.ownTint)
+                         fill: item.tint.map(Theme.tint) ?? Theme.ink2)
                 x += 26
             }
             let tail = item.warning ? "zaloguj" : (item.count > 0 ? String(item.count) : "")
-            Draw.text(item.title, in: NSRect(x: x, y: 0, width: bounds.width - x - 56, height: bounds.height),
+            Draw.text(title, in: NSRect(x: x, y: 0, width: bounds.width - x - 56, height: bounds.height),
                       font: Theme.font(13, item.selected ? .semibold : .medium), color: Theme.ink)
             Draw.text(tail, in: NSRect(x: bounds.width - 58, y: 0, width: 48, height: bounds.height),
                       font: Theme.font(12, item.warning ? .semibold : .medium),
