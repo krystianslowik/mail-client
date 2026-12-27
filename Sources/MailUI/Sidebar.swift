@@ -52,7 +52,9 @@ extension MailModel {
     }
 
     public var sidebarTitle: String {
-        accounts.first { $0.id == scope }.map(displayName) ?? "Wszystkie"
+        guard let name = accounts.first(where: { $0.id == scope }).map(displayName) else { return "Wszystkie" }
+        // A full address stays as typed.
+        return name.contains("@") ? name : name.prefix(1).uppercased() + name.dropFirst()
     }
 
     public var sidebarSubtitle: String {
@@ -66,7 +68,7 @@ extension MailModel {
 
     public var loginNotice: LoginNotice? {
         accounts.first { $0.needsLogin }.map {
-            LoginNotice(accountID: $0.id, text: "Konto \(displayName($0)) wylogowane")
+            LoginNotice(accountID: $0.id, text: "Wylogowane konto\n\(displayName($0))")
         }
     }
 

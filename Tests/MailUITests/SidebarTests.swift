@@ -49,6 +49,7 @@ struct SidebarTests {
         #expect(h.model.sidebarTitle == "Wszystkie")
         #expect(h.model.sidebarSubtitle == "3 konta razem")
         h.model.select(account: "prywatne")
+        #expect(h.model.sidebarTitle == "Prywatne")
         #expect(h.model.sidebarSubtitle == "prywatne@example.com")
         #expect(h.model.rail.filter(\.selected).map(\.id) == ["prywatne"])
     }

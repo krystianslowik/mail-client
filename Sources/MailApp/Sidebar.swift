@@ -202,8 +202,10 @@ final class SidebarView: NSView {
         guard let notice else { return }
         let box = Canvas.drawing { bounds in
             Draw.box(bounds, radius: CGFloat(Grid.panelRadius - Grid.padding), fill: Theme.panel)
-            Draw.text(notice.text, in: NSRect(x: 8, y: 0, width: bounds.width - 92, height: bounds.height),
-                      font: Theme.font(12), color: Theme.ink)
+            for (index, line) in notice.text.split(separator: "\n").enumerated() {
+                Draw.text(String(line), in: NSRect(x: 8, y: 6 + CGFloat(index) * 16, width: bounds.width - 96, height: 16),
+                          font: Theme.font(12, index == 0 ? .regular : .semibold), color: Theme.ink)
+            }
         }
         let button = Buttons.make("Zaloguj") { [model] in model.select(account: notice.accountID) }
         button.frame.origin = NSPoint(x: CGFloat(Grid.panel - 2 * Grid.padding) - button.frame.width - 8, y: 8)

@@ -1,6 +1,6 @@
 # Sidebar: three directions
 
-Status: waiting for a choice. Nothing is built.
+Status: B+C chosen. The first build (`SBCFirst`) is in the app; screenshots in `design/app/`.
 
 - A, account spaces: account tiles on top tint the whole window; one list below (splits, folders, companies, rest).
 - B, rail and panel: accounts in a narrow rail, their content in a panel next to it.
