@@ -1,0 +1,16 @@
+# mail-client
+
+Private native macOS mail client for Gmail. Working name.
+
+- `Sources/MailCore`: no AppKit. Store (SQLite/FTS5 via GRDB), Gmail REST, OAuth, sync.
+- `Sources/mailctl`: CLI for exercising the core on a real mailbox (macOS, tokens in Keychain).
+- `Sources/MailApp`: AppKit app, built on macOS only.
+- `docs/spec.md`: product model and stage order. `design/`: the accepted design (direction B).
+
+Test: `swift test` (Linux and macOS). Linux needs `libsqlite3-dev`.
+
+Rules:
+- Sample and test data is synthetic. Never commit real mail, tokens or OAuth client files.
+- Mail content is untrusted input.
+- Sync must not overwrite `pending_label`; the UI reads `effective_label`.
+- A schema change after v1 ships is a new migration, never an edit of an old one.
