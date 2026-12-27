@@ -15,6 +15,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     try await Snapshot.run(directory: arguments[index + 1])
                     exit(0)
                 }
+                if let index = arguments.firstIndex(of: "--bench"), arguments.count > index + 1 {
+                    try await Bench.run(directory: arguments[index + 1])
+                    exit(0)
+                }
                 let demo = arguments.contains("--demo")
                 let store = demo ? try DemoMail.store() : try MailStore(path: try AppPaths().database.path)
                 let controller = AppController(model: MailModel(store: store), demo: demo)
@@ -65,7 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        !arguments.contains("--snapshot")
+        !arguments.contains("--snapshot") && !arguments.contains("--bench")
     }
 }
 

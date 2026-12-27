@@ -1,0 +1,115 @@
+import AppKit
+import MailCore
+import MailUI
+
+/// Memory and response times of the running app on a large synthetic mailbox:
+/// `mail-client --bench <directory>`. Prints one "bench" line per measurement.
+@MainActor
+enum Bench {
+    static func run(directory: String) async throws {
+        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        let path = directory + "/bench.sqlite"
+        try seed(MailStore(path: path))
+        report("memory after seeding, before the window")
+
+        var start = ContinuousClock.now
+        let model = MailModel(store: try MailStore(path: path))
+        let controller = AppController(model: model, demo: true)
+        controller.window.setContentSize(NSSize(width: 1280, height: 800))
+        controller.window.orderFrontRegardless()
+        model.reload()
+        draw(controller)
+        print("bench open window \(milliseconds(since: start)) ms")
+        try await settle("memory with the window open")
+
+        func time(_ name: String, _ count: Int, _ work: () -> Void) {
+            var worst = 0.0, total = 0.0
+            for _ in 0..<count {
+                let start = ContinuousClock.now
+                autoreleasepool {
+                    work()
+                    draw(controller)
+                }
+                let spent = milliseconds(since: start)
+                worst = max(worst, spent)
+                total += spent
+            }
+            print("bench \(name): mean \((total / Double(count) * 10).rounded() / 10) ms, worst \(worst) ms")
+        }
+        time("next thread (J)", 40) { model.move(1) }
+        time("archive (E)", 20) { model.archive() }
+        time("switch account", 9) { model.select(account: ["a", "b", nil][Int.random(in: 0..<3)]) }
+        model.select(account: nil)
+        try await settle("memory after triage")
+
+        model.open(ThreadKey("a", "long"), byUser: false)
+        draw(controller)
+        try await settle("memory with a 100 message thread")
+        model.open(ThreadKey("a", "news"), byUser: false)
+        draw(controller)
+        try await settle("memory with an HTML mail (WebKit processes not included)")
+        model.open(ThreadKey("a", "long"), byUser: false)
+        draw(controller)
+        time("show 50 more", 10) { model.showMore() }
+        try await settle("memory with 550 rows in the list")
+    }
+
+    private static func draw(_ controller: AppController) {
+        controller.root.layoutSubtreeIfNeeded()
+        controller.window.displayIfNeeded()
+    }
+
+    private static func milliseconds(since start: ContinuousClock.Instant) -> Double {
+        let spent = (ContinuousClock.now - start).components
+        return (Double(spent.seconds) * 10_000 + Double(spent.attoseconds) / 1e14).rounded() / 10
+    }
+
+    private static func settle(_ name: String) async throws {
+        try await Task.sleep(for: .seconds(2))
+        report(name)
+    }
+
+    /// The figure Activity Monitor shows.
+    private static func report(_ name: String) {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        if result == KERN_SUCCESS { print("bench \(name): \(info.phys_footprint / 1_048_576) MB") }
+    }
+
+    /// 3 accounts with 10 000 messages each, a long thread and an HTML mail.
+    private static func seed(_ store: MailStore) throws {
+        let now = Date()
+        let body = String(repeating: "Zdanie testowe bez znaczenia, powtarzane dla objętości. ", count: 60)
+        for account in ["a", "b", "c"] {
+            try store.addAccount(id: account, email: "\(account)@example.com")
+            try store.saveLabels(account, (1...20).map {
+                MailLabel(id: "L\($0)", name: "temat-\($0)", isSystem: false, kind: .label)
+            })
+            var messages = (0..<10_000).map { number in
+                Message(id: "m\(number)", threadID: "t\(number / 2)", date: now.addingTimeInterval(Double(number - 20_000)),
+                        subject: "Temat numer \(number)", snippet: "Skrót wiadomości \(number)",
+                        labelIDs: number % 15 == 0 ? ["INBOX", "UNREAD", "L\(1 + number % 20)"] : ["INBOX", "L\(1 + number % 20)"],
+                        participants: [.from: [Address(name: "Osoba \(number % 200)", email: "p\(number % 200)@example.com")]],
+                        bodyText: body)
+            }
+            if account == "a" {
+                messages += (0..<100).map { number in
+                    Message(id: "long\(number)", threadID: "long", date: now.addingTimeInterval(Double(number - 200)),
+                            subject: "Długi wątek", snippet: "Odpowiedź \(number)", labelIDs: ["INBOX"],
+                            participants: [.from: [Address(name: "Osoba", email: "p@example.com")]], bodyText: body)
+                }
+                let rows = String(repeating: "<tr><td style=\"padding:8px\">\(body)</td></tr>", count: 30)
+                messages.append(Message(id: "news", threadID: "news", date: now, subject: "Newsletter", snippet: "n",
+                                        labelIDs: ["INBOX"], bodyHTML: "<table width=\"640\">\(rows)</table>"))
+            }
+            let sync = try store.beginFullSync(account, startHistoryID: "1")
+            try store.savePage(account, messages: messages, generation: sync.generation,
+                               nextPhase: .rest, nextPageToken: nil)
+        }
+    }
+}
