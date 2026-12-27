@@ -11,11 +11,13 @@ var targets: [Target] = [
         .product(name: "Crypto", package: "swift-crypto"),
     ]),
     .executableTarget(name: "mailctl", dependencies: ["MailCore"]),
+    .target(name: "MailUI", dependencies: ["MailCore"]),
     .testTarget(name: "MailCoreTests", dependencies: ["MailCore"]),
+    .testTarget(name: "MailUITests", dependencies: ["MailUI", "MailCore"]),
 ]
 #if os(macOS)
 products.append(.executable(name: "MailApp", targets: ["MailApp"]))
-targets.append(.executableTarget(name: "MailApp", dependencies: ["MailCore"]))
+targets.append(.executableTarget(name: "MailApp", dependencies: ["MailCore", "MailUI"]))
 #endif
 
 let package = Package(

@@ -87,6 +87,13 @@ public struct MailLabel: Sendable, Equatable {
     public var name: String
     public var isSystem: Bool
     public var kind: LabelKind
+
+    public init(id: String, name: String, isSystem: Bool, kind: LabelKind) {
+        self.id = id
+        self.name = name
+        self.isSystem = isSystem
+        self.kind = kind
+    }
 }
 
 public struct Account: Sendable, Equatable {
