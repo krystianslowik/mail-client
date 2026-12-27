@@ -137,7 +137,7 @@ final class ThreadPaneView: NSView {
     }
 
     private func chips(_ names: [String], folders: [String]) -> Fixed {
-        Fixed.make(22) { _ in
+        Fixed.drawing(22) { _ in
             var x: CGFloat = 0
             for name in names {
                 let folder = folders.contains(name)
@@ -235,7 +235,7 @@ final class ThreadPaneView: NSView {
 
     private func chip(_ attachment: Attachment) -> Fixed {
         let size = ByteCountFormatter.string(fromByteCount: Int64(attachment.size), countStyle: .file)
-        return Fixed.make(40) { _ in
+        return Fixed.drawing(40) { _ in
             let name = attachment.filename, font = Theme.font(13)
             let nameWidth = min(Draw.width(name, font), 360)
             let box = NSRect(x: 0, y: 0, width: nameWidth + Draw.width(size, Theme.font(12)) + 62, height: 40)

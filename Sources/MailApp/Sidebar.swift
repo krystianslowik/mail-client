@@ -50,7 +50,7 @@ final class SidebarView: NSView {
     }
 
     private func heading(_ title: String) -> Fixed {
-        Fixed.make(22) { bounds in
+        Fixed.drawing(22) { bounds in
             Draw.text(title, in: bounds.insetBy(dx: 10, dy: 0), font: Theme.font(12, .semibold), color: Theme.ink2)
         }
     }

@@ -8,7 +8,7 @@ final class RootView: NSView {
     private let card = Canvas()
     let list: ThreadListView
     let pane: ThreadPaneView
-    private let separator = Canvas { bounds in
+    private let separator = Canvas.drawing { bounds in
         Theme.line.setFill()
         bounds.fill()
     }

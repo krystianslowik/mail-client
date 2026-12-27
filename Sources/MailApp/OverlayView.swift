@@ -68,7 +68,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         let rows = model.overlayRows
         let visible = max(1, min(10, Int((bounds.height - 180) / 32)))
         let first = max(0, min(model.overlayIndex - visible + 1, rows.count - visible))
-        let slice = rows.enumerated().dropFirst(first).prefix(visible)
+        let slice = Array(rows.enumerated()).dropFirst(first).prefix(visible)
         let width = min(440, bounds.width - 32)
         let height = 52 + CGFloat(max(1, slice.count)) * 32 + 10
         panel.frame = NSRect(x: (bounds.width - width) / 2, y: min(110, max(16, bounds.height - height - 16)),
@@ -96,7 +96,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             y += 32
         }
         if rows.isEmpty {
-            let empty = Canvas { bounds in
+            let empty = Canvas.drawing { bounds in
                 Draw.text("Wpisz nazwę, żeby utworzyć.", in: bounds.insetBy(dx: 24, dy: 0),
                           font: Theme.font(13), color: Theme.ink2)
             }

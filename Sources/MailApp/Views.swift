@@ -2,6 +2,8 @@ import AppKit
 
 /// A flipped view that draws itself with a closure and can be clicked.
 class Canvas: NSView {
+    static func drawing(_ painter: @escaping (NSRect) -> Void) -> Canvas { Canvas(painter: painter) }
+
     var painter: ((NSRect) -> Void)? { didSet { needsDisplay = true } }
     var action: (() -> Void)?
     var contextMenu: (() -> NSMenu?)?
@@ -59,6 +61,11 @@ final class Fixed: Canvas, Sizing {
     }
 
     func height(for width: CGFloat) -> CGFloat { fixedHeight }
+
+    /// Not clickable. Separate from `make`, where a trailing closure would bind to `action`.
+    static func drawing(_ height: CGFloat, _ painter: @escaping (NSRect) -> Void) -> Fixed {
+        make(height, painter: painter)
+    }
 }
 
 /// Selectable wrapping text.
