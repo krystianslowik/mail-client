@@ -1,0 +1,365 @@
+import Foundation
+import GRDB
+
+public final class MailStore: Sendable {
+    let db: any DatabaseWriter
+
+    public init(path: String) throws {
+        var configuration = Configuration()
+        configuration.foreignKeysEnabled = true
+        // A second process (CLI next to the app) must wait, not fail.
+        configuration.busyMode = .timeout(5)
+        db = try DatabasePool(path: path, configuration: configuration)
+        try Schema.migrator.migrate(db)
+    }
+
+    public init() throws {
+        db = try DatabaseQueue()
+        try Schema.migrator.migrate(db)
+    }
+
+    // MARK: Accounts
+
+    public func addAccount(id: String, email: String) throws {
+        try db.write { db in
+            try db.execute(sql: """
+                INSERT INTO account (id, email) VALUES (?, ?)
+                ON CONFLICT(id) DO UPDATE SET email = excluded.email, needs_login = 0
+                """, arguments: [id, email])
+            try db.execute(sql: "INSERT OR IGNORE INTO sync_state (account_id) VALUES (?)", arguments: [id])
+        }
+    }
+
+    public func removeAccount(_ id: String) throws {
+        try db.write { db in try db.execute(sql: "DELETE FROM account WHERE id = ?", arguments: [id]) }
+    }
+
+    public func accounts() throws -> [Account] {
+        try db.read { db in
+            try Row.fetchAll(db, sql: "SELECT * FROM account ORDER BY email").map {
+                Account(id: $0["id"], email: $0["email"], needsLogin: $0["needs_login"])
+            }
+        }
+    }
+
+    public func setNeedsLogin(_ accountID: String, _ value: Bool) throws {
+        try db.write { db in
+            try db.execute(sql: "UPDATE account SET needs_login = ? WHERE id = ?", arguments: [value, accountID])
+        }
+    }
+
+    // MARK: Sync state
+
+    public func syncState(_ accountID: String) throws -> SyncState {
+        try db.read { db in
+            guard let row = try Row.fetchOne(db, sql: "SELECT * FROM sync_state WHERE account_id = ?",
+                                             arguments: [accountID]) else { return SyncState() }
+            var state = SyncState(historyID: row["history_id"])
+            if let start: String = row["full_start_history_id"],
+               let phase = SyncState.Phase(rawValue: row["full_phase"] ?? "") {
+                state.fullSync = .init(startHistoryID: start, generation: row["generation"],
+                                       phase: phase, pageToken: row["full_page_token"])
+            }
+            return state
+        }
+    }
+
+    public func beginFullSync(_ accountID: String, startHistoryID: String) throws -> SyncState.FullSync {
+        try db.write { db in
+            try db.execute(sql: """
+                UPDATE sync_state SET history_id = NULL, full_start_history_id = ?, full_phase = 'recent',
+                  full_page_token = NULL, generation = generation + 1 WHERE account_id = ?
+                """, arguments: [startHistoryID, accountID])
+            let generation = try Int.fetchOne(db, sql: "SELECT generation FROM sync_state WHERE account_id = ?",
+                                              arguments: [accountID]) ?? 1
+            return .init(startHistoryID: startHistoryID, generation: generation, phase: .recent, pageToken: nil)
+        }
+    }
+
+    /// One page of a full sync and the position after it, atomically.
+    public func savePage(_ accountID: String, messages: [Message], generation: Int,
+                         nextPhase: SyncState.Phase, nextPageToken: String?) throws {
+        try db.write { db in
+            for message in messages { try Self.upsert(db, accountID, message, generation) }
+            try db.execute(sql: "UPDATE sync_state SET full_phase = ?, full_page_token = ? WHERE account_id = ?",
+                           arguments: [nextPhase.rawValue, nextPageToken, accountID])
+        }
+    }
+
+    /// Removes mail the full listing no longer contains and publishes the history cursor.
+    public func finishFullSync(_ accountID: String, sync: SyncState.FullSync) throws {
+        try db.write { db in
+            try db.execute(sql: "DELETE FROM message WHERE account_id = ? AND generation < ?",
+                           arguments: [accountID, sync.generation])
+            try db.execute(sql: """
+                UPDATE sync_state SET history_id = ?, full_start_history_id = NULL, full_phase = NULL,
+                  full_page_token = NULL WHERE account_id = ?
+                """, arguments: [sync.startHistoryID, accountID])
+        }
+    }
+
+    /// All changes of one incremental sync and the new cursor, atomically.
+    public func applyChanges(_ accountID: String, upserts: [Message], labels: [String: Set<String>],
+                             deleted: Set<String>, historyID: String) throws {
+        try db.write { db in
+            let generation = try Int.fetchOne(db, sql: "SELECT generation FROM sync_state WHERE account_id = ?",
+                                              arguments: [accountID]) ?? 0
+            for message in upserts { try Self.upsert(db, accountID, message, generation) }
+            for (id, labelIDs) in labels { try Self.setLabels(db, accountID, id, labelIDs) }
+            for id in deleted {
+                try db.execute(sql: "DELETE FROM message WHERE account_id = ? AND id = ?", arguments: [accountID, id])
+            }
+            try db.execute(sql: "UPDATE sync_state SET history_id = ? WHERE account_id = ?",
+                           arguments: [historyID, accountID])
+        }
+    }
+
+    // MARK: Messages
+
+    public func applyDeletion(_ accountID: String, _ id: String) throws {
+        try db.write { db in
+            try db.execute(sql: "DELETE FROM message WHERE account_id = ? AND id = ?", arguments: [accountID, id])
+        }
+    }
+
+    public func knownIDs(_ accountID: String, among ids: [String]) throws -> Set<String> {
+        try db.read { db in
+            var known: Set<String> = []
+            let statement = try db.makeStatement(sql: "SELECT 1 FROM message WHERE account_id = ? AND id = ?")
+            for id in ids where try Int.fetchOne(statement, arguments: [accountID, id]) != nil { known.insert(id) }
+            return known
+        }
+    }
+
+    /// Ids already stored by the current full sync.
+    public func ids(_ accountID: String, among ids: [String], generation: Int) throws -> Set<String> {
+        try db.read { db in
+            var found: Set<String> = []
+            let statement = try db.makeStatement(
+                sql: "SELECT 1 FROM message WHERE account_id = ? AND id = ? AND generation = ?")
+            for id in ids where try Int.fetchOne(statement, arguments: [accountID, id, generation]) != nil {
+                found.insert(id)
+            }
+            return found
+        }
+    }
+
+    public func message(_ accountID: String, _ id: String) throws -> Message? {
+        try db.read { db in
+            guard let row = try Row.fetchOne(db, sql: "SELECT * FROM message WHERE account_id = ? AND id = ?",
+                                             arguments: [accountID, id]) else { return nil }
+            var participants: [ParticipantRole: [Address]] = [:]
+            for p in try Row.fetchAll(db, sql: """
+                SELECT * FROM participant WHERE account_id = ? AND message_id = ? ORDER BY role, position
+                """, arguments: [accountID, id]) {
+                guard let role = ParticipantRole(rawValue: p["role"]) else { continue }
+                participants[role, default: []].append(Address(name: p["name"], email: p["email"]))
+            }
+            let attachments = try Row.fetchAll(db, sql: """
+                SELECT * FROM attachment WHERE account_id = ? AND message_id = ? ORDER BY part_id
+                """, arguments: [accountID, id]).map {
+                Attachment(partID: $0["part_id"], filename: $0["filename"], mimeType: $0["mime_type"],
+                           size: $0["size"], attachmentID: $0["attachment_id"])
+            }
+            let labels = try String.fetchSet(db, sql: """
+                SELECT label_id FROM effective_label WHERE account_id = ? AND message_id = ?
+                """, arguments: [accountID, id])
+            let date: Double = row["date"]
+            return Message(id: row["id"], threadID: row["thread_id"], date: Date(timeIntervalSince1970: date),
+                           subject: row["subject"], snippet: row["snippet"], labelIDs: labels,
+                           participants: participants, messageIDHeader: row["message_id_header"],
+                           references: row["reference_ids"], listID: row["list_id"],
+                           listUnsubscribe: row["list_unsubscribe"], bodyText: row["body_text"],
+                           bodyHTML: row["body_html"], attachments: attachments)
+        }
+    }
+
+    private static func upsert(_ db: Database, _ accountID: String, _ m: Message, _ generation: Int) throws {
+        // A metadata-only refetch must not erase a stored body.
+        let rowID = try Int64.fetchOne(db, sql: """
+            INSERT INTO message (account_id, id, thread_id, date, subject, snippet, message_id_header,
+              reference_ids, list_id, list_unsubscribe, body_text, body_html, generation)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(account_id, id) DO UPDATE SET thread_id = excluded.thread_id, date = excluded.date,
+              subject = excluded.subject, snippet = excluded.snippet,
+              message_id_header = excluded.message_id_header, reference_ids = excluded.reference_ids,
+              list_id = excluded.list_id, list_unsubscribe = excluded.list_unsubscribe,
+              body_text = COALESCE(excluded.body_text, body_text),
+              body_html = COALESCE(excluded.body_html, body_html), generation = excluded.generation
+            RETURNING rowid
+            """, arguments: [accountID, m.id, m.threadID, m.date.timeIntervalSince1970, m.subject, m.snippet,
+                             m.messageIDHeader, m.references, m.listID, m.listUnsubscribe, m.bodyText,
+                             m.bodyHTML, generation])!
+        try db.execute(sql: "DELETE FROM participant WHERE account_id = ? AND message_id = ?",
+                       arguments: [accountID, m.id])
+        for (role, addresses) in m.participants {
+            for (position, address) in addresses.enumerated() {
+                try db.execute(sql: "INSERT INTO participant VALUES (?, ?, ?, ?, ?, ?)", arguments:
+                    [accountID, m.id, role.rawValue, position, address.email.lowercased(), address.name])
+            }
+        }
+        if m.bodyText != nil || m.bodyHTML != nil {
+            try db.execute(sql: "DELETE FROM attachment WHERE account_id = ? AND message_id = ?",
+                           arguments: [accountID, m.id])
+            for a in m.attachments {
+                try db.execute(sql: "INSERT OR REPLACE INTO attachment VALUES (?, ?, ?, ?, ?, ?, ?)", arguments:
+                    [accountID, m.id, a.partID, a.filename, a.mimeType, a.size, a.attachmentID])
+            }
+        }
+        try setLabels(db, accountID, m.id, m.labelIDs)
+
+        let body = try String.fetchOne(db, sql: "SELECT body_text FROM message WHERE rowid = ?",
+                                       arguments: [rowID]) ?? m.snippet
+        let people = m.participants.values.flatMap { $0 }.map { "\($0.name) \($0.email)" }
+        let content = Folding.fold(([m.subject, body] + people + m.attachments.map(\.filename))
+            .joined(separator: "\n"))
+        try db.execute(sql: "DELETE FROM message_fts WHERE rowid = ?", arguments: [rowID])
+        try db.execute(sql: "INSERT INTO message_fts (rowid, content) VALUES (?, ?)", arguments: [rowID, content])
+    }
+
+    private static func setLabels(_ db: Database, _ accountID: String, _ id: String, _ labels: Set<String>) throws {
+        guard try Int.fetchOne(db, sql: "SELECT 1 FROM message WHERE account_id = ? AND id = ?",
+                               arguments: [accountID, id]) != nil else { return }
+        try db.execute(sql: "DELETE FROM message_label WHERE account_id = ? AND message_id = ?",
+                       arguments: [accountID, id])
+        for label in labels {
+            try db.execute(sql: "INSERT INTO message_label VALUES (?, ?, ?)", arguments: [accountID, id, label])
+        }
+    }
+
+    // MARK: Labels
+
+    /// Replaces the label list. The locally chosen `kind` survives.
+    public func saveLabels(_ accountID: String, _ labels: [MailLabel]) throws {
+        try db.write { db in
+            for l in labels {
+                try db.execute(sql: """
+                    INSERT INTO label (account_id, id, name, is_system) VALUES (?, ?, ?, ?)
+                    ON CONFLICT(account_id, id) DO UPDATE SET name = excluded.name, is_system = excluded.is_system
+                    """, arguments: [accountID, l.id, l.name, l.isSystem])
+            }
+            let keep = Set(labels.map(\.id))
+            for id in try String.fetchAll(db, sql: "SELECT id FROM label WHERE account_id = ?",
+                                          arguments: [accountID]) where !keep.contains(id) {
+                try db.execute(sql: "DELETE FROM label WHERE account_id = ? AND id = ?", arguments: [accountID, id])
+            }
+        }
+    }
+
+    public func setLabelKind(_ accountID: String, _ labelID: String, _ kind: LabelKind) throws {
+        try db.write { db in
+            try db.execute(sql: "UPDATE label SET kind = ? WHERE account_id = ? AND id = ?",
+                           arguments: [kind.rawValue, accountID, labelID])
+        }
+    }
+
+    public func labels(_ accountID: String) throws -> [MailLabel] {
+        try db.read { db in
+            try Row.fetchAll(db, sql: "SELECT * FROM label WHERE account_id = ? ORDER BY name",
+                             arguments: [accountID]).map {
+                MailLabel(id: $0["id"], name: $0["name"], isSystem: $0["is_system"],
+                          kind: LabelKind(rawValue: $0["kind"]) ?? .label)
+            }
+        }
+    }
+
+    // MARK: Local changes
+
+    public func queue(_ accountID: String, messageIDs: [String], add: Set<String> = [], remove: Set<String> = []) throws {
+        try db.write { db in
+            for id in messageIDs {
+                for (label, present) in add.map({ ($0, true) }) + remove.map({ ($0, false) }) {
+                    // REPLACE assigns a new seq, so a change made during an upload is not acknowledged with it.
+                    try db.execute(sql: """
+                        INSERT OR REPLACE INTO pending_label (account_id, message_id, label_id, present)
+                        VALUES (?, ?, ?, ?)
+                        """, arguments: [accountID, id, label, present])
+                }
+            }
+        }
+    }
+
+    public func pendingChanges(_ accountID: String) throws -> [PendingChange] {
+        try db.read { db in
+            var changes: [String: PendingChange] = [:]
+            var order: [String] = []
+            for row in try Row.fetchAll(db, sql: "SELECT * FROM pending_label WHERE account_id = ? ORDER BY seq",
+                                        arguments: [accountID]) {
+                let id: String = row["message_id"]
+                if changes[id] == nil {
+                    changes[id] = PendingChange(messageID: id, add: [], remove: [], throughSequence: 0)
+                    order.append(id)
+                }
+                let label: String = row["label_id"]
+                if row["present"] { changes[id]!.add.append(label) } else { changes[id]!.remove.append(label) }
+                changes[id]!.throughSequence = row["seq"]
+            }
+            return order.compactMap { changes[$0] }
+        }
+    }
+
+    /// Gmail accepted the change: fold it into server state and drop it from the queue.
+    public func acknowledge(_ accountID: String, _ change: PendingChange, serverLabels: Set<String>) throws {
+        try db.write { db in
+            try Self.setLabels(db, accountID, change.messageID, serverLabels)
+            try db.execute(sql: "DELETE FROM pending_label WHERE account_id = ? AND message_id = ? AND seq <= ?",
+                           arguments: [accountID, change.messageID, change.throughSequence])
+        }
+    }
+
+    // MARK: Reading
+
+    /// Threads that carry `labelID`, newest first. nil account means all accounts.
+    public func threads(labelID: String, accountID: String? = nil, limit: Int = 50) throws -> [ThreadSummary] {
+        try summaries(matching: """
+            SELECT DISTINCT x.account_id, x.thread_id FROM effective_label e
+              CROSS JOIN message x ON x.account_id = e.account_id AND x.id = e.message_id WHERE e.label_id = ?
+            """, argument: labelID, accountID: accountID, limit: limit)
+    }
+
+    public func search(_ query: String, accountID: String? = nil, limit: Int = 50) throws -> [ThreadSummary] {
+        guard let match = Folding.matchExpression(query) else { return [] }
+        return try summaries(matching: """
+            SELECT DISTINCT x.account_id, x.thread_id FROM message_fts f
+              CROSS JOIN message x ON x.rowid = f.rowid WHERE message_fts MATCH ?
+            """, argument: match, accountID: accountID, limit: limit)
+    }
+
+    private func summaries(matching threads: String, argument: String, accountID: String?,
+                           limit: Int) throws -> [ThreadSummary] {
+        try db.read { db in
+            var values: [any DatabaseValueConvertible] = [argument]
+            var scope = ""
+            if let accountID {
+                scope = "WHERE m.account_id = ?"
+                values.append(accountID)
+            }
+            values.append(limit)
+            // SQLite returns the bare columns from the row holding MAX(date).
+            let sql = """
+                WITH hit AS (\(threads))
+                SELECT m.account_id, m.thread_id, m.id, m.subject, m.snippet, MAX(m.date) AS latest, COUNT(*) AS total
+                FROM hit CROSS JOIN message m ON m.account_id = hit.account_id AND m.thread_id = hit.thread_id
+                \(scope) GROUP BY m.account_id, m.thread_id ORDER BY latest DESC LIMIT ?
+                """
+            return try Row.fetchAll(db, sql: sql, arguments: StatementArguments(values)).map { row in
+                let account: String = row["account_id"], message: String = row["id"], thread: String = row["thread_id"]
+                let from = try Row.fetchOne(db, sql: """
+                    SELECT name, email FROM participant WHERE account_id = ? AND message_id = ? AND role = 'from'
+                    """, arguments: [account, message]).map { r -> String in
+                    let name: String = r["name"]
+                    return name.isEmpty ? r["email"] : name
+                } ?? ""
+                let unread = try Int.fetchOne(db, sql: """
+                    SELECT 1 FROM message u CROSS JOIN effective_label e
+                      ON e.account_id = u.account_id AND e.message_id = u.id
+                    WHERE u.account_id = ? AND u.thread_id = ? AND e.label_id = 'UNREAD' LIMIT 1
+                    """, arguments: [account, thread]) != nil
+                let latest: Double = row["latest"]
+                return ThreadSummary(accountID: account, threadID: thread, subject: row["subject"],
+                                     snippet: row["snippet"], from: from, date: Date(timeIntervalSince1970: latest),
+                                     messageCount: row["total"], unread: unread)
+            }
+        }
+    }
+}

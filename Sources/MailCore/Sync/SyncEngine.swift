@@ -1,0 +1,152 @@
+import Foundation
+
+/// Syncs one account. The server is the source of truth; queued local changes are kept apart.
+public actor SyncEngine {
+    private let accountID: String
+    private let store: MailStore
+    private let client: GmailClient
+    private let pageSize: Int
+    private let parallel = 8
+
+    public init(accountID: String, store: MailStore, client: GmailClient, pageSize: Int = 100) {
+        self.accountID = accountID
+        self.store = store
+        self.client = client
+        self.pageSize = pageSize
+    }
+
+    public func sync() async throws {
+        do {
+            try store.saveLabels(accountID, try await client.labels())
+            try await push()
+            try await pull()
+            try store.setNeedsLogin(accountID, false)
+        } catch AuthError.reauthorizationRequired {
+            try store.setNeedsLogin(accountID, true)
+            throw AuthError.reauthorizationRequired
+        }
+    }
+
+    /// Uploads queued label changes.
+    private func push() async throws {
+        for change in try store.pendingChanges(accountID) {
+            do {
+                let labels = try await client.modify(change.messageID, add: change.add, remove: change.remove)
+                try store.acknowledge(accountID, change, serverLabels: labels)
+            } catch GmailError.notFound {
+                try store.applyDeletion(accountID, change.messageID)
+            }
+            // Other errors stop the sync and keep the queue for the next run.
+        }
+    }
+
+    private func pull() async throws {
+        let state = try store.syncState(accountID)
+        if let history = state.historyID, state.fullSync == nil {
+            do {
+                try await incremental(since: history)
+                return
+            } catch GmailError.notFound {
+                // The cursor expired. This is a normal path, not a failure.
+                _ = try await start()
+            }
+        }
+        var fullSync = try store.syncState(accountID).fullSync
+        if fullSync == nil { fullSync = try await start() }
+        try await full(fullSync!)
+        // Replay what arrived while the listing ran.
+        if let history = try store.syncState(accountID).historyID { try await incremental(since: history) }
+    }
+
+    private func start() async throws -> SyncState.FullSync {
+        // Read the cursor before listing, so nothing falls between the two.
+        let profile = try await client.profile()
+        return try store.beginFullSync(accountID, startHistoryID: profile.historyId)
+    }
+
+    /// Recent mail with bodies first, then metadata for everything else.
+    private func full(_ sync: SyncState.FullSync) async throws {
+        var phase = sync.phase
+        var token = sync.pageToken
+        while true {
+            let list: GmailClient.MessageList
+            do {
+                list = try await client.listMessages(
+                    query: phase == .recent ? "newer_than:90d" : nil, pageToken: token, pageSize: pageSize)
+            } catch GmailError.badRequest where token != nil {
+                token = nil // A stored page token expired: restart this phase.
+                continue
+            }
+            let ids = (list.messages ?? []).map(\.id)
+            let done = try store.ids(accountID, among: ids, generation: sync.generation)
+            let messages = try await fetch(ids.filter { !done.contains($0) },
+                                           format: phase == .recent ? .full : .metadata)
+            token = list.nextPageToken
+            let finished = token == nil && phase == .all
+            if token == nil { phase = .all }
+            try store.savePage(accountID, messages: messages, generation: sync.generation,
+                               nextPhase: phase, nextPageToken: token)
+            if finished { break }
+        }
+        try store.finishFullSync(accountID, sync: sync)
+    }
+
+    private func incremental(since: String) async throws {
+        var added: Set<String> = [], relabeled: Set<String> = [], deleted: Set<String> = []
+        var token: String?
+        var latest = since
+        repeat {
+            let page = try await client.history(since: since, pageToken: token)
+            for record in page.history ?? [] {
+                added.formUnion((record.messagesAdded ?? []).map(\.message.id))
+                deleted.formUnion((record.messagesDeleted ?? []).map(\.message.id))
+                relabeled.formUnion(((record.labelsAdded ?? []) + (record.labelsRemoved ?? [])).map(\.message.id))
+            }
+            latest = page.historyId
+            token = page.nextPageToken
+        } while token != nil
+
+        let changed = added.union(relabeled).subtracting(deleted)
+        let known = try store.knownIDs(accountID, among: Array(changed))
+        let new = try await fetch(Array(changed.subtracting(known)), format: .full)
+        // Current labels are read from the server, so record order does not matter and replays are harmless.
+        var labels: [String: Set<String>] = [:]
+        for raw in try await raw(Array(known), format: .minimal) { labels[raw.id] = Set(raw.labelIds ?? []) }
+        let gone = known.subtracting(labels.keys)
+        try store.applyChanges(accountID, upserts: new, labels: labels, deleted: deleted.union(gone), historyID: latest)
+    }
+
+    private func fetch(_ ids: [String], format: GmailClient.Format) async throws -> [Message] {
+        var messages: [Message] = []
+        for item in try await raw(ids, format: format) {
+            let client = client
+            messages.append(try await MIME.message(from: item, includeBody: format == .full) {
+                try await client.attachmentData(message: item.id, attachment: $0)
+            })
+        }
+        return messages
+    }
+
+    /// Bounded parallel fetch. A message deleted in the meantime is skipped.
+    private func raw(_ ids: [String], format: GmailClient.Format) async throws -> [GmailMessage] {
+        let client = client
+        return try await withThrowingTaskGroup(of: GmailMessage?.self) { group in
+            var next = 0
+            var result: [GmailMessage] = []
+            func add() {
+                guard next < ids.count else { return }
+                let id = ids[next]
+                next += 1
+                group.addTask {
+                    do { return try await client.message(id, format: format) } catch GmailError.notFound { return nil }
+                }
+            }
+            for _ in 0..<parallel { add() }
+            while let message = try await group.next() {
+                if let message { result.append(message) }
+                add()
+            }
+            return result
+        }
+    }
+}

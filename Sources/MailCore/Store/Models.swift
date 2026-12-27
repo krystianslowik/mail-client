@@ -1,0 +1,118 @@
+import Foundation
+
+public struct Address: Sendable, Equatable {
+    public var name: String
+    public var email: String
+    public init(name: String = "", email: String) {
+        self.name = name
+        self.email = email
+    }
+}
+
+public enum ParticipantRole: String, Sendable, CaseIterable {
+    case from, to, cc, bcc, replyTo
+}
+
+public struct Attachment: Sendable, Equatable {
+    public var partID: String
+    public var filename: String
+    public var mimeType: String
+    public var size: Int
+    public var attachmentID: String?
+}
+
+/// One message as the server has it. `labelIDs` are exactly what Gmail returned.
+public struct Message: Sendable, Equatable {
+    public var id: String
+    public var threadID: String
+    public var date: Date
+    public var subject: String
+    public var snippet: String
+    public var labelIDs: Set<String>
+    public var participants: [ParticipantRole: [Address]]
+    /// Threading and rule inputs. Stored now because a later backfill means a full resync.
+    public var messageIDHeader: String
+    public var references: String
+    public var listID: String
+    public var listUnsubscribe: String
+    /// nil when only metadata was fetched.
+    public var bodyText: String?
+    public var bodyHTML: String?
+    public var attachments: [Attachment]
+
+    public init(id: String, threadID: String, date: Date, subject: String = "", snippet: String = "",
+                labelIDs: Set<String> = [], participants: [ParticipantRole: [Address]] = [:],
+                messageIDHeader: String = "", references: String = "", listID: String = "",
+                listUnsubscribe: String = "", bodyText: String? = nil, bodyHTML: String? = nil,
+                attachments: [Attachment] = []) {
+        self.id = id
+        self.threadID = threadID
+        self.date = date
+        self.subject = subject
+        self.snippet = snippet
+        self.labelIDs = labelIDs
+        self.participants = participants
+        self.messageIDHeader = messageIDHeader
+        self.references = references
+        self.listID = listID
+        self.listUnsubscribe = listUnsubscribe
+        self.bodyText = bodyText
+        self.bodyHTML = bodyHTML
+        self.attachments = attachments
+    }
+}
+
+/// How this app treats a Gmail label. Gmail itself only knows labels.
+public enum LabelKind: String, Sendable {
+    /// Where a thread lives after it leaves the inbox. At most one per thread.
+    case folder
+    /// What a thread is about. Any number.
+    case label
+}
+
+public struct MailLabel: Sendable, Equatable {
+    public var id: String
+    public var name: String
+    public var isSystem: Bool
+    public var kind: LabelKind
+}
+
+public struct Account: Sendable, Equatable {
+    public var id: String
+    public var email: String
+    public var needsLogin: Bool
+}
+
+public struct ThreadSummary: Sendable, Equatable {
+    public var accountID: String
+    public var threadID: String
+    public var subject: String
+    public var snippet: String
+    public var from: String
+    public var date: Date
+    public var messageCount: Int
+    public var unread: Bool
+}
+
+public struct SyncState: Sendable, Equatable {
+    public enum Phase: String, Sendable { case recent, all }
+    /// Cursor for history.list. nil until the first full sync completes.
+    public var historyID: String?
+    /// Set while a full sync runs; persisted so an interrupted sync resumes.
+    public var fullSync: FullSync?
+
+    public struct FullSync: Sendable, Equatable {
+        public var startHistoryID: String
+        public var generation: Int
+        public var phase: Phase
+        public var pageToken: String?
+    }
+}
+
+public struct PendingChange: Sendable, Equatable {
+    public var messageID: String
+    public var add: [String]
+    public var remove: [String]
+    /// Changes queued after this sequence number survive an acknowledgement.
+    public var throughSequence: Int64
+}
