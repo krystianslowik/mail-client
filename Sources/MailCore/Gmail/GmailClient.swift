@@ -82,6 +82,13 @@ public struct GmailClient: Sendable {
         return Set(result.labelIds ?? [])
     }
 
+    public func createLabel(_ name: String) async throws -> MailLabel {
+        struct Created: Decodable { var id: String; var name: String }
+        let payload = try JSONEncoder().encode(["name": name])
+        let created: Created = try await request("POST", "/labels", [], payload)
+        return MailLabel(id: created.id, name: created.name, isSystem: false, kind: .label)
+    }
+
     private func get<T: Decodable>(_ path: String, _ query: [(String, String)] = []) async throws -> T {
         try await request("GET", path, query, nil)
     }

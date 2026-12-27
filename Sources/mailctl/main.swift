@@ -92,7 +92,7 @@ case "sync":
     }
     if failed { exit(1) }
 case "inbox":
-    show(try store.threads(labelID: "INBOX", limit: arguments.count > 1 ? Int(arguments[1]) ?? 30 : 30))
+    show(try store.threads(.inbox, limit: arguments.count > 1 ? Int(arguments[1]) ?? 30 : 30))
 case "search":
     show(try store.search(arguments.dropFirst().joined(separator: " ")))
 case "labels":

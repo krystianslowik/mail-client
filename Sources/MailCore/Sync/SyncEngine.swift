@@ -24,7 +24,34 @@ public actor SyncEngine {
         self.pageSize = pageSize
     }
 
+    private var running: Task<Void, any Error>?
+    private var again = false
+
+    /// Actors are re-entrant at every await, so overlapping calls share one run. A call that arrives
+    /// during a run makes it go round once more, which picks up changes queued meanwhile.
     public func sync() async throws {
+        if let running {
+            again = true
+            return try await running.value
+        }
+        let task = Task {
+            repeat {
+                again = false
+                try await once()
+            } while again
+        }
+        running = task
+        defer { running = nil }
+        try await task.value
+    }
+
+    /// Fetches the body of a message stored with headers only.
+    public func loadBody(_ messageID: String) async throws {
+        guard let message = try await fetch([messageID], format: .full).first else { return }
+        try store.save(accountID, message)
+    }
+
+    private func once() async throws {
         do {
             try store.saveLabels(accountID, try await client.labels())
             try await push()
@@ -44,6 +71,9 @@ public actor SyncEngine {
                 try store.acknowledge(accountID, change, serverLabels: labels)
             } catch GmailError.notFound {
                 try store.applyDeletion(accountID, change.messageID)
+            } catch GmailError.badRequest(let reason) {
+                // Permanent, e.g. the label was deleted elsewhere.
+                try store.reject(accountID, change, reason: reason)
             }
             // Other errors stop the sync and keep the queue for the next run.
         }

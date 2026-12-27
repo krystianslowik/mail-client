@@ -159,7 +159,7 @@ public final class MailStore: Sendable {
                 SELECT * FROM attachment WHERE account_id = ? AND message_id = ? ORDER BY part_id
                 """, arguments: [accountID, id]).map {
                 Attachment(partID: $0["part_id"], filename: $0["filename"], mimeType: $0["mime_type"],
-                           size: $0["size"], attachmentID: $0["attachment_id"])
+                           size: $0["size"], attachmentID: $0["attachment_id"], contentID: $0["content_id"])
             }
             let labels = try String.fetchSet(db, sql: """
                 SELECT label_id FROM effective_label WHERE account_id = ? AND message_id = ?
@@ -202,8 +202,8 @@ public final class MailStore: Sendable {
             try db.execute(sql: "DELETE FROM attachment WHERE account_id = ? AND message_id = ?",
                            arguments: [accountID, m.id])
             for a in m.attachments {
-                try db.execute(sql: "INSERT OR REPLACE INTO attachment VALUES (?, ?, ?, ?, ?, ?, ?)", arguments:
-                    [accountID, m.id, a.partID, a.filename, a.mimeType, a.size, a.attachmentID])
+                try db.execute(sql: "INSERT OR REPLACE INTO attachment VALUES (?, ?, ?, ?, ?, ?, ?, ?)", arguments:
+                    [accountID, m.id, a.partID, a.filename, a.mimeType, a.size, a.attachmentID, a.contentID])
             }
         }
         try setLabels(db, accountID, m.id, m.labelIDs)
@@ -309,7 +309,24 @@ public final class MailStore: Sendable {
 
     // MARK: Reading
 
-    /// Threads that carry `labelID`, newest first. nil account means all accounts.
+    /// Threads in a mailbox, newest first. nil account means all accounts.
+    public func threads(_ mailbox: Mailbox, accountID: String? = nil, limit: Int = 50) throws -> [ThreadSummary] {
+        let condition: String, argument: String
+        switch mailbox {
+        case .inbox: (condition, argument) = ("e.label_id = ?", "INBOX")
+        case .sent: (condition, argument) = ("e.label_id = ?", "SENT")
+        case .drafts: (condition, argument) = ("e.label_id = ?", "DRAFT")
+        case .named(let name):
+            (condition, argument) = (
+                "EXISTS (SELECT 1 FROM label l WHERE l.account_id = e.account_id AND l.id = e.label_id AND l.name = ?)",
+                name)
+        }
+        return try summaries(matching: """
+            SELECT DISTINCT x.account_id, x.thread_id FROM effective_label e
+              CROSS JOIN message x ON x.account_id = e.account_id AND x.id = e.message_id WHERE \(condition)
+            """, argument: argument, accountID: accountID, limit: limit)
+    }
+
     public func threads(labelID: String, accountID: String? = nil, limit: Int = 50) throws -> [ThreadSummary] {
         try summaries(matching: """
             SELECT DISTINCT x.account_id, x.thread_id FROM effective_label e
@@ -331,7 +348,7 @@ public final class MailStore: Sendable {
             var values: [any DatabaseValueConvertible] = [argument]
             var scope = ""
             if let accountID {
-                scope = "WHERE m.account_id = ?"
+                scope = "AND m.account_id = ?"
                 values.append(accountID)
             }
             values.append(limit)
@@ -340,7 +357,9 @@ public final class MailStore: Sendable {
                 WITH hit AS (\(threads))
                 SELECT m.account_id, m.thread_id, m.id, m.subject, m.snippet, MAX(m.date) AS latest, COUNT(*) AS total
                 FROM hit CROSS JOIN message m ON m.account_id = hit.account_id AND m.thread_id = hit.thread_id
-                \(scope) GROUP BY m.account_id, m.thread_id ORDER BY latest DESC LIMIT ?
+                WHERE NOT EXISTS (SELECT 1 FROM effective_label z WHERE z.account_id = m.account_id
+                  AND z.message_id = m.id AND z.label_id IN ('SPAM', 'TRASH')) \(scope)
+                GROUP BY m.account_id, m.thread_id ORDER BY latest DESC LIMIT ?
                 """
             return try Row.fetchAll(db, sql: sql, arguments: StatementArguments(values)).map { row in
                 let account: String = row["account_id"], message: String = row["id"], thread: String = row["thread_id"]
@@ -350,16 +369,103 @@ public final class MailStore: Sendable {
                     let name: String = r["name"]
                     return name.isEmpty ? r["email"] : name
                 } ?? ""
-                let unread = try Int.fetchOne(db, sql: """
-                    SELECT 1 FROM message u CROSS JOIN effective_label e
+                let own = try String.fetchOne(db, sql: "SELECT lower(email) FROM account WHERE id = ?",
+                                              arguments: [account]) ?? ""
+                var participants: [String] = []
+                for p in try Row.fetchAll(db, sql: """
+                    SELECT p.name, p.email FROM message u CROSS JOIN participant p
+                      ON p.account_id = u.account_id AND p.message_id = u.id AND p.role = 'from'
+                    WHERE u.account_id = ? AND u.thread_id = ? ORDER BY u.date
+                    """, arguments: [account, thread]) {
+                    let name: String = p["name"], email: String = p["email"]
+                    let short = email == own ? "Ja"
+                        : String((name.isEmpty ? email : name).split(separator: " ").first ?? "")
+                    if !participants.contains(short) { participants.append(short) }
+                }
+                let labels = try String.fetchSet(db, sql: """
+                    SELECT e.label_id FROM message u CROSS JOIN effective_label e
                       ON e.account_id = u.account_id AND e.message_id = u.id
-                    WHERE u.account_id = ? AND u.thread_id = ? AND e.label_id = 'UNREAD' LIMIT 1
-                    """, arguments: [account, thread]) != nil
+                    WHERE u.account_id = ? AND u.thread_id = ?
+                    """, arguments: [account, thread])
                 let latest: Double = row["latest"]
                 return ThreadSummary(accountID: account, threadID: thread, subject: row["subject"],
                                      snippet: row["snippet"], from: from, date: Date(timeIntervalSince1970: latest),
-                                     messageCount: row["total"], unread: unread)
+                                     messageCount: row["total"], unread: labels.contains("UNREAD"),
+                                     participants: participants, labelIDs: labels)
             }
+        }
+    }
+
+    /// Messages of a thread, oldest first, without spam and trash.
+    public func thread(_ key: ThreadKey) throws -> [Message] {
+        try messageIDs(key).compactMap { try message(key.accountID, $0) }
+            .filter { $0.labelIDs.isDisjoint(with: ["SPAM", "TRASH"]) }
+    }
+
+    public func messageIDs(_ key: ThreadKey) throws -> [String] {
+        try db.read { db in
+            try String.fetchAll(db, sql: "SELECT id FROM message WHERE account_id = ? AND thread_id = ? ORDER BY date, id",
+                                arguments: [key.accountID, key.threadID])
+        }
+    }
+
+    // MARK: Actions
+
+    /// Queues label changes and returns exactly what changed, for undo.
+    @discardableResult
+    public func apply(_ accountID: String, messageIDs: [String], add: Set<String> = [],
+                      remove: Set<String> = []) throws -> [LabelChange] {
+        var changes: [LabelChange] = []
+        for id in messageIDs {
+            guard let current = try message(accountID, id)?.labelIDs else { continue }
+            let added = add.subtracting(current), removed = remove.intersection(current)
+            if added.isEmpty && removed.isEmpty { continue }
+            try queue(accountID, messageIDs: [id], add: added, remove: removed)
+            changes.append(LabelChange(accountID: accountID, messageID: id, added: added, removed: removed))
+        }
+        return changes
+    }
+
+    public func revert(_ changes: [LabelChange]) throws {
+        for c in changes {
+            try queue(c.accountID, messageIDs: [c.messageID], add: c.removed, remove: c.added)
+        }
+    }
+
+    /// Stores a message fetched outside the sync loop.
+    public func save(_ accountID: String, _ message: Message) throws {
+        try db.write { db in
+            let generation = try Int.fetchOne(db, sql: "SELECT generation FROM sync_state WHERE account_id = ?",
+                                              arguments: [accountID]) ?? 0
+            try Self.upsert(db, accountID, message, generation)
+        }
+    }
+
+    public func addLabel(_ accountID: String, _ label: MailLabel) throws {
+        try db.write { db in
+            try db.execute(sql: "INSERT OR REPLACE INTO label (account_id, id, name, is_system, kind) VALUES (?, ?, ?, ?, ?)",
+                           arguments: [accountID, label.id, label.name, label.isSystem, label.kind.rawValue])
+        }
+    }
+
+    /// Drops a change Gmail will never accept, so it cannot block the queue.
+    public func reject(_ accountID: String, _ change: PendingChange, reason: String) throws {
+        try db.write { db in
+            try db.execute(sql: "DELETE FROM pending_label WHERE account_id = ? AND message_id = ? AND seq <= ?",
+                           arguments: [accountID, change.messageID, change.throughSequence])
+            try db.execute(sql: "INSERT INTO push_failure (account_id, message_id, reason) VALUES (?, ?, ?)",
+                           arguments: [accountID, change.messageID, reason])
+        }
+    }
+
+    /// Returns recorded failures once.
+    public func takePushFailures() throws -> [PushFailure] {
+        try db.write { db in
+            let failures = try Row.fetchAll(db, sql: "SELECT * FROM push_failure ORDER BY id").map {
+                PushFailure(messageID: $0["message_id"], reason: $0["reason"])
+            }
+            try db.execute(sql: "DELETE FROM push_failure")
+            return failures
         }
     }
 }

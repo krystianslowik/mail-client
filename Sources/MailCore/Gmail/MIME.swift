@@ -62,7 +62,8 @@ enum MIME {
             if let filename = part.filename, !filename.isEmpty {
                 message.attachments.append(Attachment(
                     partID: part.partId ?? "", filename: filename, mimeType: type,
-                    size: part.body?.size ?? 0, attachmentID: part.body?.attachmentId))
+                    size: part.body?.size ?? 0, attachmentID: part.body?.attachmentId,
+                    contentID: part.header("Content-ID").trimmingCharacters(in: CharacterSet(charactersIn: "<> "))))
                 continue
             }
             guard type == "text/plain" || type == "text/html" else { continue }

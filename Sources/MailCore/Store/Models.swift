@@ -19,6 +19,18 @@ public struct Attachment: Sendable, Equatable {
     public var mimeType: String
     public var size: Int
     public var attachmentID: String?
+    /// For inline images referenced as cid:.
+    public var contentID: String = ""
+
+    public init(partID: String, filename: String, mimeType: String, size: Int, attachmentID: String?,
+                contentID: String = "") {
+        self.partID = partID
+        self.filename = filename
+        self.mimeType = mimeType
+        self.size = size
+        self.attachmentID = attachmentID
+        self.contentID = contentID
+    }
 }
 
 /// One message as the server has it. `labelIDs` are exactly what Gmail returned.
@@ -92,6 +104,41 @@ public struct ThreadSummary: Sendable, Equatable {
     public var date: Date
     public var messageCount: Int
     public var unread: Bool
+    /// First names in order of appearance, "Ja" for the account owner.
+    public var participants: [String]
+    public var labelIDs: Set<String>
+}
+
+public struct ThreadKey: Hashable, Sendable {
+    public var accountID: String
+    public var threadID: String
+    public init(_ accountID: String, _ threadID: String) {
+        self.accountID = accountID
+        self.threadID = threadID
+    }
+}
+
+extension ThreadSummary {
+    public var key: ThreadKey { ThreadKey(accountID, threadID) }
+}
+
+public enum Mailbox: Hashable, Sendable {
+    case inbox, sent, drafts
+    /// A folder or a label, matched by name so that "all accounts" can merge them.
+    case named(String)
+}
+
+/// What a local action actually changed, per message, so that undo is exact.
+public struct LabelChange: Sendable, Equatable {
+    public var accountID: String
+    public var messageID: String
+    public var added: Set<String>
+    public var removed: Set<String>
+}
+
+public struct PushFailure: Sendable, Equatable {
+    public var messageID: String
+    public var reason: String
 }
 
 public struct SyncState: Sendable, Equatable {

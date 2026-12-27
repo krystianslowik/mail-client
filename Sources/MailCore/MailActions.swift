@@ -1,0 +1,44 @@
+import Foundation
+
+/// Thread-level actions. Everything goes through the local queue and returns what to undo.
+public struct MailActions: Sendable {
+    let store: MailStore
+    public init(store: MailStore) { self.store = store }
+
+    private func apply(_ threads: [ThreadKey], add: Set<String> = [], remove: Set<String> = []) throws -> [LabelChange] {
+        try threads.flatMap {
+            try store.apply($0.accountID, messageIDs: store.messageIDs($0), add: add, remove: remove)
+        }
+    }
+
+    public func archive(_ threads: [ThreadKey]) throws -> [LabelChange] {
+        try apply(threads, remove: ["INBOX"])
+    }
+
+    public func markRead(_ threads: [ThreadKey]) throws -> [LabelChange] {
+        try apply(threads, remove: ["UNREAD"])
+    }
+
+    /// A thread lives in one folder: the target replaces any other folder and the inbox.
+    public func move(_ threads: [ThreadKey], toFolder name: String) throws -> [LabelChange] {
+        try threads.flatMap { key -> [LabelChange] in
+            let labels = try store.labels(key.accountID)
+            guard let target = labels.first(where: { $0.name == name }) else { return [] }
+            let others = Set(labels.filter { $0.kind == .folder && $0.id != target.id }.map(\.id))
+            // One write per message, so add and remove cannot be split by a sync.
+            return try apply([key], add: [target.id], remove: others.union(["INBOX"]))
+        }
+    }
+
+    public func setLabel(_ threads: [ThreadKey], name: String, on: Bool) throws -> [LabelChange] {
+        try threads.flatMap { key -> [LabelChange] in
+            guard let label = try store.labels(key.accountID).first(where: { $0.name == name }) else { return [] }
+            return try apply([key], add: on ? [label.id] : [], remove: on ? [] : [label.id])
+        }
+    }
+
+    /// Names of the folders a thread is in. More than one is a conflict made elsewhere.
+    public func folders(of thread: ThreadSummary) throws -> [String] {
+        try store.labels(thread.accountID).filter { $0.kind == .folder && thread.labelIDs.contains($0.id) }.map(\.name)
+    }
+}

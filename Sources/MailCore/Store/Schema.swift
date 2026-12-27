@@ -98,6 +98,18 @@ enum Schema {
             END;
             """)
         }
+        migrator.registerMigration("v2") { db in
+            try db.execute(sql: """
+            ALTER TABLE attachment ADD COLUMN content_id TEXT NOT NULL DEFAULT '';
+            -- Changes Gmail refused for good. The UI returns to server state and shows them.
+            CREATE TABLE push_failure (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              message_id TEXT NOT NULL,
+              reason TEXT NOT NULL
+            );
+            """)
+        }
         return migrator
     }
 }
