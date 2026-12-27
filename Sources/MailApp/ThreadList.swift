@@ -104,7 +104,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate {
         for thread in model.threads {
             let row = makeRow(thread)
             rows[thread.key] = row
-            column.add(row, gap: 4)
+            column.add(row, gap: rows.count == 1 && model.syncStatus == nil ? 0 : 4)
         }
         if model.threads.isEmpty {
             column.add(Paragraph.make(model.emptyText, size: 13, color: Theme.ink2), gap: 6)

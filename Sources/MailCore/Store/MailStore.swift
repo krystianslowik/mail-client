@@ -255,6 +255,15 @@ public final class MailStore: Sendable {
         }
     }
 
+    /// Lower-cased names of folders. Names merge across accounts, so a name that is a folder
+    /// in one account is a folder in all of them.
+    public func folderNames() throws -> Set<String> {
+        try db.read { db in
+            Set(try String.fetchAll(db, sql: "SELECT name FROM label WHERE kind = ? AND is_system = 0",
+                                    arguments: [LabelKind.folder.rawValue]).map { $0.lowercased() })
+        }
+    }
+
     public func labels(_ accountID: String) throws -> [MailLabel] {
         try db.read { db in
             try Row.fetchAll(db, sql: "SELECT * FROM label WHERE account_id = ? ORDER BY name",

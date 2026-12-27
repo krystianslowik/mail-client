@@ -97,7 +97,7 @@ final class SidebarView: NSView {
                     Draw.box(NSRect(x: bounds.maxX - 10, y: 2, width: 8, height: 8), radius: 4, fill: Theme.main)
                 }
             }
-            view.toolTip = account.needsLogin ? "\(account.name): zaloguj ponownie" : account.name
+            view.toolTip = account.needsLogin ? "\(account.name): wylogowane" : account.name
             return view
         }
         let add = Canvas(label: "Dodaj konto", action: { [model] in model.onEffect(.addAccount) }) { bounds in
@@ -207,7 +207,7 @@ final class SidebarView: NSView {
                           font: Theme.font(12, index == 0 ? .regular : .semibold), color: Theme.ink)
             }
         }
-        let button = Buttons.make("Zaloguj") { [model] in model.select(account: notice.accountID) }
+        let button = Buttons.make("Zaloguj") { [model] in model.signIn() }
         button.frame.origin = NSPoint(x: CGFloat(Grid.panel - 2 * Grid.padding) - button.frame.width - 8, y: 8)
         box.addSubview(button)
         addSubview(box)

@@ -88,11 +88,21 @@ final class RootView: NSView {
         scrim.isHidden = !open
         scrim.frame = bounds
         drawer.isHidden = !open
-        drawer.frame = sidebar.frame
+        // Wider than the sidebar, to leave room for the shadow.
+        drawer.frame = NSRect(x: 0, y: 0, width: sidebarWidth + 24, height: bounds.height)
         drawer.painter = { [weak self] bounds in
-            NSBezierPath(roundedRect: NSRect(x: -16, y: 0, width: bounds.width + 16, height: bounds.height),
-                         xRadius: 16, yRadius: 16).addClip()
-            self?.fill(bounds)
+            let shape = NSBezierPath(roundedRect: NSRect(x: -16, y: 0, width: sidebarWidth + 16, height: bounds.height),
+                                     xRadius: 16, yRadius: 16)
+            NSGraphicsContext.saveGraphicsState()
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.25)
+            shadow.shadowBlurRadius = 18
+            shadow.set()
+            NSColor.black.setFill()
+            shape.fill()
+            NSGraphicsContext.restoreGraphicsState()
+            shape.addClip()
+            self?.fill(NSRect(x: 0, y: 0, width: sidebarWidth, height: bounds.height))
         }
         card.frame = NSRect(x: CGFloat(layout.cardX), y: inset, width: CGFloat(layout.cardWidth),
                             height: max(0, bounds.height - 2 * inset))

@@ -145,7 +145,12 @@ final class Scroller: NSScrollView {
         autohidesScrollers = true
         scrollerStyle = .overlay
         documentView = column
+        // AppKit switches back to wide scroll bars when the system setting changes.
+        NotificationCenter.default.addObserver(self, selector: #selector(keepOverlay),
+                                               name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
     }
+
+    @objc private func keepOverlay() { scrollerStyle = .overlay }
 
     required init?(coder: NSCoder) { fatalError() }
 

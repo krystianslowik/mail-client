@@ -179,6 +179,7 @@ struct ModelTests {
         try h.model.store.setNeedsLogin("praca", true)
         h.model.reload()
         h.model.select(account: h.model.rail.first { $0.needsLogin }!.id)
+        h.model.signIn()
         #expect(h.effects.contains(.addAccount))
     }
 

@@ -112,6 +112,27 @@ struct SidebarTests {
         h.model.reload()
         #expect(h.model.loginNotice?.accountID == "praca")
         h.model.select(account: "praca")
+        #expect(!h.effects.contains(.addAccount)) // reading the account is not signing in
+        h.model.signIn()
         #expect(h.effects.contains(.addAccount))
+    }
+}
+
+extension SidebarTests {
+    @Test func movingKeepsOneFolderWhenAccountsDisagreeOnTheKind() throws {
+        let h = try Harness()
+        // projekt has the name "faktury" only as a plain label.
+        try h.model.store.saveLabels("projekt", [
+            MailLabel(id: "X", name: "faktury", isSystem: false, kind: .label),
+            MailLabel(id: "Y", name: "Umowy", isSystem: false, kind: .label),
+        ])
+        let key = ThreadKey("projekt", "t10")
+        let actions = MailActions(store: h.model.store)
+        _ = try actions.move([key], toFolder: "Faktury")
+        _ = try actions.move([key], toFolder: "Umowy")
+        let thread = try #require(try h.model.store.threads(.named("Umowy"), accountID: "projekt").first)
+        #expect(try actions.folders(of: thread) == ["Umowy"])
+        h.model.reload()
+        #expect(h.model.folders(of: thread) == ["Umowy"])
     }
 }

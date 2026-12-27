@@ -21,10 +21,11 @@ public struct MailActions: Sendable {
 
     /// A thread lives in one folder: the target replaces any other folder and the inbox.
     public func move(_ threads: [ThreadKey], toFolder name: String) throws -> [LabelChange] {
-        try threads.flatMap { key -> [LabelChange] in
+        let folderNames = try store.folderNames()
+        return try threads.flatMap { key -> [LabelChange] in
             let labels = try store.labels(key.accountID)
             guard let target = labels.first(where: { MailLabel.sameName($0.name, name) }) else { return [] }
-            let others = Set(labels.filter { $0.kind == .folder && $0.id != target.id }.map(\.id))
+            let others = Set(labels.filter { folderNames.contains($0.name.lowercased()) && $0.id != target.id }.map(\.id))
             // One write per message, so add and remove cannot be split by a sync.
             return try apply([key], add: [target.id], remove: others.union(["INBOX"]))
         }
@@ -39,6 +40,9 @@ public struct MailActions: Sendable {
 
     /// Names of the folders a thread is in. More than one is a conflict made elsewhere.
     public func folders(of thread: ThreadSummary) throws -> [String] {
-        try store.labels(thread.accountID).filter { $0.kind == .folder && thread.labelIDs.contains($0.id) }.map(\.name)
+        let folderNames = try store.folderNames()
+        return try store.labels(thread.accountID).filter {
+            folderNames.contains($0.name.lowercased()) && thread.labelIDs.contains($0.id)
+        }.map(\.name)
     }
 }

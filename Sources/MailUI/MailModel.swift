@@ -182,12 +182,13 @@ public final class MailModel {
         show()
     }
 
-    /// nil shows all accounts together. An account that lost access asks to sign in again.
+    /// nil shows all accounts together. A signed-out account still shows its downloaded mail.
     public func select(account id: String?) {
         scope = id
-        if accounts.contains(where: { $0.id == id && $0.needsLogin }) { onEffect(.addAccount) }
         show()
     }
+
+    public func signIn() { onEffect(.addAccount) }
 
     private func show() {
         search = nil
@@ -364,7 +365,7 @@ public final class MailModel {
     public func names(_ kind: LabelKind) -> [String] {
         let shown = scope.map { [$0] } ?? accounts.map(\.id)
         let own = shown.flatMap { labels[$0] ?? [] }.filter { !$0.isSystem }
-        let folders = Set(labels.values.joined().filter { $0.kind == .folder }.map { $0.name.lowercased() })
+        let folders = folderNames
         var seen: Set<String> = []
         return own.map(\.name)
             .filter { folders.contains($0.lowercased()) == (kind == .folder) }
@@ -372,12 +373,19 @@ public final class MailModel {
             .filter { seen.insert($0.lowercased()).inserted }
     }
 
+    private var folderNames: Set<String> {
+        Set(labels.values.joined().filter { $0.kind == .folder && !$0.isSystem }.map { $0.name.lowercased() })
+    }
+
     public func labelNames(of thread: ThreadSummary) -> [String] {
         (labels[thread.accountID] ?? []).filter { !$0.isSystem && thread.labelIDs.contains($0.id) }.map(\.name)
     }
 
     public func folders(of thread: ThreadSummary) -> [String] {
-        (labels[thread.accountID] ?? []).filter { $0.kind == .folder && thread.labelIDs.contains($0.id) }.map(\.name)
+        let folderNames = folderNames
+        return (labels[thread.accountID] ?? []).filter {
+            folderNames.contains($0.name.lowercased()) && thread.labelIDs.contains($0.id)
+        }.map(\.name)
     }
 
     /// Turns a label into a folder or back, in every account that has it.
