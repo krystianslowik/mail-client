@@ -2,7 +2,7 @@ name: macos
 # macOS minutes on private repos are billed at a higher rate, so run only when code changes.
 on:
   push:
-    paths: ["Sources/**", "Tests/**", "Package.swift", ".github/workflows/macos.yml"]
+    paths: ["Sources/**", "Tests/**", "Package.swift", "scripts/**", ".github/workflows/macos.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,3 +18,12 @@ jobs:
       - run: swift --version
       - run: swift build
       - run: swift test
+      - run: ./scripts/bundle.sh
+      - name: Screenshots of the demo mailbox
+        run: ./build/mail-client.app/Contents/MacOS/mail-client --snapshot shots
+        timeout-minutes: 5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: shots
+          retention-days: 7

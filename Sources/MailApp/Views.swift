@@ -1,0 +1,210 @@
+import AppKit
+
+/// A flipped view that draws itself with a closure and can be clicked.
+class Canvas: NSView {
+    var painter: ((NSRect) -> Void)? { didSet { needsDisplay = true } }
+    var action: (() -> Void)?
+    var contextMenu: (() -> NSMenu?)?
+
+    override var isFlipped: Bool { true }
+
+    convenience init(label: String? = nil, action: (() -> Void)? = nil, painter: ((NSRect) -> Void)? = nil) {
+        self.init(frame: .zero)
+        self.painter = painter
+        self.action = action
+        if let label {
+            setAccessibilityElement(true)
+            setAccessibilityRole(.button)
+            setAccessibilityLabel(label)
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) { painter?(bounds) }
+
+    override func mouseDown(with event: NSEvent) {
+        if action == nil { super.mouseDown(with: event) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if let action, bounds.contains(convert(event.locationInWindow, from: nil)) {
+            action()
+        } else {
+            super.mouseUp(with: event)
+        }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        action?()
+        return action != nil
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? { contextMenu?() }
+}
+
+/// Something that knows its height for a given width.
+@MainActor
+protocol Sizing: NSView {
+    func height(for width: CGFloat) -> CGFloat
+}
+
+/// A canvas with a fixed height.
+final class Fixed: Canvas, Sizing {
+    var fixedHeight: CGFloat = 0
+
+    static func make(_ height: CGFloat, label: String? = nil, action: (() -> Void)? = nil,
+                     painter: ((NSRect) -> Void)? = nil) -> Fixed {
+        let view = Fixed(label: label, action: action, painter: painter)
+        view.fixedHeight = height
+        return view
+    }
+
+    func height(for width: CGFloat) -> CGFloat { fixedHeight }
+}
+
+/// Selectable wrapping text.
+final class Paragraph: NSTextField, Sizing {
+    static func make(_ text: String, size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor = Theme.ink,
+                     lineSpacing: CGFloat = 0) -> Paragraph {
+        let field = Paragraph(wrappingLabelWithString: "")
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = lineSpacing
+        style.lineBreakMode = .byWordWrapping
+        field.attributedStringValue = NSAttributedString(string: text, attributes: [
+            .font: Theme.font(size, weight), .foregroundColor: color, .paragraphStyle: style,
+        ])
+        field.isSelectable = true
+        field.allowsEditingTextAttributes = true
+        return field
+    }
+
+    func height(for width: CGFloat) -> CGFloat {
+        ceil(cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height ?? 0)
+    }
+}
+
+/// Lays children out top to bottom at full width.
+final class Column: NSView, Sizing {
+    private var items: [(view: any Sizing, gap: CGFloat)] = []
+    var insets = NSEdgeInsets()
+    var maxContentWidth: CGFloat = .greatestFiniteMagnitude
+
+    override var isFlipped: Bool { true }
+
+    func add(_ view: any Sizing, gap: CGFloat = 0) {
+        items.append((view, gap))
+        addSubview(view)
+        needsLayout = true
+    }
+
+    func removeAll() {
+        for item in items { item.view.removeFromSuperview() }
+        items = []
+        needsLayout = true
+    }
+
+    private func contentWidth(_ width: CGFloat) -> CGFloat {
+        max(0, min(width - insets.left - insets.right, maxContentWidth))
+    }
+
+    func height(for width: CGFloat) -> CGFloat {
+        let inner = contentWidth(width)
+        return items.reduce(insets.top + insets.bottom) { $0 + $1.gap + $1.view.height(for: inner) }
+    }
+
+    override func layout() {
+        super.layout()
+        let inner = contentWidth(bounds.width)
+        let x = max(insets.left, (bounds.width - inner) / 2)
+        var y = insets.top
+        for item in items {
+            y += item.gap
+            let height = item.view.height(for: inner)
+            item.view.frame = NSRect(x: x, y: y, width: inner, height: height)
+            item.view.needsLayout = true
+            item.view.needsDisplay = true
+            y += height
+        }
+    }
+}
+
+/// A vertical scroll view around a column.
+final class Scroller: NSScrollView {
+    let column = Column()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        drawsBackground = false
+        hasVerticalScroller = true
+        autohidesScrollers = true
+        scrollerStyle = .overlay
+        documentView = column
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        relayout()
+    }
+
+    func relayout() {
+        let width = contentView.bounds.width
+        column.frame = NSRect(x: 0, y: 0, width: width, height: max(column.height(for: width), contentView.bounds.height))
+        column.needsLayout = true
+    }
+
+    func scrollToTop() {
+        contentView.scroll(to: .zero)
+        reflectScrolledClipView(contentView)
+    }
+
+    func reveal(_ view: NSView) {
+        column.layoutSubtreeIfNeeded()
+        column.scrollToVisible(view.frame.insetBy(dx: 0, dy: -10))
+    }
+}
+
+/// Pill button with an optional icon and key cap.
+@MainActor
+enum Buttons {
+    enum Kind { case normal, quiet, main }
+
+    static func make(_ title: String, key: String? = nil, symbol: String? = nil, kind: Kind = .normal,
+                     action: @escaping () -> Void) -> Fixed {
+        let font = Theme.font(13, .semibold)
+        let button = Fixed.make(28, label: title, action: action) { bounds in
+            let text = kind == .main ? Theme.onMain : Theme.ink
+            if kind != .quiet { Draw.box(bounds, radius: 8, fill: kind == .main ? Theme.main : Theme.f1) }
+            var x: CGFloat = 12
+            if let symbol {
+                Draw.symbol(symbol, in: NSRect(x: x, y: 0, width: 14, height: bounds.height), size: 12, color: text)
+                x += 20
+            }
+            Draw.text(title, in: NSRect(x: x, y: 0, width: bounds.width - x, height: bounds.height), font: font, color: text)
+            if let key {
+                let cap = NSRect(x: bounds.width - capWidth(key) - 6, y: 5, width: capWidth(key), height: 18)
+                Draw.box(cap, radius: 5, fill: kind == .main ? Theme.onMain.withAlphaComponent(0.18) : Theme.f1)
+                Draw.text(key, in: cap, font: Theme.font(11, .medium), color: kind == .main ? Theme.onMain : Theme.ink2,
+                          align: .center)
+            }
+        }
+        var width = 24 + Draw.width(title, font)
+        if symbol != nil { width += 20 }
+        if let key { width += capWidth(key) + 2 }
+        button.frame.size = NSSize(width: width, height: 28)
+        return button
+    }
+
+    static func icon(_ symbol: String, label: String, action: @escaping () -> Void) -> Fixed {
+        let button = Fixed.make(28, label: label, action: action) { bounds in
+            Draw.symbol(symbol, in: bounds, size: 13, color: Theme.ink2)
+        }
+        button.frame.size = NSSize(width: 28, height: 28)
+        button.toolTip = label
+        return button
+    }
+
+    private static func capWidth(_ key: String) -> CGFloat {
+        max(18, Draw.width(key, Theme.font(11, .medium)) + 10)
+    }
+}

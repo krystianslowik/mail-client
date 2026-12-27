@@ -1,0 +1,265 @@
+import AppKit
+import MailCore
+import MailUI
+
+final class MainWindow: NSWindow {
+    /// Snapshots need the exact size even on a small CI display.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
+/// Owns the window and does what the model cannot: network, timers, other apps.
+@MainActor
+final class AppController: NSObject {
+    let model: MailModel
+    let root: RootView
+    let window: MainWindow
+    private let demo: Bool
+    private let transport = URLSessionTransport()
+    private let tokens = KeychainTokenStore()
+    private var engines: [String: SyncEngine] = [:]
+    private var requestedBodies: Set<String> = []
+    private var readTask: Task<Void, Never>?
+    private var toastTask: Task<Void, Never>?
+    private var syncTask: Task<Void, Never>?
+    private var monitor: Any?
+    private var timer: Task<Void, Never>?
+
+    init(model: MailModel, demo: Bool) {
+        self.model = model
+        self.demo = demo
+        root = RootView(model: model)
+        window = MainWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800),
+                            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                            backing: .buffered, defer: false)
+        super.init()
+        window.title = "mail-client"
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.minSize = NSSize(width: 760, height: 520)
+        window.isReleasedWhenClosed = false
+        window.contentView = root
+        root.pane.onLink = { url in NSWorkspace.shared.open(url) }
+        model.onChange = { [weak self] in self?.render() }
+        model.onEffect = { [weak self] in self?.perform($0) }
+    }
+
+    func start() {
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        model.reload()
+        installKeyboard()
+        guard !demo else { return }
+        perform(.sync)
+        timer = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                self?.perform(.sync)
+            }
+        }
+    }
+
+    private var lastToast: Toast?
+
+    private func render() {
+        root.update()
+        if model.overlay == nil {
+            if model.search != nil, model.cursor == nil || model.search == "" {
+                if window.firstResponder !== root.list.searchField.currentEditor() {
+                    window.makeFirstResponder(root.list.searchField)
+                }
+            } else if model.search == nil, (window.firstResponder as? NSTextView)?.isEditable == true {
+                window.makeFirstResponder(nil)
+            }
+        }
+        if model.toast != lastToast {
+            lastToast = model.toast
+            toastTask?.cancel()
+            if model.toast != nil {
+                toastTask = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(6))
+                    if !Task.isCancelled { self?.model.dismissToast() }
+                }
+            }
+        }
+    }
+
+    // MARK: Keyboard
+
+    private func installKeyboard() {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let code = event.keyCode
+            let characters = event.charactersIgnoringModifiers ?? ""
+            let flags = event.modifierFlags.rawValue
+            let number = event.windowNumber
+            let handled = MainActor.assumeIsolated {
+                self?.key(code: code, characters: characters, flags: NSEvent.ModifierFlags(rawValue: flags),
+                          windowNumber: number) ?? false
+            }
+            return handled ? nil : event
+        }
+    }
+
+    private func key(code: UInt16, characters: String, flags: NSEvent.ModifierFlags, windowNumber: Int) -> Bool {
+        guard windowNumber == window.windowNumber, window.attachedSheet == nil,
+              !flags.contains(.control), !flags.contains(.option) else { return false }
+        let key: Key
+        switch code {
+        case 125: key = .down
+        case 126: key = .up
+        case 36, 76: key = .enter
+        case 53: key = .escape
+        default:
+            guard let character = characters.lowercased().first else { return false }
+            key = .character(character)
+        }
+        let typing = (window.firstResponder as? NSTextView)?.isEditable == true
+        let handled = model.handle(key, command: flags.contains(.command), typing: typing)
+        // Leaving the search field for the results.
+        if handled && typing && model.overlay == nil && (key == .enter || key == .down) { window.makeFirstResponder(nil) }
+        return handled
+    }
+
+    // MARK: Effects
+
+    private func perform(_ effect: Effect) {
+        switch effect {
+        case .markReadLater(let key):
+            readTask?.cancel()
+            readTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                if !Task.isCancelled { self?.model.markOpenRead(key) }
+            }
+        case .open(let url):
+            NSWorkspace.shared.open(url)
+        case .sync:
+            guard !demo else { return }
+            // Several actions in a row become one upload.
+            syncTask?.cancel()
+            syncTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                if !Task.isCancelled { self?.syncAll() }
+            }
+        case .addAccount:
+            addAccount()
+        case .createLabel(let name, let kind, let accountIDs):
+            createLabel(name: name, kind: kind, accountIDs: accountIDs)
+        case .loadBodies(let accountID, let messageIDs):
+            loadBodies(accountID: accountID, messageIDs: messageIDs)
+        }
+    }
+
+    private func oauth() throws -> OAuth {
+        let data = try Data(contentsOf: try AppPaths().config)
+        return OAuth(config: try JSONDecoder().decode(OAuthClientConfig.self, from: data), transport: transport)
+    }
+
+    private func client(_ accountID: String) throws -> GmailClient {
+        GmailClient(transport: transport,
+                    tokens: AccountTokens(accountID: accountID, oauth: try oauth(), store: tokens))
+    }
+
+    /// One engine per account, so overlapping syncs share a run.
+    private func engine(_ accountID: String) throws -> SyncEngine {
+        if let engine = engines[accountID] { return engine }
+        let engine = SyncEngine(accountID: accountID, store: model.store, client: try client(accountID)) { [weak self] _ in
+            Task { @MainActor in self?.model.reload() }
+        }
+        engines[accountID] = engine
+        return engine
+    }
+
+    private func syncAll() {
+        for account in model.accounts {
+            Task { [weak self] in
+                do {
+                    try await self?.engine(account.id).sync()
+                    self?.model.reportProblem(nil)
+                    self?.model.reload()
+                } catch AuthError.reauthorizationRequired {
+                    self?.model.reload()
+                } catch {
+                    self?.model.reportProblem("\(account.email): brak synchronizacji (\(error.localizedDescription))")
+                }
+            }
+        }
+    }
+
+    private func loadBodies(accountID: String, messageIDs: [String]) {
+        guard !demo else { return }
+        for id in messageIDs where !requestedBodies.contains("\(accountID)/\(id)") {
+            requestedBodies.insert("\(accountID)/\(id)")
+            Task { [weak self] in
+                do {
+                    try await self?.engine(accountID).loadBody(id)
+                    self?.model.reload()
+                } catch {
+                    self?.requestedBodies.remove("\(accountID)/\(id)")
+                    self?.model.reportProblem("Nie mogę pobrać treści. Sprawdź połączenie.")
+                }
+            }
+        }
+    }
+
+    private func createLabel(name: String, kind: LabelKind, accountIDs: [String]) {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                for accountID in accountIDs {
+                    var label = demo
+                        ? MailLabel(id: "demo-\(name)", name: name, isSystem: false, kind: kind)
+                        : try await client(accountID).createLabel(name)
+                    label.kind = kind
+                    try model.store.addLabel(accountID, label)
+                }
+                model.apply(name: name, as: kind)
+            } catch {
+                model.reportProblem("Nie utworzyłem etykiety \(name): \(error.localizedDescription)")
+            }
+        }
+    }
+
+    @objc func addAccount() {
+        guard !demo else { return alert("Tryb demo", "Uruchom bez --demo, żeby dodać konto.") }
+        let oauth: OAuth
+        do { oauth = try self.oauth() } catch {
+            let path = (try? AppPaths().config.path) ?? "~/.config/mail-client/config.json"
+            return alert("Brak konfiguracji OAuth", "Utwórz \(path) według README.")
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let listener = try LoopbackListener()
+                let attempt = oauth.authorizationRequest(redirectURI: listener.redirectURI)
+                NSWorkspace.shared.open(attempt.url)
+                let query = try await Task.detached { try listener.waitForRedirect() }.value
+                let granted = try await oauth.exchange(redirect: query, for: attempt)
+                let profile = try await GmailClient(transport: transport, tokens: OneToken(token: granted.access)).profile()
+                let id = profile.emailAddress.lowercased()
+                guard let refresh = granted.refresh else { return }
+                try tokens.save(refresh, for: id)
+                try model.store.addAccount(id: id, email: profile.emailAddress)
+                engines[id] = nil
+                model.reload()
+                NSApp.activate(ignoringOtherApps: true)
+                perform(.sync)
+            } catch {
+                alert("Logowanie nieudane", "\(error)")
+            }
+        }
+    }
+
+    @objc func refresh() { perform(.sync) }
+
+    private func alert(_ title: String, _ text: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        alert.runModal()
+    }
+}
+
+private struct OneToken: AccessTokenProvider {
+    let token: String
+    func accessToken() async throws -> String { token }
+    func invalidate() async {}
+}

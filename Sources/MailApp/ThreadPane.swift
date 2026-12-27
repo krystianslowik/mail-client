@@ -1,0 +1,248 @@
+import AppKit
+import MailCore
+import MailUI
+
+final class ThreadPaneView: NSView {
+    private struct Signature: Equatable {
+        var thread: ThreadSummary?
+        var items: [ThreadItem]
+        var images: Set<String>
+        var problem: String?
+        var folders: [String]
+        var labels: [String]
+        var marked: Int
+        var compact: Bool
+        var inset: CGFloat
+    }
+
+    private let model: MailModel
+    private let toolbar = Canvas()
+    private let scroller = Scroller()
+    private var toolbarLeft: [NSView] = []
+    private var toolbarRight: [NSView] = []
+    private var signature: Signature?
+    private var showImages: Set<String> = []
+    private(set) var htmlViews: [String: HTMLView] = [:]
+    var compact = false
+    var leadingInset: CGFloat = 0
+    var onLink: (URL) -> Void = { _ in }
+
+    override var isFlipped: Bool { true }
+
+    init(model: MailModel) {
+        self.model = model
+        super.init(frame: .zero)
+        addSubview(toolbar)
+        addSubview(scroller)
+        toolbar.painter = { bounds in
+            Theme.line.setFill()
+            NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill()
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        toolbar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 56)
+        scroller.frame = NSRect(x: 0, y: 56, width: bounds.width, height: max(0, bounds.height - 56))
+        var x = leadingInset + 16
+        for view in toolbarLeft {
+            view.frame.origin = NSPoint(x: x, y: 14)
+            x += view.frame.width + 6
+        }
+        var right = bounds.width - 16
+        for view in toolbarRight.reversed() {
+            right -= view.frame.width
+            view.frame.origin = NSPoint(x: right, y: 14)
+            right -= 6
+        }
+    }
+
+    func update() {
+        let thread = model.current
+        let next = Signature(
+            thread: thread, items: model.threadItems, images: showImages, problem: model.problem,
+            folders: thread.map(model.folders) ?? [], labels: thread.map(model.labelNames) ?? [],
+            marked: model.marked.count, compact: compact, inset: leadingInset)
+        guard next != signature else { return }
+        let sameThread = next.thread?.key == signature?.thread?.key
+        signature = next
+        if !sameThread {
+            showImages = []
+            htmlViews = [:]
+        }
+        updateToolbar(thread)
+        updateContent(next)
+        if !sameThread { scroller.scrollToTop() }
+        needsLayout = true
+    }
+
+    private func updateToolbar(_ thread: ThreadSummary?) {
+        (toolbarLeft + toolbarRight).forEach { $0.removeFromSuperview() }
+        toolbarLeft = []
+        toolbarRight = []
+        guard thread != nil, model.marked.isEmpty else { return }
+        if compact {
+            toolbarLeft.append(Buttons.make("Lista", key: "Esc", symbol: "chevron.left", kind: .quiet) { [model] in model.back() })
+        }
+        toolbarLeft.append(Buttons.make("Archiwizuj", key: "E", symbol: "archivebox") { [model] in model.archive() })
+        toolbarLeft.append(Buttons.make("Folder", key: "V", symbol: "folder") { [model] in model.show(.folders) })
+        toolbarLeft.append(Buttons.make("Etykiety", key: "L", symbol: "tag") { [model] in model.show(.labels) })
+        if !compact {
+            toolbarRight.append(Buttons.make("Otwórz w Gmailu", symbol: "arrow.up.forward", kind: .main) { [model] in
+                model.openInGmail()
+            })
+        }
+        (toolbarLeft + toolbarRight).forEach { toolbar.addSubview($0) }
+    }
+
+    private func updateContent(_ state: Signature) {
+        let column = scroller.column
+        column.removeAll()
+        column.maxContentWidth = 680
+        column.insets = NSEdgeInsets(top: compact ? 20 : 32, left: compact ? 20 : 40, bottom: 80, right: compact ? 20 : 40)
+
+        if state.marked > 0 {
+            column.add(Paragraph.make("Zaznaczone: \(state.marked)", size: 24, weight: .semibold), gap: 120)
+            column.add(Paragraph.make("E archiwizuje, V przenosi do folderu, L ustawia etykiety, Esc anuluje.",
+                                      size: 13, color: Theme.ink2), gap: 10)
+        } else if let thread = state.thread {
+            column.add(Paragraph.make(thread.subject.isEmpty ? "(bez tematu)" : thread.subject, size: 20, weight: .semibold))
+            column.add(Paragraph.make(model.threadMeta, size: 12, color: Theme.ink2), gap: 8)
+            if !state.labels.isEmpty { column.add(chips(state.labels, folders: state.folders), gap: 10) }
+            if state.folders.count > 1 {
+                column.add(note("Ten wątek jest w \(state.folders.count) folderach naraz. Wybierz jeden (V)."), gap: 10)
+            }
+            if let problem = state.problem { column.add(note(problem), gap: 10) }
+            var gap: CGFloat = 20
+            for item in state.items {
+                switch item {
+                case .gap(let count):
+                    column.add(gapRow(count), gap: gap)
+                case .message(let message, let expanded):
+                    add(message, expanded: expanded, to: column, thread: thread, gap: gap)
+                }
+                gap = 0
+            }
+        } else {
+            column.add(Paragraph.make(model.emptyText, size: 24, weight: .semibold), gap: 120)
+            if let problem = state.problem { column.add(note(problem), gap: 10) }
+        }
+        scroller.relayout()
+    }
+
+    private func note(_ text: String) -> Paragraph {
+        Paragraph.make(text, size: 13, weight: .semibold)
+    }
+
+    private func chips(_ names: [String], folders: [String]) -> Fixed {
+        Fixed.make(22) { _ in
+            var x: CGFloat = 0
+            for name in names {
+                let folder = folders.contains(name)
+                let width = Draw.width(name, Theme.font(12, .medium)) + (folder ? 34 : 18)
+                let box = NSRect(x: x, y: 0, width: width, height: 22)
+                Draw.box(box, radius: 7, fill: Theme.f1)
+                if folder { Draw.symbol("folder", in: NSRect(x: x + 7, y: 0, width: 14, height: 22), size: 10, color: Theme.ink2) }
+                Draw.text(name, in: NSRect(x: x + (folder ? 25 : 9), y: 0, width: width, height: 22),
+                          font: Theme.font(12, .medium), color: Theme.ink)
+                x += width + 6
+            }
+        }
+    }
+
+    private func gapRow(_ count: Int) -> Fixed {
+        let title = "\(count) wcześniejsze wiadomości"
+        return Fixed.make(44, label: title, action: { [model] in model.revealGap() }) { bounds in
+            Theme.line.setFill()
+            NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
+            let width = Draw.width(title, Theme.font(12, .semibold)) + 24
+            let box = NSRect(x: bounds.midX - width / 2, y: 8, width: width, height: 28)
+            Draw.box(box, radius: 8, fill: Theme.f1)
+            Draw.text(title, in: box, font: Theme.font(12, .semibold), color: Theme.ink, align: .center)
+        }
+    }
+
+    private func add(_ message: Message, expanded: Bool, to column: Column, thread: ThreadSummary, gap: CGFloat) {
+        let name = model.senderName(message, accountID: thread.accountID)
+        let own = name == "Ja"
+        let draft = message.labelIDs.contains("DRAFT")
+        let tint = own ? Theme.ownTint : Theme.tint(model.tint(thread.accountID))
+        let second = expanded ? model.recipients(message, accountID: thread.accountID) : message.snippet
+        let time = model.time(message.date)
+        let title = draft ? "\(name) · Szkic" : name
+        let header = Fixed.make(62, label: title, action: { [model] in model.toggleMessage(message.id) }) { bounds in
+            Theme.line.setFill()
+            NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
+            let avatar = NSRect(x: 0, y: 15, width: 32, height: 32)
+            Draw.box(avatar, radius: 10, fill: tint)
+            Draw.text(String(name.prefix(1)).uppercased(), in: avatar, font: Theme.font(13, .semibold), color: .white, align: .center)
+            let timeWidth = Draw.width(time, Theme.font(12))
+            Draw.text(time, in: NSRect(x: bounds.width - timeWidth, y: 13, width: timeWidth, height: 18),
+                      font: Theme.font(12), color: Theme.ink2)
+            Draw.text(title, in: NSRect(x: 44, y: 13, width: bounds.width - timeWidth - 56, height: 18),
+                      font: Theme.font(13, .semibold), color: Theme.ink)
+            Draw.text(second, in: NSRect(x: 44, y: 33, width: bounds.width - 44, height: 17),
+                      font: Theme.font(expanded ? 12 : 13), color: Theme.ink2)
+        }
+        column.add(header, gap: gap)
+        guard expanded else { return }
+
+        let body = Column()
+        body.insets = NSEdgeInsets(top: 2, left: 44, bottom: 20, right: 0)
+        let html = message.bodyHTML ?? ""
+        let lower = html.lowercased()
+        let rich = ["<img", "<table", "<a "].contains { lower.contains($0) }
+        if rich && HTMLView.isAvailable {
+            let images = showImages.contains(message.id)
+            let cacheKey = "\(message.id)|\(images)"
+            let view = htmlViews[cacheKey] ?? HTMLView(html: html, images: images)
+            view.onHeight = { [weak self] in
+                self?.scroller.column.needsLayout = true
+                self?.scroller.column.subviews.forEach { $0.needsLayout = true }
+                self?.scroller.relayout()
+            }
+            view.onLink = onLink
+            htmlViews[cacheKey] = view
+            body.add(view)
+            if !images && lower.contains("<img") {
+                body.add(imagesRow(message.id), gap: 10)
+            }
+        } else if let text = message.bodyText {
+            body.add(Paragraph.make(text.trimmingCharacters(in: .whitespacesAndNewlines), size: 15, lineSpacing: 5))
+        } else {
+            body.add(Paragraph.make("Pobieram treść…", size: 13, color: Theme.ink2))
+        }
+        for attachment in message.attachments { body.add(chip(attachment), gap: 12) }
+        column.add(body)
+    }
+
+    private func imagesRow(_ id: String) -> Fixed {
+        let row = Fixed.make(28)
+        let text = "Zdalne obrazki są zablokowane."
+        row.painter = { bounds in
+            Draw.text(text, in: bounds, font: Theme.font(12), color: Theme.ink2)
+        }
+        let button = Buttons.make("Pokaż tutaj", kind: .quiet) { [weak self] in
+            self?.showImages.insert(id)
+            self?.update()
+        }
+        button.frame.origin = NSPoint(x: Draw.width(text, Theme.font(12)) + 6, y: 0)
+        row.addSubview(button)
+        return row
+    }
+
+    private func chip(_ attachment: Attachment) -> Fixed {
+        let size = ByteCountFormatter.string(fromByteCount: Int64(attachment.size), countStyle: .file)
+        return Fixed.make(40) { _ in
+            let name = attachment.filename, font = Theme.font(13)
+            let nameWidth = min(Draw.width(name, font), 360)
+            let box = NSRect(x: 0, y: 0, width: nameWidth + Draw.width(size, Theme.font(12)) + 62, height: 40)
+            Draw.box(box, radius: 12, fill: Theme.f0)
+            Draw.symbol("paperclip", in: NSRect(x: 12, y: 0, width: 16, height: 40), size: 12, color: Theme.ink)
+            Draw.text(name, in: NSRect(x: 36, y: 0, width: nameWidth, height: 40), font: font, color: Theme.ink)
+            Draw.text(size, in: NSRect(x: 46 + nameWidth, y: 0, width: 100, height: 40), font: Theme.font(12), color: Theme.ink2)
+        }
+    }
+}

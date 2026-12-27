@@ -8,3 +8,4 @@ config.json
 client_secret*.json
 *.db
 *.db-*
+build/

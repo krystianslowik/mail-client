@@ -1,36 +1,72 @@
 import AppKit
 import MailCore
+import MailUI
 
-// Bare shell: proves the AppKit target builds and can read the store. The B layout comes in stage 2.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var window: NSWindow?
+    private var controller: AppController?
+    private let arguments = CommandLine.arguments
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                              backing: .buffered, defer: false)
-        window.title = "mail-client"
-        window.minSize = NSSize(width: 760, height: 520)
-        let accounts = (try? MailStore(path: try AppPaths().database.path).accounts()) ?? []
-        let label = NSTextField(labelWithString: accounts.isEmpty
-            ? "Brak kont. Dodaj przez: mailctl login"
-            : accounts.map(\.email).joined(separator: "\n"))
-        label.translatesAutoresizingMaskIntoConstraints = false
-        window.contentView?.addSubview(label)
-        if let content = window.contentView {
-            NSLayoutConstraint.activate([
-                label.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-                label.centerYAnchor.constraint(equalTo: content.centerYAnchor),
-            ])
+        Task {
+            await HTMLView.prepare()
+            do {
+                if let index = arguments.firstIndex(of: "--snapshot"), arguments.count > index + 1 {
+                    try await Snapshot.run(directory: arguments[index + 1])
+                    exit(0)
+                }
+                let demo = arguments.contains("--demo")
+                let store = demo ? try DemoMail.store() : try MailStore(path: try AppPaths().database.path)
+                let controller = AppController(model: MailModel(store: store), demo: demo)
+                self.controller = controller
+                buildMenu(controller)
+                controller.start()
+                NSApp.activate(ignoringOtherApps: true)
+            } catch {
+                FileHandle.standardError.write(Data("\(error)\n".utf8))
+                exit(1)
+            }
         }
-        window.center()
-        window.makeKeyAndOrderFront(nil)
-        self.window = window
-        NSApp.activate(ignoringOtherApps: true)
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    private func buildMenu(_ controller: AppController) {
+        let bar = NSMenu()
+        func submenu(_ title: String, _ items: [NSMenuItem]) {
+            let item = NSMenuItem()
+            let menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            item.submenu = menu
+            bar.addItem(item)
+        }
+        func item(_ title: String, _ action: Selector, _ key: String, target: AnyObject? = nil) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.target = target
+            return item
+        }
+        submenu("mail-client", [
+            item("Dodaj konto…", #selector(AppController.addAccount), "", target: controller),
+            item("Odśwież", #selector(AppController.refresh), "r", target: controller),
+            .separator(),
+            item("Ukryj", #selector(NSApplication.hide(_:)), "h"),
+            item("Zakończ", #selector(NSApplication.terminate(_:)), "q"),
+        ])
+        // Without these the standard shortcuts do not work in text fields.
+        submenu("Edycja", [
+            item("Wytnij", #selector(NSText.cut(_:)), "x"),
+            item("Kopiuj", #selector(NSText.copy(_:)), "c"),
+            item("Wklej", #selector(NSText.paste(_:)), "v"),
+            item("Zaznacz wszystko", #selector(NSText.selectAll(_:)), "a"),
+        ])
+        submenu("Okno", [
+            item("Zminimalizuj", #selector(NSWindow.performMiniaturize(_:)), "m"),
+            item("Zamknij", #selector(NSWindow.performClose(_:)), "w"),
+        ])
+        NSApp.mainMenu = bar
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        !arguments.contains("--snapshot")
+    }
 }
 
 let application = NSApplication.shared
