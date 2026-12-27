@@ -12,7 +12,7 @@ enum Bench {
         try seed(MailStore(path: path))
         report("memory after seeding, before the window")
 
-        var start = ContinuousClock.now
+        let start = ContinuousClock.now
         let model = MailModel(store: try MailStore(path: path))
         let controller = AppController(model: model, demo: true)
         controller.window.setContentSize(NSSize(width: 1280, height: 800))
@@ -41,6 +41,7 @@ enum Bench {
         time("switch account", 9) { model.select(account: ["a", "b", nil][Int.random(in: 0..<3)]) }
         model.select(account: nil)
         try await settle("memory after triage")
+        reportWebKit("before any HTML mail")
 
         model.open(ThreadKey("a", "long"), byUser: false)
         draw(controller)
@@ -48,8 +49,11 @@ enum Bench {
         model.open(ThreadKey("a", "news"), byUser: false)
         draw(controller)
         try await settle("memory with an HTML mail (WebKit processes not included)")
+        reportWebKit("with an HTML mail")
         model.open(ThreadKey("a", "long"), byUser: false)
         draw(controller)
+        try await Task.sleep(for: .seconds(8))
+        reportWebKit("10 s after leaving it")
         time("show 50 more", 10) { model.showMore() }
         try await settle("memory with 550 rows in the list")
     }
@@ -67,6 +71,22 @@ enum Bench {
     private static func settle(_ name: String) async throws {
         try await Task.sleep(for: .seconds(2))
         report(name)
+    }
+
+    /// WebKit renders in processes of its own. Resident size counts shared pages too, so it overstates.
+    private static func reportWebKit(_ name: String) {
+        let ps = Process()
+        ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+        ps.arguments = ["-axo", "rss=,comm="]
+        let pipe = Pipe()
+        ps.standardOutput = pipe
+        guard (try? ps.run()) != nil else { return }
+        let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let found = output.split(separator: "\n").filter { $0.contains("com.apple.WebKit") }.map { line -> String in
+            let kilobytes = Int(line.split(separator: " ").first ?? "") ?? 0
+            return "\(line.split(separator: ".").last ?? "?") \(kilobytes / 1024) MB"
+        }
+        print("bench WebKit \(name): \(found.isEmpty ? "no processes" : found.joined(separator: ", "))")
     }
 
     /// The figure Activity Monitor shows.
