@@ -30,7 +30,7 @@ ICON = dict(
     compose='<path d="M9 3H3v10h10V7M6.5 9.5l.4-2L12.3 2l1.7 1.7-5.4 5.4z"/>',
     search='<circle cx="7" cy="7" r="4.3"/><path d="M10.2 10.2 13.5 13.5"/>',
     rules='<path d="M3 4h7M13 4h0M3 8h2M8 8h5M3 12h7M13 12h0"/><circle cx="11.5" cy="4" r="1.5"/><circle cx="6.5" cy="8" r="1.5"/><circle cx="11.5" cy="12" r="1.5"/>',
-    review='<path d="M8 2.6 14 13H2zM8 6.6v3M8 11.3v.2"/>',
+    review='<path d="M2.8 2.8h10.4v10.4H2.8zM5.4 8.2l1.9 1.9 3.4-4"/>',
     gear='<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6 5 5M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4"/>',
     side='<path d="M2.5 3h11v10h-11zM6 3v10"/>', chev='<path d="M6 4l4 4-4 4"/>', down='<path d="M4 6l4 4 4-4"/>',
     plus='<path d="M8 3v10M3 8h10"/>', archive='<path d="M2.5 3.5h11V6h-11zM3.5 6v7h9V6M6.3 8.5h3.4"/>',
@@ -50,6 +50,7 @@ SPLITS = [('Klienci', 'clients', 4), ('Internal', 'internal', 6), ('Reszta', 're
           ('Powiadomienia', 'bell', 12), ('Newslettery', 'news', 8), ('Śmieci', 'junk', 0)]
 FOLDERS = [('Umowy', 0), ('Faktury', 2), ('Rekrutacja', 0)]
 FIRMS = [('Norwid', 3), ('Borealis', 1), ('Lumen', 0), ('Kwadrat', 0)]
+LABELS = [('prawne', 1), ('VIP', 0)]
 QUIET = [('Odłożone', 'clock', 2), ('Zaplanowane', 'later', 1), ('Szkice', 'draft', 1), ('Wysłane', 'send', 0)]
 
 def row(t, label, icon=None, n=0, sel=False, indent=0, lead='', h=32, weight=500, color=None, extra='', tail=''):
@@ -77,13 +78,31 @@ def firm(t, name, n, indent=0, sel=False):
     return row(t, name, n=n, sel=sel, indent=indent,
                lead=mono(name[0], t['f1'], 16, 5, t['ink']))
 
+def tag(t, name, n, indent=0, h=30):
+    return row(t, name, 'tag', n, indent=indent, h=h)
+
+def labels(t, firms, flat, h=30, open_=True):
+    # engagements-fde is one nested label group, not a separate kind of thing
+    out = row(t, 'engagements-fde', h=h, lead=ico('down' if open_ else 'chev', 16),
+              n=0 if open_ else sum(n for _, n in firms))
+    if open_:
+        out += ''.join(firm(t, name, n, 16).replace('height:32px', f'height:{h}px') for name, n in firms)
+    return out + ''.join(tag(t, name, n, h=h) for name, n in flat)
+
+def automation(t, h=30):
+    return row(t, 'Reguły', 'rules', h=h) + row(t, 'Do przejrzenia', 'review', 2, h=h)
+
 def lights(t):
     return ('<div aria-hidden="true" style="display:flex;gap:8px;padding:0 4px">'
             + f'<i style="width:12px;height:12px;border-radius:50%;background:{t["f1"]}"></i>' * 3 + '</div>')
 
-def top(t):
+def top(t, actions=False):
+    extra = ''
+    if actions:
+        extra = (icon_btn(t, 'search', label='Polecenia ⌘K')
+                 + f'<span role="button" aria-label="Nowa wiadomość (C)" style="width:28px;height:28px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:{t["f1"]}">{ico("compose")}</span>')
     return (f'<div style="display:flex;align-items:center;justify-content:space-between;height:30px;flex:none;color:{t["ink2"]}">'
-            f'{lights(t)}<span style="display:flex;gap:2px"><span style="width:28px;height:28px;display:flex;align-items:center;justify-content:center">{ico("side")}</span></span></div>')
+            f'{lights(t)}<span style="display:flex;align-items:center;gap:2px">{extra}<span style="width:28px;height:28px;display:flex;align-items:center;justify-content:center">{ico("side")}</span></span></div>')
 
 def icon_btn(t, name, badge=0, label=''):
     dot = (f'<b style="position:absolute;right:-1px;top:-1px;min-width:14px;height:14px;padding:0 3px;box-sizing:border-box;border-radius:7px;'
@@ -108,37 +127,30 @@ def account_title(t, name, sub):
             f'<strong style="font-size:15px;font-weight:600">{name}</strong>'
             f'<span style="font-size:12px;color:{t["ink2"]};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{sub}</span></div>')
 
-def compose(t):
-    return row(t, 'Nowa wiadomość', 'compose', extra=f'background:{t["f1"]};', weight=600,
-               tail=f'<kbd style="font-size:11px;font-weight:600;color:{t["ink2"]}">C</kbd>')
-
 # --- A: account spaces ---------------------------------------------------------
 def side_a(t, o):
     cur = o.get('acc', 'praca')
     accounts = o.get('accounts', ['all', 'praca', 'prywatne', 'projekt'])
     closed = o.get('closed', {'Pozostałe'})
-    body = compose(t)
-    body += '<div style="height:6px;flex:none"></div>'
+    body = ''
     for name, icon, n in SPLITS:
-        body += row(t, name, icon, n, sel=(name == 'Klienci' and not o.get('nosel')),
+        body += row(t, name, icon, n, h=28, sel=(name == 'Klienci' and not o.get('nosel')),
                     color=t['ink2'] if name in ('Powiadomienia', 'Newslettery', 'Śmieci') else None)
     body += head(t, 'Foldery', ico('plus', 12), 'Foldery' not in closed)
     if 'Foldery' not in closed:
         for name, n in o.get('folders', FOLDERS):
             drop = name == o.get('drop')
-            body += row(t, name, 'folder', n,
+            body += row(t, name, 'folder', n, h=28,
                         extra=f'box-shadow:inset 0 0 0 2px {t["main"]};background:{t["f1"]};' if drop else '')
-    body += head(t, 'Firmy', ico('plus', 12), 'Firmy' not in closed)
-    if 'Firmy' not in closed:
-        for name, n in o.get('firms', FIRMS):
-            body += firm(t, name, n)
+    body += head(t, 'Etykiety', ico('plus', 12), 'Etykiety' not in closed)
+    if 'Etykiety' not in closed:
+        body += labels(t, o.get('firms', FIRMS), o.get('labels', LABELS), h=28)
     body += head(t, 'Pozostałe', '', 'Pozostałe' not in closed)
     if 'Pozostałe' not in closed:
         for name, icon, n in QUIET:
-            body += row(t, name, icon, n, color=t['ink2'])
-    foot = (f'<div style="display:flex;align-items:center;gap:2px;flex:none;padding-top:6px;border-top:1px solid {t["line"]}">'
-            + icon_btn(t, 'search', label='Polecenia ⌘K') + icon_btn(t, 'rules', label='Reguły')
-            + icon_btn(t, 'review', 2, 'Do przejrzenia') + '<span style="flex:1"></span>' + icon_btn(t, 'gear', label='Ustawienia') + '</div>')
+            body += row(t, name, icon, n, h=28, color=t['ink2'])
+    foot = (f'<div style="display:flex;flex-direction:column;gap:1px;flex:none;padding:6px 0 0;border-top:1px solid {t["line"]}">'
+            + automation(t, 28) + '</div>')
     status = o.get('status')
     if status:
         foot = (f'<div style="display:flex;align-items:center;gap:8px;flex:none;border-radius:12px;background:{t["f0"]};padding:8px 8px 8px 12px;font-size:12px;line-height:1.35">'
@@ -147,8 +159,8 @@ def side_a(t, o):
                 + '</div>') + foot
     sub = o.get('sub', 'k.kowalska@firma.example' if cur == 'praca' else 'wszystkie konta razem')
     return (f'<aside style="width:240px;flex:none;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:4px 10px 0 2px;min-height:0;height:100%">'
-            + top(t) + switcher(t, accounts, cur, o.get('warn')) + account_title(t, o.get('title', NAMES[cur].capitalize()), sub)
-            + f'<div style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:2px;-webkit-mask-image:linear-gradient(#000 calc(100% - 24px),transparent)">{body}</div>'
+            + top(t, True) + switcher(t, accounts, cur, o.get('warn')) + account_title(t, o.get('title', NAMES[cur].capitalize()), sub)
+            + f'<div style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:1px;-webkit-mask-image:linear-gradient(#000 calc(100% - 24px),transparent)">{body}</div>'
             + foot + '</aside>')
 
 # --- B: rail + panel -----------------------------------------------------------
@@ -160,8 +172,7 @@ def side_b(t, o):
         rail += (f'<span aria-label="Konto {NAMES[a]}" style="width:40px;height:40px;border-radius:13px;display:flex;align-items:center;justify-content:center;'
                  f'background:{t["cur"] if on else "transparent"};box-shadow:{t["sh"] if on else "none"}">{acct(a, 28, 9)}</span>')
     rail += (f'<span style="width:40px;height:32px;display:flex;align-items:center;justify-content:center;color:{t["ink2"]}">{ico("plus")}</span>'
-             '<span style="flex:1"></span>' + icon_btn(t, 'rules', label='Reguły') + icon_btn(t, 'review', 2, 'Do przejrzenia')
-             + icon_btn(t, 'gear', label='Ustawienia') + '</div>')
+             '<span style="flex:1"></span>' + icon_btn(t, 'gear', label='Ustawienia') + '</div>')
     panel = (f'<div style="width:204px;flex:none;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;padding:4px 6px 0;min-height:0;'
              f'background:{t["f0"]};border-radius:14px;overflow:hidden;margin-top:34px">')
     panel += account_title(t, NAMES[cur].capitalize(), 'k.kowalska@firma.example')
@@ -169,14 +180,13 @@ def side_b(t, o):
               f'<span style="flex:1;height:32px;border-radius:10px;background:{t["panel"]};box-shadow:{t["sh"]};display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600">{ico("compose")}Napisz</span>'
               f'<span style="width:32px;height:32px;border-radius:10px;background:{t["panel"]};box-shadow:{t["sh"]};display:flex;align-items:center;justify-content:center">{ico("search")}</span></div>')
     for name, icon, n in SPLITS:
-        panel += row(t, name, icon, n, sel=name == 'Klienci', h=30)
+        panel += row(t, name, icon, n, sel=name == 'Klienci', h=27)
     panel += head(t, 'Foldery', ico('plus', 12))
     for name, n in FOLDERS:
-        panel += row(t, name, 'folder', n, h=30)
-    panel += head(t, 'engagements-fde', ico('plus', 12))
-    for name, n in FIRMS:
-        panel += firm(t, name, n).replace('height:32px', 'height:30px')
-    panel += head(t, 'Pozostałe', '', False) + '</div>'
+        panel += row(t, name, 'folder', n, h=27)
+    panel += head(t, 'Etykiety', ico('plus', 12))
+    panel += labels(t, FIRMS, LABELS, h=27)
+    panel += head(t, 'Pozostałe', '', False) + '<span style="flex:1"></span>' + automation(t, 27) + '<span style="height:6px;flex:none"></span></div>'
     return (f'<aside style="width:262px;flex:none;box-sizing:border-box;display:flex;gap:4px;padding:0 6px 0 0;min-height:0;height:100%;position:relative">'
             f'<div style="position:absolute;left:4px;top:8px">{lights(t)}</div>' + rail + panel + '</aside>')
 
@@ -190,20 +200,19 @@ def side_c(t, o):
     cells = ''
     for name, icon, n in SPLITS:
         on = name == 'Klienci'
-        cells += (f'<div style="display:flex;flex-direction:column;justify-content:space-between;height:58px;box-sizing:border-box;border-radius:12px;padding:8px 10px;'
+        cells += (f'<div style="display:flex;flex-direction:column;justify-content:space-between;height:50px;box-sizing:border-box;border-radius:12px;padding:6px 10px;'
                   f'background:{t["cur"] if on else t["f0"]};box-shadow:{t["sh"] if on else "none"}">'
                   f'<div style="display:flex;justify-content:space-between;align-items:center">{ico(icon)}<b style="font-size:15px;font-weight:600">{n or ""}</b></div>'
                   f'<span style="font-size:12px;font-weight:{600 if on else 500};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{name}</span></div>')
     body += f'<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;flex:none;margin-top:4px">{cells}</div>'
-    body += head(t, 'Firmy', ico('plus', 12))
-    for name, n in FIRMS:
-        body += row(t, name, n=n, lead=mono(name[0], t['f1'], 22, 7, t['ink']), h=34)
+    body += head(t, 'Etykiety', ico('plus', 12))
+    body += labels(t, FIRMS, LABELS, h=26)
     body += head(t, 'Foldery', ico('plus', 12))
     chips = ''.join(f'<span style="display:flex;align-items:center;gap:6px;height:28px;border-radius:8px;background:{t["f0"]};padding:0 9px;font-size:12px;font-weight:500">{ico("folder", 14)}{name}{f" <b>{n}</b>" if n else ""}</span>' for name, n in FOLDERS)
     body += f'<div style="display:flex;flex-wrap:wrap;gap:4px;flex:none">{chips}</div><span style="flex:1"></span>'
     body += (f'<div style="display:flex;justify-content:space-between;flex:none">'
-             + ''.join(icon_btn(t, icon, label=name) for name, icon, n in QUIET)
-             + icon_btn(t, 'rules', label='Reguły') + icon_btn(t, 'review', 2, 'Do przejrzenia') + '</div>')
+             + ''.join(icon_btn(t, icon, label=name) for name, icon, n in QUIET) + '</div>')
+    body += f'<div style="display:flex;flex-direction:column;gap:1px;flex:none">{automation(t, 28)}</div>'
     body += (f'<div style="display:flex;align-items:center;gap:10px;height:48px;flex:none;border-radius:14px;background:{t["cur"]};box-shadow:{t["sh"]};padding:0 10px">'
              f'{acct(cur, 28, 9)}<span style="flex:1;min-width:0;display:flex;flex-direction:column"><strong style="font-size:13px;font-weight:600">{NAMES[cur].capitalize()}</strong>'
              f'<span style="font-size:11px;color:{t["ink2"]};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">k.kowalska@firma.example</span></span>{ico("down", 14)}</div>')
@@ -218,13 +227,15 @@ MAILS = [('MZ', 'Marta, Ja', 3, 'Umowa z Norwidem: dwie poprawki przed podpisem'
          ('IM', 'Igor Maj', 0, 'Kwadrat: notatki po spotkaniu', 'Spisałem trzy decyzje i jedno otwarte pytanie.', 'pt.', False),
          ('JL', 'Joanna Lis', 0, 'Borealis: dostęp do sandboxa', 'Konto testowe jest już aktywne.', 'czw.', False)]
 
+MAIL_ACC = ['praca', 'praca', 'projekt', 'praca', 'prywatne', 'projekt', 'praca']
+
 def listing(t, o, width):
-    tint = TINT[o.get('acc', 'praca')]
+    cur = o.get('acc', 'praca')
     rows = ''
     for i, (ini, who, n, subj, snip, time, unread) in enumerate(MAILS):
         badge = f'<span style="font-size:11px;font-weight:600;color:{t["ink2"]};background:{t["f1"]};border-radius:6px;padding:0 6px;line-height:16px">{n}</span>' if n else ''
         rows += (f'<div style="display:flex;gap:12px;flex:none;border-radius:14px;padding:12px 12px 12px 8px;background:{t["f1"] if i == 0 else "transparent"}">'
-                 f'<i style="width:6px;height:6px;margin-top:13px;border-radius:50%;flex:none;background:{t["ink"] if unread else "transparent"}"></i>{mono(ini[0], tint, 32, 10)}'
+                 f'<i style="width:6px;height:6px;margin-top:13px;border-radius:50%;flex:none;background:{t["ink"] if unread else "transparent"}"></i>{mono(ini[0], TINT[MAIL_ACC[i] if cur == 'all' else cur], 32, 10)}'
                  f'<span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">'
                  f'<span style="display:flex;gap:8px;align-items:baseline;white-space:nowrap"><span style="font-weight:{700 if unread else 500}">{who}</span>{badge}<span style="flex:1"></span><span style="font-size:12px;color:{t["ink2"]}">{time}</span></span>'
                  f'<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:{700 if unread else 400}">{subj}</span>'
@@ -267,7 +278,8 @@ def window(side, dark, o):
     return (f'<div style="position:relative;width:{w}px;height:{h}px;box-sizing:border-box;overflow:hidden;display:flex;padding:{pad}px;background:{grad};'
             f'color:{t["ink"]};font-family:-apple-system,BlinkMacSystemFont,Inter,sans-serif;font-size:13px;line-height:1.2">{inner}{over}</div>')
 
-WORST = dict(accounts=['all', 'praca', 'prywatne', 'projekt', 'klient', 'fundacja'], acc='klient',
+MANY = [(n, i % 7 * 3) for i, n in enumerate(['audyt-bezpieczeństwa-2026-kwartał-czwarty', 'prawne', 'VIP', 'rekrutacja-zdalna'] + [f'temat-{k:02d}' for k in range(1, 29)])]
+WORST = dict(labels=MANY, accounts=['all', 'praca', 'prywatne', 'projekt', 'klient', 'fundacja'], acc='klient',
              title='Klient', sub='konsultacje.zewnetrzne@bardzo-dluga-nazwa.example',
              folders=[('Umowy i aneksy do umów ramowych 2026', 128), ('Faktury', 2), ('Rekrutacja', 0), ('Podatki', 0), ('Zarząd', 1)],
              firms=[('Stowarzyszenie Przyjaciół Kolei Wąskotorowej', 1204), ('Norwid', 3), ('Borealis', 1), ('Lumen', 0), ('Kwadrat', 0), ('Orzeł', 0), ('Morena', 4), ('Sosna', 0)])
@@ -280,7 +292,7 @@ for key, (title, side) in VARIANTS.items():
 for name, title, o in [
         ('All', 'A: wszystkie konta, neutralne tło', dict(acc='all')),
         ('Worst', 'A: najgorszy przypadek, 5 kont i długie nazwy', WORST),
-        ('Closed', 'A: zwinięte sekcje', dict(acc='prywatne', closed={'Firmy', 'Pozostałe'}, sub='k.kowalska@poczta.example', title='Prywatne')),
+        ('Closed', 'A: zwinięte sekcje', dict(acc='prywatne', closed={'Etykiety', 'Pozostałe'}, sub='k.kowalska@poczta.example', title='Prywatne')),
         ('Drop', 'A: przeciąganie wątku na folder', dict(drop='Faktury', dropY=470)),
         ('Login', 'A: jedno konto wymaga logowania', dict(warn='prywatne', status=('Konto prywatne wylogowane', 'Zaloguj'))),
         ('Sync', 'A: pierwsza synchronizacja', dict(acc='projekt', title='Projekt', sub='k@projekt.example', status=('Synchronizuję: 2 300. Szukanie jeszcze niepełne.', None))),

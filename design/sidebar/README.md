@@ -6,7 +6,8 @@ Status: waiting for a choice. Nothing is built.
 - B, rail and panel: accounts in a narrow rail, their content in a panel next to it.
 - C, work first: splits as tiles, companies and folders below, account card at the bottom.
 
-In all three: mailbox and account are different controls (only one row looks selected), folders and labels look
+In all three: labels are one section (`engagements-fde` is a nested group inside it), rules and the review queue
+are named rows, mailbox and account are different controls (only one row looks selected), folders and labels look
 different, each account has its own tint (no blue) and symbol.
 
 Only direction A has the extra states (`SA*`): all accounts, worst case, closed sections, drag onto a folder,
