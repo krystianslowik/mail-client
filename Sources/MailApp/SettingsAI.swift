@@ -20,9 +20,7 @@ extension SettingsView {
                           label: text.monthlyLimit) { [model] value in
             // Half-typed text is not a limit.
             guard let number = Double(value.replacingOccurrences(of: ",", with: ".")), number >= 0 else { return }
-            var next = model.aiSettings
-            next.monthlyLimit = number
-            try? model.store.save(next)
+            model.updateAI(quiet: true) { $0.monthlyLimit = number }
         } done: {}
         limit.frame.size.width = 90
         let spent = model.aiSpent.formatted(.number.precision(.fractionLength(2)))

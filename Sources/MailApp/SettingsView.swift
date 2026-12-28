@@ -75,7 +75,7 @@ final class SettingsView: NSView, FormHost {
 
     /// Everything picked on the page. Typed text is left out, so typing does not rebuild it.
     private func choices(_ section: SettingsSection) -> [String] {
-        var all = ["\(model.aiSettings)", "\(model.hasKey)", "\(model.aiSpent)", "\(model.accounts.map(\.ai))",
+        var all: [String] = ["\(model.aiSettings.model)", "\(model.aiSettings.effort)", "\(model.hasKey)", "\(model.aiSpent)", "\(model.accounts.map(\.ai))",
                    "\(model.notifications)", "\(model.quoteReplies)", "\(model.remoteImages)", model.afterArchive.rawValue,
                    "\(model.undoSeconds)", model.defaultSender ?? "", model.shownAccount?.id ?? ""]
         all += model.accounts.map { "\($0.id)|\($0.needsLogin)|\($0.color ?? -1)|\($0.symbol ?? -1)" }

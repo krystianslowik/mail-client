@@ -38,12 +38,13 @@ extension MailModel {
         reload()
     }
 
-    public func updateAI(_ change: (inout AISettings) -> Void) {
+    /// `quiet` for typing: the field already shows the text.
+    public func updateAI(quiet: Bool = false, _ change: (inout AISettings) -> Void) {
         var settings = aiSettings
         change(&settings)
         attempt { try store.save(settings) }
         aiSettings = settings
-        onChange()
+        if !quiet { onChange() }
     }
 
     public func askKey() {

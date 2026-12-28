@@ -311,7 +311,7 @@ final class AppController: NSObject, NSWindowDelegate {
     // MARK: AI
 
     private func apiKey() -> String? {
-        demo ? nil : (try? keys.refreshToken(Self.keyName)) ?? nil
+        demo ? nil : try? keys.refreshToken(Self.keyName)
     }
 
     private func aiRunner() -> AIRunner? {
@@ -350,12 +350,12 @@ final class AppController: NSObject, NSWindowDelegate {
 
     /// What stopped the model, in words.
     private func explain(_ error: Error) -> String {
-        switch error {
-        case AIError.key: model.text.aiKeyRejected
-        case AIError.busy: model.text.aiBusy
-        case AIError.request(let detail): model.text.aiFailed(detail)
-        case AIRunner.Stop.limit: model.text.aiLimitReached
-        default: model.text.aiFailed(error.localizedDescription)
+        if error is AIRunner.Stop { return model.text.aiLimitReached }
+        guard let error = error as? AIError else { return model.text.aiFailed(error.localizedDescription) }
+        return switch error {
+        case .key: model.text.aiKeyRejected
+        case .busy: model.text.aiBusy
+        case .request(let detail): model.text.aiFailed(detail)
         }
     }
 
