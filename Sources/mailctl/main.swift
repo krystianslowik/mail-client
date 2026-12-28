@@ -11,6 +11,7 @@ mailctl inbox [n]         newest inbox threads
 mailctl search <words>
 mailctl labels
 mailctl logout <email>    delete the local copy and the token
+mailctl worker-login <config.json>   add an account to the worker's configuration
 """
 
 func fail(_ message: String) -> Never {
@@ -67,6 +68,42 @@ case "login":
     try tokens.save(granted.refresh!, for: id)
     try store.addAccount(id: id, email: profile.emailAddress)
     print("Added \(profile.emailAddress)")
+case "worker-login":
+    // Adds one account to the worker's configuration file, with its own consent and token.
+    guard arguments.count > 1 else { fail("usage: mailctl worker-login <config.json>") }
+    let file = URL(fileURLWithPath: arguments[1])
+    let config = try JSONDecoder().decode(OAuthClientConfig.self, from: Data(contentsOf: paths.config))
+    let oauth = OAuth(config: config, transport: transport)
+    let listener = try LoopbackListener()
+    let attempt = oauth.authorizationRequest(redirectURI: listener.redirectURI, loginHint: nil)
+    print("Open in the browser:\n\(attempt.url.absoluteString)")
+    let open = Process()
+    open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    open.arguments = [attempt.url.absoluteString]
+    try? open.run()
+    let granted = try await oauth.exchange(redirect: listener.waitForRedirect(done: "You can close this tab."), for: attempt)
+    struct Fresh: AccessTokenProvider {
+        let token: String
+        func accessToken() async throws -> String { token }
+        func invalidate() async {}
+    }
+    let email = try await GmailClient(transport: transport, tokens: Fresh(token: granted.access)).profile().emailAddress
+    var worker = (try? JSONSerialization.jsonObject(with: Data(contentsOf: file))) as? [String: Any] ?? [:]
+    var generator = SystemRandomNumberGenerator()
+    if worker["secret"] == nil {
+        worker["secret"] = (0..<4).map { _ in String(format: "%016llx", generator.next() as UInt64) }.joined()
+    }
+    worker["client_id"] = config.clientID
+    worker["client_secret"] = config.clientSecret
+    var accounts = worker["accounts"] as? [String: String] ?? [:]
+    accounts[email.lowercased()] = granted.refresh!
+    worker["accounts"] = accounts
+    // Holds tokens: readable by its owner only, from the first byte.
+    try? FileManager.default.removeItem(at: file)
+    guard FileManager.default.createFile(
+        atPath: file.path, contents: try JSONSerialization.data(withJSONObject: worker, options: [.prettyPrinted]),
+        attributes: [.posixPermissions: 0o600]) else { fail("cannot write \(file.path)") }
+    print("Added \(email) to \(file.path). The file holds tokens: keep it out of git and delete it once it is a secret.")
 case "accounts":
     for a in try store.accounts() { print(a.needsLogin ? "\(a.email)  (needs login)" : a.email) }
 case "sync":

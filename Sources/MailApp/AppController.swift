@@ -22,6 +22,8 @@ final class AppController: NSObject, NSWindowDelegate {
     private static let agentPort = 47113, agentTokenName = "mcp"
     private var agentServer: LocalServer?
     private let agentBox = TokenBox("")
+    /// The worker's secret, for the syncs running off the main thread.
+    private let workerSettings = TokenBox("")
     private var engines: [String: SyncEngine] = [:]
     private var requestedBodies: Set<String> = []
     private var running: Set<String> = []
@@ -129,6 +131,8 @@ final class AppController: NSObject, NSWindowDelegate {
         }
         root.update()
         serveAgents()
+        workerSettings.value = workerSecret() ?? ""
+        model.hasWorkerSecret = !workerSettings.value.isEmpty
         if !demo { NSApp.dockTile.badgeLabel = model.totalUnread > 0 ? "\(model.totalUnread)" : nil }
         let focus = window.firstResponder as? NSView
         let inSettings = focus?.isDescendant(of: root.settings) == true || focus?.isDescendant(of: root.editor) == true
@@ -281,6 +285,29 @@ final class AppController: NSObject, NSWindowDelegate {
             applyRule(rule, to: threads)
         case .askKey:
             askKey()
+        case .askWorkerSecret:
+            askWorkerSecret()
+        case .checkWorker:
+            guard !demo else { return }
+            guard let worker = worker() else { return model.setWorker(.failed(model.text.keyMissing)) }
+            Task { [weak self] in
+                do {
+                    let accounts = try await worker.health()
+                    self?.model.setWorker(.reachable(accounts))
+                } catch {
+                    self?.model.setWorker(.failed(error.localizedDescription))
+                }
+            }
+        case .release(let draftID, let then):
+            guard !demo, let worker = worker(), let draft = try? model.store.draft(draftID) else {
+                return model.released(draftID, then: then, ok: false)
+            }
+            Task { [weak self] in
+                guard let self else { return }
+                let handover = Handover(accountID: draft.accountID, email: draft.accountID, store: model.store, worker: worker)
+                let ok = (try? await handover.release(draftID)) ?? false
+                model.released(draftID, then: then, ok: ok)
+            }
         case .summarize(let key, let language):
             write(.summary, thread: key, accountID: key.accountID, language: language) { [weak self] text, problem in
                 self?.model.summarized(key, text, problem: problem)
@@ -327,6 +354,47 @@ final class AppController: NSObject, NSWindowDelegate {
             } catch {
                 if let self { model.reportProblem(model.text.labelFailed(rule.name, error.localizedDescription)) }
             }
+        }
+    }
+
+    // MARK: Worker
+
+    private static let workerKeyName = "worker"
+
+    private func workerSecret() -> String? { demo ? nil : (try? keys.refreshToken(Self.workerKeyName)) ?? nil }
+
+    private func worker() -> WorkerClient? {
+        workerSecret().flatMap { WorkerClient(address: model.workerAddress, secret: $0, transport: transport) }
+    }
+
+    private func askWorkerSecret() {
+        guard !demo else { return }
+        let alert = NSAlert()
+        alert.messageText = model.text.workerSecretLabel
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        alert.accessoryView = field
+        alert.addButton(withTitle: model.text.save)
+        alert.addButton(withTitle: model.text.cancelChoice)
+        if model.hasWorkerSecret { alert.addButton(withTitle: model.text.remove) }
+        alert.window.initialFirstResponder = field
+        let answer = alert.runModal()
+        do {
+            switch answer {
+            case .alertFirstButtonReturn:
+                let secret = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !secret.isEmpty else { return }
+                try keys.save(secret, for: Self.workerKeyName)
+                model.hasWorkerSecret = true
+                workerSettings.value = secret
+            case .alertThirdButtonReturn:
+                try keys.delete(Self.workerKeyName)
+                model.hasWorkerSecret = false
+                workerSettings.value = ""
+            default: return
+            }
+            model.setWorker(.unknown)
+        } catch {
+            model.reportProblem("\(error)")
         }
     }
 
@@ -517,7 +585,14 @@ final class AppController: NSObject, NSWindowDelegate {
     /// One engine per account, so overlapping syncs share a run.
     private func engine(_ accountID: String) throws -> SyncEngine {
         if let engine = engines[accountID] { return engine }
-        let engine = SyncEngine(accountID: accountID, store: model.store, client: try client(accountID)) { [weak self] progress in
+        // Read on each sync, so a changed address or secret counts at once.
+        let settings = workerSettings, transport = transport, store = model.store
+        let engine = SyncEngine(accountID: accountID, store: store, client: try client(accountID), worker: {
+            settings.value.isEmpty ? nil
+                : (try? store.workerAddress()).flatMap {
+                    WorkerClient(address: $0, secret: settings.value, transport: transport)
+                }
+        }) { [weak self] progress in
             Task { @MainActor in
                 if self?.running.contains(accountID) == true { self?.model.setSyncProgress(accountID, progress.processed) }
             }

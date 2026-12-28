@@ -228,6 +228,16 @@ public protocol Strings: Sendable {
     var modelWriting: String { get }
     var rulesModel: String { get }
     var writeModelTitle: String { get }
+    var workerTitle: String { get }
+    var workerNote: String { get }
+    var workerAddressLabel: String { get }
+    var workerSecretLabel: String { get }
+    var workerCheck: String { get }
+    var workerUnchecked: String { get }
+    var workerReachable: String { get }
+    var workerNoToken: String { get }
+    var workerKeepsIt: String { get }
+    var heldByWorker: String { get }
     var rulesTitle: String { get }
     var splitsTitle: String { get }
     var newSplit: String { get }

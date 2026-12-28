@@ -56,6 +56,7 @@ final class SettingsView: NSView, FormHost {
         case .labels: text.labelsTitle
         case .writing: text.writing
         case .ai: text.aiSection
+        case .worker: text.workerTitle
         case .data: text.dataTitle
         }
     }
@@ -77,6 +78,7 @@ final class SettingsView: NSView, FormHost {
     private func choices(_ section: SettingsSection) -> [String] {
         var all: [String] = ["\(model.hasKey)", "\(model.aiSpent)", "\(model.accounts.map(\.ai))",
                    "\(model.accounts.map(\.agent))", "\(model.agentServer)", "\(model.aiSettings)", "\(model.agentLog.map(\.date))",
+                   "\(model.hasWorkerSecret)", "\(model.workerStatus)", "\(model.accounts.map(\.worker))",
                    "\(model.notifications)", "\(model.quoteReplies)", "\(model.remoteImages)", model.afterArchive.rawValue,
                    "\(model.undoSeconds)", model.defaultSender ?? "", model.shownAccount?.id ?? ""]
         all += model.accounts.map { "\($0.id)|\($0.needsLogin)|\($0.color ?? -1)|\($0.symbol ?? -1)" }
@@ -149,6 +151,7 @@ final class SettingsView: NSView, FormHost {
         case .accounts: accountsPage(column)
         case .labels: labelsPage(column)
         case .writing: writingPage(column)
+        case .worker: workerPage(column)
         case .data: dataPage(column)
         case .ai: aiPage(column)
         }

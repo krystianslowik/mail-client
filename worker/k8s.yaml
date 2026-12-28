@@ -1,0 +1,49 @@
+# Example. Put TLS in front (an Ingress): the app refuses plain HTTP to another machine.
+# The secret holds Gmail tokens with full mail access:
+#   swift run mailctl worker-login config.json   (once per account)
+#   kubectl create secret generic mailworker --from-file=config.json && rm config.json
+# and make sure the cluster encrypts secrets at rest.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: mailworker}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 100Mi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: mailworker}
+spec:
+  replicas: 1          # exactly one: two would be two executors
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: mailworker}}
+  template:
+    metadata: {labels: {app: mailworker}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001}
+      containers:
+        - name: mailworker
+          image: registry.example/mailworker:latest
+          ports: [{containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /live, port: 8080}}
+          resources: {requests: {memory: 32Mi}, limits: {memory: 256Mi}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/mailworker, readOnly: true}
+            - {name: data, mountPath: /var/lib/mailworker}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: config, secret: {secretName: mailworker, defaultMode: 0440}}
+        - {name: data, persistentVolumeClaim: {claimName: mailworker}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: mailworker}
+spec:
+  selector: {app: mailworker}
+  ports: [{port: 80, targetPort: 8080}]

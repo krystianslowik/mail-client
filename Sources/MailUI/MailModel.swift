@@ -8,7 +8,7 @@ public enum Key: Equatable, Sendable {
 
 /// Sections that have something working in them; the others arrive with their features.
 public enum SettingsSection: CaseIterable, Sendable {
-    case general, accounts, labels, reading, writing, ai, data, shortcuts
+    case general, accounts, labels, reading, writing, ai, worker, data, shortcuts
 }
 
 /// Signing in, as far as the window shows it.
@@ -56,6 +56,10 @@ public enum Effect: Equatable, Sendable {
     case copyAgentSetup
     case newAgentToken
     case summarize(ThreadKey, language: String)
+    case askWorkerSecret
+    case checkWorker
+    /// Take a message back from the worker; answer with `released`.
+    case release(draftID: String, then: AfterRelease)
     case writeDraft(draftID: String, thread: ThreadKey?, accountID: String, wish: String, language: String)
     case tryAI(Rule)
     case answerReview(ReviewItem, String)
@@ -108,6 +112,9 @@ public final class MailModel {
     public internal(set) var summaries: [ThreadKey: Summary] = [:]
     /// The draft the model is writing into.
     public internal(set) var writingDraft: String?
+    public internal(set) var workerAddress = ""
+    public var hasWorkerSecret = false
+    public internal(set) var workerStatus = WorkerState.unknown
     /// The waiting message the picker gives another time.
     var rescheduling: String?
     /// The picker of a time is asking for a typed one.
@@ -222,6 +229,7 @@ public final class MailModel {
             totalUnread = scope == nil ? unreadInbox : try store.unreadThreadCount(accountID: nil)
             drafts = try store.drafts(accountID: scope)
             snoozes = try store.snoozes(accountID: scope)
+            workerAddress = try store.workerAddress()
             if let search, !search.trimmingCharacters(in: .whitespaces).isEmpty {
                 if let found, found.query == search {
                     threads = found.threads

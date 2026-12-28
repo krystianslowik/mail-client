@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import MailCore
+@testable import MailCore
 @testable import MailUI
 
 private let calendar: Calendar = {
@@ -111,6 +111,30 @@ struct LaterTests {
         model.reschedule()
         press("3")
         #expect(model.scheduled?.state == .queued && model.scheduled?.sendAt != due && model.composer == nil)
+    }
+
+    @Test func aHeldMessageIsAskedBackBeforeItChanges() throws {
+        model.compose()
+        model.edit(.to, "marta@example.com")
+        model.edit(.body, "później")
+        model.showSendLater()
+        press("2")
+        model.go(to: .scheduled)
+        model.open(model.threads[0].key)
+        let id = try #require(model.scheduled?.id)
+        try model.store.write { db in
+            try db.execute(sql: "UPDATE draft SET worker_job = 'j' WHERE id = ?", arguments: [id])
+        }
+        model.reload()
+        var asked: AfterRelease?
+        model.onEffect = { if case .release(_, let then) = $0 { asked = then } }
+        model.editScheduled()
+        #expect(asked == .edit && model.composer == nil)
+        model.released(id, then: .edit, ok: false)
+        #expect(model.composer == nil && model.scheduled?.state == .queued)
+        try model.store.write { db in try db.execute(sql: "UPDATE draft SET worker_job = NULL WHERE id = ?", arguments: [id]) }
+        model.released(id, then: .edit, ok: true)
+        #expect(model.composer?.draft.id == id)
     }
 
     @Test func oneThrownAwayMessageDoesNotDropTheSnooze() throws {

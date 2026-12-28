@@ -11,6 +11,9 @@ extension ThreadPaneView {
         column.add(Paragraph.make(model.text.scheduledFor(model.due(draft.sendAt ?? Date())), size: 13, weight: .semibold))
         column.add(Paragraph.make(model.text.to(draft.recipients.map(\.written).joined(separator: ", ")),
                                   size: 12, color: Theme.ink2), gap: 6)
+        if draft.workerJob != nil {
+            column.add(Paragraph.make(model.text.heldByWorker, size: 12, color: Theme.ink2), gap: 4)
+        }
         column.add(Paragraph.make(String(draft.body.prefix(2000)), size: 13), gap: 10)
         column.add(Flow([
             Buttons.make(model.text.editScheduled) { model.editScheduled() },

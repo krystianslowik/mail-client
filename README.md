@@ -44,6 +44,20 @@ Konto Google Workspace może wymagać zgody administratora na aplikację.
 
 Bez podpisu Developer ID macOS może pytać o dostęp do Keychain po każdym przebudowaniu.
 
+## DMG do testów
+
+Buduje go CI (workflow `macos`, artefakt `mail-client-dmg`) albo lokalnie `./scripts/dmg.sh`. Tylko Apple Silicon, podpis ad-hoc, bez notaryzacji, więc Gatekeeper zablokuje pobraną aplikację. Po przeciągnięciu do Applications:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/mail-client.app
+```
+
+Przed logowaniem potrzebny jest `~/.config/mail-client/config.json` (patrz wyżej). Po każdej nowej wersji macOS zapyta o hasło do pęku kluczy, bo podpis się zmienia.
+
+## Worker
+
+Odkładanie i wysyłka później przy wyłączonym Macu. Nie jest wdrożony nigdzie. `worker/Dockerfile`, `worker/k8s.yaml`, konfiguracja przez `mailctl worker-login config.json`, potem adres i sekret w Ustawieniach. Worker trzyma tokeny `gmail.modify`: kto ma ten sekret Kubernetes, ma pełny dostęp do poczty.
+
 ## Dzień z Makiem
 
 Nic z poniższego nie było sprawdzone na prawdziwym Macu ani na prawdziwym koncie. CI kompiluje aplikację i robi zrzuty z danymi demo.

@@ -74,7 +74,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         let first = max(0, min(model.overlayIndex - visible + 1, rows.count - visible))
         let slice = Array(rows.enumerated()).dropFirst(first).prefix(visible)
         let width = min(440, bounds.width - 32)
-        let footer = model.overlay == .sendLater ? model.text.appMustRun : nil
+        let footer = model.laterNote
         let height = 52 + CGFloat(max(1, slice.count)) * 32 + 10 + (footer == nil ? 0 : 28)
         panel.frame = NSRect(x: (bounds.width - width) / 2, y: min(110, max(16, bounds.height - height - 16)),
                              width: width, height: height)

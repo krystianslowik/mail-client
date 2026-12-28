@@ -19,7 +19,12 @@ jobs:
       - run: swift --version
       - run: swift build
       - run: swift test
-      - run: ./scripts/bundle.sh
+      - run: ./scripts/dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mail-client-dmg
+          path: build/mail-client.dmg
+          retention-days: 30
       - name: Screenshots of the demo mailbox
         run: ./build/mail-client.app/Contents/MacOS/mail-client --snapshot shots
         timeout-minutes: 5

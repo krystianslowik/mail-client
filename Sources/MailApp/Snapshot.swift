@@ -150,6 +150,17 @@ enum Snapshot {
             model.reply()
             model.showDraftWish()
         },
+        Scenario(name: "settings-worker") { model in
+            for var account in model.accounts where account.id == "praca" {
+                account.worker = true
+                try? model.store.updateAccount(account)
+            }
+            model.reload()
+            model.setWorkerAddress("https://worker.example")
+            model.hasWorkerSecret = true
+            model.setWorker(.reachable(["k.kowalska@firma.example"]))
+            model.showSettings(.worker)
+        },
         Scenario(name: "settings-agent", size: NSSize(width: 1280, height: 1500)) { model in
             DemoMail.review(model)
             for var account in model.accounts where account.id != "prywatne" {

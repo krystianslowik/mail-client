@@ -2,6 +2,15 @@ import Foundation
 import MailCore
 
 /// Snooze and send later: the offered times, a typed one, and what waits.
+public enum WorkerState: Equatable, Sendable {
+    case unknown
+    /// The accounts it has tokens for.
+    case reachable([String])
+    case failed(String)
+}
+
+public enum AfterRelease: Equatable, Sendable { case edit, reschedule, sendNow }
+
 public enum Later: CaseIterable, Sendable {
     case today, tomorrow, weekend, nextWeek
 
@@ -149,14 +158,36 @@ extension MailModel {
 
     var waiting: [Draft] { drafts.filter { $0.state == .queued && $0.id != pendingSend } }
 
+    /// True when the worker has it: it is asked to give it up first.
+    private func held(then: AfterRelease) -> Bool {
+        guard let scheduled, scheduled.workerJob != nil else { return false }
+        onEffect(.release(draftID: scheduled.id, then: then))
+        return true
+    }
+
+    /// The worker's answer; `ok` is false when it was too late or it could not be asked.
+    public func released(_ draftID: String, then: AfterRelease, ok: Bool) {
+        reload()
+        guard ok else {
+            toast = Toast(text: text.workerKeepsIt, canUndo: false)
+            return onChange()
+        }
+        guard scheduled?.id == draftID else { return }
+        switch then {
+        case .edit: editScheduled()
+        case .reschedule: reschedule()
+        case .sendNow: sendScheduledNow()
+        }
+    }
+
     public func editScheduled() {
-        guard let scheduled else { return }
+        guard let scheduled, !held(then: .edit) else { return }
         editDraft(scheduled.id)
     }
 
     /// The message keeps waiting while the new time is picked, and keeps its old one if none is.
     public func reschedule() {
-        guard let scheduled else { return }
+        guard let scheduled, !held(then: .reschedule) else { return }
         customTime = false
         show(.sendLater)
         rescheduling = scheduled.id
@@ -173,8 +204,31 @@ extension MailModel {
     }
 
     public func sendScheduledNow() {
+        guard !held(then: .sendNow) else { return }
         editScheduled()
         send()
+    }
+
+    /// Under the picker: without the worker a later message needs this app.
+    public var laterNote: String? {
+        guard overlay == .sendLater else { return nil }
+        let account = composer?.draft.accountID ?? drafts.first { $0.id == rescheduling }?.accountID
+        let delegated = accounts.first { $0.id == account }?.worker == true && !workerAddress.isEmpty
+        return delegated ? nil : text.appMustRun
+    }
+
+    public func setWorkerAddress(_ address: String) {
+        attempt { try store.saveWorkerAddress(address) }
+        workerAddress = address
+        workerStatus = .unknown
+    }
+
+    public func checkWorker() { onEffect(.checkWorker) }
+    public func askWorkerSecret() { onEffect(.askWorkerSecret) }
+
+    public func setWorker(_ state: WorkerState) {
+        workerStatus = state
+        onChange()
     }
 }
 
