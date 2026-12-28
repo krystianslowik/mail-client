@@ -1,0 +1,81 @@
+import AppKit
+import MailCore
+import MailUI
+import UserNotifications
+
+/// System notifications. They need an app bundle, so a bare `swift run` has none.
+final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+    @MainActor var onClick: (ThreadKey?) -> Void = { _ in }
+
+    private var center: UNUserNotificationCenter? {
+        Bundle.main.bundleIdentifier == nil ? nil : .current()
+    }
+
+    override init() {
+        super.init()
+        center?.delegate = self
+    }
+
+    func ask() {
+        center?.requestAuthorization(options: [.alert, .sound, .badge]) { @Sendable _, _ in }
+    }
+
+    func post(_ notices: [Notice]) {
+        for notice in notices {
+            let content = UNMutableNotificationContent()
+            content.title = notice.title
+            content.subtitle = notice.subtitle
+            content.body = notice.body
+            content.sound = .default
+            if let key = notice.thread { content.userInfo = ["account": key.accountID, "thread": key.threadID] }
+            center?.add(UNNotificationRequest(identifier: notice.id, content: content, trigger: nil))
+        }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let info = response.notification.request.content.userInfo
+        let account = info["account"] as? String, thread = info["thread"] as? String
+        Task { @MainActor in
+            self.onClick(account.flatMap { a in thread.map { ThreadKey(a, $0) } })
+        }
+        completionHandler()
+    }
+}
+
+/// Attachments on disk. Everything written is quarantined, so macOS checks it like any download.
+enum Downloads {
+    static func put(_ data: Data, named raw: String, save: Bool) throws {
+        let files = FileManager.default
+        let name = SafeFile.name(raw)
+        var folder: URL
+        if save {
+            folder = try files.url(for: .downloadsDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        } else {
+            folder = try files.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+                .appendingPathComponent("mail-client/attachments/\(UUID().uuidString)", isDirectory: true)
+            try files.createDirectory(at: folder, withIntermediateDirectories: true,
+                                      attributes: [.posixPermissions: 0o700])
+        }
+        var url = folder.appendingPathComponent(name)
+        var number = 2
+        while files.fileExists(atPath: url.path) {
+            let ext = (name as NSString).pathExtension
+            let stem = (name as NSString).deletingPathExtension
+            url = folder.appendingPathComponent(ext.isEmpty ? "\(stem) \(number)" : "\(stem) \(number).\(ext)")
+            number += 1
+        }
+        try data.write(to: url, options: .withoutOverwriting)
+        var values = URLResourceValues()
+        values.quarantineProperties = [
+            kLSQuarantineTypeKey as String: kLSQuarantineTypeEmailAttachment as String,
+            kLSQuarantineAgentNameKey as String: "mail-client",
+        ]
+        try url.setResourceValues(values)
+        if save || SafeFile.runs(name) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } else {
+            NSWorkspace.shared.open(url)
+        }
+    }
+}

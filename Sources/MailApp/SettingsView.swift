@@ -8,6 +8,7 @@ final class SettingsView: NSView {
         var language: Language
         var reading: ReadingMode
         var tabs: Bool
+        var notifications: Bool
     }
 
     private let model: MailModel
@@ -55,7 +56,8 @@ final class SettingsView: NSView {
             signature = nil
             return
         }
-        let next = Signature(section: section, language: model.language, reading: model.reading, tabs: showsTabs)
+        let next = Signature(section: section, language: model.language, reading: model.reading, tabs: showsTabs,
+                             notifications: model.notifications)
         guard next != signature else { return }
         signature = next
         updateHeader(section)
@@ -91,7 +93,11 @@ final class SettingsView: NSView {
         column.insets = NSEdgeInsets(top: 24, left: 20, bottom: 40, right: 20)
         switch section {
         case .general:
-            column.add(group([row(text.languageLabel, control: languagePopUp())]))
+            let notify = Segmented.make([text.on, text.off], selected: model.notifications ? 0 : 1) { [model] index in
+                model.setNotifications(index == 0)
+            }
+            column.add(group([row(text.languageLabel, control: languagePopUp()),
+                              row(text.notificationsLabel, control: notify)]))
         case .reading:
             let modes = ReadingMode.allCases
             let picker = Segmented.make([ "Auto", "HTML", text.textMode ],

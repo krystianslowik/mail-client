@@ -29,6 +29,9 @@ public enum Effect: Equatable, Sendable {
     case createLabel(name: String, kind: LabelKind, accountIDs: [String])
     /// Sync again at this time: a message waits to be sent.
     case sendDue(Date)
+    /// Download an attachment, then open it or put it in Downloads.
+    case openAttachment(accountID: String, messageID: String, Attachment, save: Bool)
+    case saveNotifications(Bool)
     /// Fetch a draft written elsewhere, then call `imported`.
     case importDraft(accountID: String, messageID: String)
     /// Fetch the attachments of a forwarded message into the draft, then call `draftFilesChanged`.
@@ -67,6 +70,9 @@ public final class MailModel {
     public internal(set) var composer: Composer?
     /// How long a sent message can still be taken back.
     public var undoSeconds = 10
+    public var notifications = true
+    /// Unread inbox threads across all accounts, for the Dock.
+    public private(set) var totalUnread = 0
     /// Stored mail being written, in the accounts on screen.
     private(set) var drafts: [Draft] = []
     var pendingSend: String?
@@ -126,6 +132,7 @@ public final class MailModel {
             for account in accounts { labels[account.id] = try store.labels(account.id) }
             unreadByLabel = try store.unreadCountsByLabel(accountID: scope)
             unreadInbox = try store.unreadThreadCount(accountID: scope)
+            totalUnread = scope == nil ? unreadInbox : try store.unreadThreadCount(accountID: nil)
             drafts = try store.drafts(accountID: scope)
             if let search, !search.trimmingCharacters(in: .whitespaces).isEmpty {
                 if let found, found.query == search {
@@ -386,6 +393,25 @@ public final class MailModel {
         toast = nil
         onEffect(.saveLanguage(value))
         reload()
+    }
+
+    public func setNotifications(_ value: Bool) {
+        notifications = value
+        onEffect(.saveNotifications(value))
+        onChange()
+    }
+
+    /// A click on a notification.
+    public func reveal(_ key: ThreadKey?) {
+        closeComposer()
+        select(account: nil)
+        go(to: .inbox)
+        if let key, threads.contains(where: { $0.key == key }) { open(key) }
+    }
+
+    public func openAttachment(_ attachment: Attachment, of messageID: String, save: Bool = false) {
+        guard let cursor else { return }
+        onEffect(.openAttachment(accountID: cursor.accountID, messageID: messageID, attachment, save: save))
     }
 
     public func setReading(_ value: ReadingMode) {

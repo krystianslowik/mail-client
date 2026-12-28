@@ -26,6 +26,7 @@ final class AppController: NSObject, NSWindowDelegate {
     private var timer: Task<Void, Never>?
 
     var onLanguage: () -> Void = {}
+    private let notifier = Notifier()
 
     init(model: MailModel, demo: Bool) {
         self.model = model
@@ -41,6 +42,11 @@ final class AppController: NSObject, NSWindowDelegate {
         window.minSize = NSSize(width: 760, height: 520)
         window.isReleasedWhenClosed = false
         window.contentView = root
+        notifier.onClick = { [weak self] key in
+            NSApp.activate(ignoringOtherApps: true)
+            self?.window.makeKeyAndOrderFront(nil)
+            self?.model.reveal(key)
+        }
         window.delegate = self
         root.onLayout = { [weak self] in self?.placeWindowButtons() }
         root.pane.onLink = { url in NSWorkspace.shared.open(url) }
@@ -54,6 +60,7 @@ final class AppController: NSObject, NSWindowDelegate {
         model.reload()
         installKeyboard()
         guard !demo else { return }
+        if model.notifications && !model.accounts.isEmpty { notifier.ask() }
         perform(.sync)
         timer = Task { [weak self] in
             while !Task.isCancelled {
@@ -92,6 +99,7 @@ final class AppController: NSObject, NSWindowDelegate {
 
     private func render() {
         root.update()
+        if !demo { NSApp.dockTile.badgeLabel = model.totalUnread > 0 ? "\(model.totalUnread)" : nil }
         if model.overlay == nil && model.composer == nil {
             if model.search != nil, model.settings == nil, model.cursor == nil || model.search == "" {
                 if window.firstResponder !== root.list.searchField.currentEditor() {
@@ -187,6 +195,22 @@ final class AppController: NSObject, NSWindowDelegate {
                 try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow) + 0.2))
                 self?.syncAll()
             }
+        case .openAttachment(let accountID, let messageID, let attachment, let save):
+            guard !demo else { return }
+            Task { [weak self] in
+                do {
+                    guard let self else { return }
+                    let data = try await engine(accountID).attachment(messageID, attachment)
+                    try Downloads.put(data, named: attachment.filename, save: save)
+                } catch {
+                    if let self { model.reportProblem(model.text.downloadFailed) }
+                }
+            }
+        case .saveNotifications(let on):
+            if !demo {
+                UserDefaults.standard.set(on, forKey: "notifications")
+                if on { notifier.ask() }
+            }
         case .importDraft(let accountID, let messageID):
             guard !demo else { return }
             fetch { [weak self] in
@@ -214,6 +238,12 @@ final class AppController: NSObject, NSWindowDelegate {
         }
     }
 
+    private func announce(_ messages: [Message], _ accountID: String) {
+        // Nothing to say about mail that is already in front of the user.
+        guard model.notifications, !(NSApp.isActive && window.isKeyWindow) else { return }
+        notifier.post(Notice.list(for: messages, accountID: accountID, text: model.text))
+    }
+
     private func oauth() throws -> OAuth {
         let data = try Data(contentsOf: try AppPaths().config)
         return OAuth(config: try JSONDecoder().decode(OAuthClientConfig.self, from: data), transport: transport)
@@ -231,6 +261,8 @@ final class AppController: NSObject, NSWindowDelegate {
             Task { @MainActor in
                 if self?.running.contains(accountID) == true { self?.model.setSyncProgress(accountID, progress.processed) }
             }
+        } arrived: { [weak self] messages in
+            Task { @MainActor in self?.announce(messages, accountID) }
         }
         engines[accountID] = engine
         return engine

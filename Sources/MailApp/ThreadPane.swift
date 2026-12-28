@@ -278,7 +278,7 @@ final class ThreadPaneView: NSView {
         if !(message.bodyHTML ?? "").isEmpty && HTMLView.isAvailable {
             body.add(viewSwitch(message.id, toHTML: !isHTML), gap: 8)
         }
-        for attachment in message.attachments { body.add(chip(attachment), gap: 12) }
+        for attachment in message.attachments { body.add(chip(attachment, of: message.id), gap: 12) }
         if draft {
             let row = Fixed.make(28)
             let edit = Buttons.make(model.text.editDraft, symbol: "square.and.pencil") { [model] in
@@ -348,16 +348,43 @@ final class ThreadPaneView: NSView {
         return row
     }
 
-    private func chip(_ attachment: Attachment) -> Fixed {
+    private func chip(_ attachment: Attachment, of messageID: String) -> Fixed {
         let size = ByteCountFormatter.string(fromByteCount: Int64(attachment.size), countStyle: .file)
-        return Fixed.drawing(40) { _ in
-            let name = attachment.filename, font = Theme.font(13)
-            let nameWidth = min(Draw.width(name, font), 360)
-            let box = NSRect(x: 0, y: 0, width: nameWidth + Draw.width(size, Theme.font(12)) + 62, height: 40)
+        let name = SafeFile.name(attachment.filename), font = Theme.font(13)
+        let nameWidth = min(Draw.width(name, font), 360)
+        let row = Fixed.make(40)
+        let chip = Canvas(label: "\(model.text.open): \(name)", action: { [model] in
+            model.openAttachment(attachment, of: messageID)
+        }) { box in
             Draw.box(box, radius: 12, fill: Theme.f0)
             Draw.symbol("paperclip", in: NSRect(x: 12, y: 0, width: 16, height: 40), size: 12, color: Theme.ink)
             Draw.text(name, in: NSRect(x: 36, y: 0, width: nameWidth, height: 40), font: font, color: Theme.ink)
             Draw.text(size, in: NSRect(x: 46 + nameWidth, y: 0, width: 100, height: 40), font: Theme.font(12), color: Theme.ink2)
         }
+        chip.frame = NSRect(x: 0, y: 0, width: nameWidth + Draw.width(size, Theme.font(12)) + 62, height: 40)
+        chip.contextMenu = { [weak self] in
+            guard let self else { return nil }
+            let menu = NSMenu()
+            for (title, save) in [(model.text.open, false), (model.text.saveToDownloads, true)] {
+                let item = NSMenuItem(title: title, action: #selector(chooseAttachment(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = AttachmentChoice(attachment: attachment, messageID: messageID, save: save)
+                menu.addItem(item)
+            }
+            return menu
+        }
+        row.addSubview(chip)
+        return row
     }
+
+    @objc private func chooseAttachment(_ item: NSMenuItem) {
+        guard let choice = item.representedObject as? AttachmentChoice else { return }
+        model.openAttachment(choice.attachment, of: choice.messageID, save: choice.save)
+    }
+}
+
+private struct AttachmentChoice {
+    var attachment: Attachment
+    var messageID: String
+    var save: Bool
 }

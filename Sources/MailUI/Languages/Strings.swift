@@ -96,6 +96,14 @@ public protocol Strings: Sendable {
     func wrote(date: String, name: String) -> String
     func forwardHeader(from: String, date: String, subject: String, to: String) -> String
 
+    var saveToDownloads: String { get }
+    var open: String { get }
+    var downloadFailed: String { get }
+    var notificationsLabel: String { get }
+    var on: String { get }
+    var off: String { get }
+    func newMessages(_ count: Int) -> String
+
     var bodyFailed: String { get }
     var demoTitle: String { get }
     var demoText: String { get }

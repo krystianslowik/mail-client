@@ -15,10 +15,13 @@ public actor SyncEngine {
     private let pageSize: Int
     private let parallel = 8
     private let now: @Sendable () -> Date
+    private let arrived: @Sendable ([Message]) -> Void
 
     public init(accountID: String, store: MailStore, client: GmailClient, pageSize: Int = 100,
                 progress: @escaping @Sendable (Progress) -> Void = { _ in },
-                now: @escaping @Sendable () -> Date = Date.init) {
+                now: @escaping @Sendable () -> Date = Date.init,
+                arrived: @escaping @Sendable ([Message]) -> Void = { _ in }) {
+        self.arrived = arrived
         self.now = now
         self.progress = progress
         self.accountID = accountID
@@ -222,6 +225,12 @@ public actor SyncEngine {
         let gone = known.subtracting(labels.keys)
         try store.applyChanges(accountID, upserts: new, labels: labels, deleted: deleted.union(gone), historyID: latest)
         try store.dropStaleDrafts(accountID, deletedMessages: deleted.union(gone))
+        // Only mail that is new, unread and in the inbox; never one's own, a draft or a backfill.
+        let fresh = new.filter {
+            added.contains($0.id) && $0.labelIDs.isSuperset(of: ["INBOX", "UNREAD"])
+                && $0.labelIDs.isDisjoint(with: ["SENT", "DRAFT", "SPAM", "TRASH"])
+        }
+        if !fresh.isEmpty { arrived(fresh.sorted { $0.date < $1.date }) }
     }
 
     private func fetch(_ ids: [String], format: GmailClient.Format) async throws -> [Message] {

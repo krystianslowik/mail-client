@@ -97,6 +97,14 @@ struct English: Strings {
         "---------- Forwarded message ----------\nFrom: \(from)\nDate: \(date)\nSubject: \(subject)\nTo: \(to)"
     }
 
+    let saveToDownloads = "Save to Downloads"
+    let open = "Open"
+    let downloadFailed = "Could not download the file"
+    let notificationsLabel = "Notify about new mail"
+    let on = "On"
+    let off = "Off"
+    func newMessages(_ count: Int) -> String { "\(count) new messages" }
+
     let bodyFailed = "Could not download the message. Check the connection."
     let demoTitle = "Demo mode"
     let demoText = "Run without --demo to add an account."

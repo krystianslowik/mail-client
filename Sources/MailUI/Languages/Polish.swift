@@ -97,6 +97,14 @@ struct Polish: Strings {
         "---------- Wiadomość przekazana ----------\nOd: \(from)\nData: \(date)\nTemat: \(subject)\nDo: \(to)"
     }
 
+    let saveToDownloads = "Zapisz w Pobranych"
+    let open = "Otwórz"
+    let downloadFailed = "Nie udało się pobrać pliku"
+    let notificationsLabel = "Powiadamiaj o nowej poczcie"
+    let on = "Tak"
+    let off = "Nie"
+    func newMessages(_ count: Int) -> String { "Nowe wiadomości: \(count)" }
+
     let bodyFailed = "Nie mogę pobrać treści. Sprawdź połączenie."
     let demoTitle = "Tryb demo"
     let demoText = "Uruchom bez --demo, żeby dodać konto."

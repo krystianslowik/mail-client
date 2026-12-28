@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let chosen = arguments.firstIndex(of: "--lang").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
                 model.language = Language(rawValue: chosen ?? UserDefaults.standard.string(forKey: "language") ?? "") ?? .en
                 model.reading = ReadingMode(rawValue: UserDefaults.standard.string(forKey: "reading") ?? "") ?? .auto
+                model.notifications = UserDefaults.standard.object(forKey: "notifications") as? Bool ?? true
                 let controller = AppController(model: model, demo: demo)
                 controller.onLanguage = { [weak self, weak controller] in
                     if let controller { self?.buildMenu(controller) }
