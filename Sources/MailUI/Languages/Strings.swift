@@ -199,6 +199,26 @@ public protocol Strings: Sendable {
     var copySetup: String { get }
     var newToken: String { get }
     var activityLabel: String { get }
+    var snooze: String { get }
+    var snoozeUntil: String { get }
+    var sendLater: String { get }
+    var laterToday: String { get }
+    var tomorrow: String { get }
+    var thisWeekend: String { get }
+    var nextWeek: String { get }
+    var otherTime: String { get }
+    var typeTime: String { get }
+    var appMustRun: String { get }
+    var snoozedTitle: String { get }
+    var scheduledTitle: String { get }
+    var changeTime: String { get }
+    var sendNow: String { get }
+    var editScheduled: String { get }
+    var bringBack: String { get }
+    var sendMissed: String { get }
+    func snoozedUntil(_ when: String) -> String
+    func scheduledFor(_ when: String) -> String
+    func movedToInbox(_ count: Int) -> String
     var rulesTitle: String { get }
     var splitsTitle: String { get }
     var newSplit: String { get }

@@ -384,6 +384,13 @@ public final class MailStore: Sendable {
 
     static func queue(_ db: Database, _ accountID: String, _ id: String,
                               add: Set<String>, remove: Set<String>) throws {
+        // Whatever puts a thread back in the inbox (an undo, a rule, a move) ends its snooze.
+        if add.contains("INBOX") {
+            try db.execute(sql: """
+                DELETE FROM snooze WHERE account_id = ?1
+                  AND thread_id = (SELECT thread_id FROM message WHERE account_id = ?1 AND id = ?2)
+                """, arguments: [accountID, id])
+        }
         for (label, present) in add.map({ ($0, true) }) + remove.map({ ($0, false) }) {
             // REPLACE assigns a new seq, so a change made during an upload is not acknowledged with it.
             try db.execute(sql: """
@@ -434,6 +441,18 @@ public final class MailStore: Sendable {
                 labels = try Self.accountIDs(db, accountID).map { ($0, id) }
             case .split:
                 labels = []
+            case .snoozed:
+                // One that came back to the inbox is not put away any more.
+                let keys = try Row.fetchAll(db, sql: """
+                    SELECT s.account_id, s.thread_id FROM snooze s WHERE (?1 IS NULL OR s.account_id = ?1)
+                      AND NOT EXISTS (SELECT 1 FROM thread_label l WHERE l.account_id = s.account_id
+                        AND l.thread_id = s.thread_id AND l.label_id = 'INBOX')
+                    ORDER BY s.wake_at LIMIT ?2
+                    """, arguments: [accountID, limit]).map { ThreadKey($0["account_id"], $0["thread_id"]) }
+                return try Self.summaries(db, keys)
+            // The model lists these from its drafts.
+            case .scheduled:
+                return []
             case .review:
                 let keys = try Row.fetchAll(db, sql: """
                     SELECT DISTINCT t.account_id, t.thread_id, t.latest FROM ai_review r
@@ -588,22 +607,27 @@ public final class MailStore: Sendable {
                       remove: Set<String> = [], source: ChangeSource? = nil,
                       batch: String = UUID().uuidString) throws -> [LabelChange] {
         try write { db in
-            var changes: [LabelChange] = []
-            for id in messageIDs {
-                guard try Int.fetchOne(db, sql: "SELECT 1 FROM message WHERE account_id = ? AND id = ?",
-                                       arguments: [accountID, id]) != nil else { continue }
-                let current = try String.fetchSet(db, sql: """
-                    SELECT label_id FROM effective_label WHERE account_id = ? AND message_id = ?
-                    """, arguments: [accountID, id])
-                let added = add.subtracting(current), removed = remove.intersection(current)
-                if added.isEmpty && removed.isEmpty { continue }
-                try Self.queue(db, accountID, id, add: added, remove: removed)
-                changes.append(LabelChange(accountID: accountID, messageID: id, added: added, removed: removed))
-            }
-            // The line is written with the change, so no sync comes between them.
-            if let source { try Self.record(db, changes, source: source, batch: batch) }
-            return changes
+            try Self.change(db, accountID, messageIDs, add: add, remove: remove, source: source, batch: batch)
         }
+    }
+
+    static func change(_ db: Database, _ accountID: String, _ messageIDs: [String], add: Set<String>,
+                       remove: Set<String>, source: ChangeSource?, batch: String) throws -> [LabelChange] {
+        var changes: [LabelChange] = []
+        for id in messageIDs {
+            guard try Int.fetchOne(db, sql: "SELECT 1 FROM message WHERE account_id = ? AND id = ?",
+                                   arguments: [accountID, id]) != nil else { continue }
+            let current = try String.fetchSet(db, sql: """
+                SELECT label_id FROM effective_label WHERE account_id = ? AND message_id = ?
+                """, arguments: [accountID, id])
+            let added = add.subtracting(current), removed = remove.intersection(current)
+            if added.isEmpty && removed.isEmpty { continue }
+            try queue(db, accountID, id, add: added, remove: removed)
+            changes.append(LabelChange(accountID: accountID, messageID: id, added: added, removed: removed))
+        }
+        // The line is written with the change, so no sync comes between them.
+        if let source { try record(db, changes, source: source, batch: batch) }
+        return changes
     }
 
     public func revert(_ changes: [LabelChange]) throws {

@@ -91,7 +91,7 @@ final class ThreadPaneView: NSView {
             marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset,
             language: model.language, reading: model.reading, views: chosenViews,
             writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages,
-            review: model.currentReview)
+            review: model.currentReview, scheduled: model.scheduled, snoozed: model.mailbox == .snoozed)
         let opening = composer.isHidden
         composer.update()
         // The message being answered stays in sight above the reply.
@@ -128,6 +128,14 @@ final class ThreadPaneView: NSView {
         }
         toolbarLeft.append(Buttons.make(model.text.archive, key: narrow ? nil : "E", symbol: "archivebox") { [model] in
             model.archive()
+        })
+        if model.mailbox == .snoozed {
+            toolbarLeft.append(Buttons.make(model.text.bringBack, symbol: "tray.and.arrow.down") { [model] in
+                model.bringBack()
+            })
+        }
+        toolbarLeft.append(Buttons.make(model.text.snooze, key: narrow ? nil : "H", symbol: "clock") { [model] in
+            model.showSnooze()
         })
         toolbarLeft.append(Buttons.make(model.text.folder, key: narrow ? nil : "V", symbol: "folder") { [model] in
             model.show(.folders)
@@ -171,6 +179,7 @@ final class ThreadPaneView: NSView {
             }
             if let problem = state.problem { column.add(note(problem), gap: 10) }
             if let review = state.review { column.add(reviewCard(review), gap: 16) }
+            if let scheduled = state.scheduled { column.add(scheduledCard(scheduled), gap: 16) }
             var gap: CGFloat = 20
             for item in state.items {
                 switch item {

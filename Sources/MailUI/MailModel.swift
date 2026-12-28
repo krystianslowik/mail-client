@@ -18,7 +18,7 @@ public enum LoginState: Equatable, Sendable {
 }
 
 public enum Overlay: Equatable, Sendable {
-    case commands, folders, labels
+    case commands, folders, labels, snooze, sendLater
 }
 
 /// Work the model cannot do itself: network, timers, other apps.
@@ -103,6 +103,10 @@ public final class MailModel {
     /// Set by the app: whether the server for agents is listening.
     public var agentServer = AgentServer.off
     public internal(set) var agentLog: [AgentEntry] = []
+    /// The picker of a time is asking for a typed one.
+    public internal(set) var customTime = false
+    /// When each snoozed thread returns.
+    public internal(set) var snoozes: [ThreadKey: Date] = [:]
     /// The rule a dry run is waiting on the model for.
     var asking: Rule?
     /// Runs slow store work. The app moves it off the main thread.
@@ -210,6 +214,7 @@ public final class MailModel {
             }
             totalUnread = scope == nil ? unreadInbox : try store.unreadThreadCount(accountID: nil)
             drafts = try store.drafts(accountID: scope)
+            snoozes = try store.snoozes(accountID: scope)
             if let search, !search.trimmingCharacters(in: .whitespaces).isEmpty {
                 if let found, found.query == search {
                     threads = found.threads
@@ -218,7 +223,16 @@ public final class MailModel {
                 }
             } else {
                 threads = try store.threads(mailbox, accountID: scope, limit: limit)
-                if mailbox == .drafts { addLocalDrafts() }
+                if mailbox == .drafts {
+                    // What waits for its time is listed with the scheduled.
+                    let waiting = Set(self.waiting.map { $0.threadID ?? "draft:\($0.id)" })
+                    threads.removeAll { waiting.contains($0.threadID) }
+                    addLocalDrafts()
+                }
+                if mailbox == .scheduled { addWaiting() }
+                if mailbox == .snoozed {
+                    for index in threads.indices { threads[index].date = snoozes[threads[index].key] ?? threads[index].date }
+                }
             }
             if let pinned, !threads.contains(where: { $0.key == pinned.key }) {
                 threads.insert(pinned, at: min(index, threads.count))
@@ -244,7 +258,7 @@ public final class MailModel {
     /// Drafts that Gmail does not know yet have no thread of their own to be listed by.
     private func addLocalDrafts() {
         let listed = Set(threads.map(\.key))
-        for draft in drafts {
+        for draft in drafts where draft.state != .queued {
             let key = ThreadKey(draft.accountID, draft.threadID ?? "draft:\(draft.id)")
             guard !listed.contains(key) else { continue }
             let people = draft.recipients.map { $0.name.isEmpty ? $0.email : $0.name }.joined(separator: ", ")
@@ -254,6 +268,16 @@ public final class MailModel {
                                          labelIDs: ["DRAFT"]))
         }
         threads.sort { $0.date > $1.date }
+    }
+
+    private func addWaiting() {
+        for draft in waiting.sorted(by: { ($0.sendAt ?? .distantFuture) < ($1.sendAt ?? .distantFuture) }) {
+            let people = draft.recipients.map { $0.name.isEmpty ? $0.email : $0.name }.joined(separator: ", ")
+            threads.append(ThreadSummary(accountID: draft.accountID, threadID: draft.threadID ?? "draft:\(draft.id)",
+                                         subject: draft.subject, snippet: String(draft.body.prefix(120)), from: people,
+                                         date: draft.sendAt ?? draft.updated, messageCount: 1, unread: false,
+                                         participants: people.isEmpty ? [] : [people], labelIDs: ["DRAFT"]))
+        }
     }
 
     func attempt(_ work: () throws -> Void) {
@@ -302,7 +326,9 @@ public final class MailModel {
         setCursor(key)
         threadInFront = true
         if byUser, current?.unread == true { onEffect(.markReadLater(key)) }
-        if byUser, let draft = localDraft(of: key) ?? drafts.first(where: { "draft:\($0.id)" == key.threadID }) {
+        // Looking at a scheduled message must not take back its sending.
+        if byUser, scheduled == nil,
+           let draft = localDraft(of: key) ?? drafts.first(where: { "draft:\($0.id)" == key.threadID }) {
             return editDraft(draft.id)
         }
         // A draft written elsewhere is fetched before it can be edited.
@@ -557,7 +583,7 @@ public final class MailModel {
         marked.isEmpty ? [cursor].compactMap { $0 } : threads.map(\.key).filter(marked.contains)
     }
 
-    private func perform(_ text: (Int) -> String, _ work: ([ThreadKey]) throws -> [LabelChange]) {
+    func perform(_ text: (Int) -> String, _ work: ([ThreadKey]) throws -> [LabelChange]) {
         let targets = targets
         guard !targets.isEmpty else { return }
         attempt {
@@ -576,7 +602,11 @@ public final class MailModel {
     public func archive() {
         let index = threads.firstIndex { $0.key == cursor } ?? 0
         let single = marked.isEmpty
-        perform({ self.text.archived($0) }) { try actions.archive($0) }
+        perform({ self.text.archived($0) }) { keys in
+            // Done with it: it is not to return.
+            if mailbox == .snoozed { try store.unsnooze(keys) }
+            return try actions.archive(keys)
+        }
         // The next thread is already under the cursor; the other choices move from there.
         guard single else { return }
         switch afterArchive {
@@ -684,7 +714,7 @@ public final class MailModel {
     // MARK: Overlay
 
     public func show(_ kind: Overlay) {
-        if kind != .commands && targets.isEmpty { return }
+        if kind != .commands && kind != .sendLater && targets.isEmpty { return }
         overlay = kind
         overlayQuery = ""
         overlayIndex = 0
@@ -706,6 +736,8 @@ public final class MailModel {
         switch overlay {
         case .folders: text.moveToFolder
         case .labels: text.labels
+        case .snooze: customTime ? text.typeTime : text.snoozeUntil
+        case .sendLater: customTime ? text.typeTime : text.sendLater
         default: text.commands
         }
     }
@@ -718,6 +750,7 @@ public final class MailModel {
             (OverlayRow(title: text.replyAll, shortcut: "A"), { self.replyAll() }),
             (OverlayRow(title: text.forward, shortcut: "F"), { self.forward() }),
             (OverlayRow(title: text.archive, shortcut: "E"), { self.archive() }),
+            (OverlayRow(title: text.snooze + "…", shortcut: "H"), { self.showSnooze() }),
             (OverlayRow(title: text.moveToFolder + "…", shortcut: "V"), { self.show(.folders) }),
             (OverlayRow(title: text.labels + "…", shortcut: "L"), { self.show(.labels) }),
             (OverlayRow(title: text.mark, shortcut: "X"), { self.toggleMark() }),
@@ -734,7 +767,8 @@ public final class MailModel {
         ]
         let inboxes: [(String, Mailbox)] = splits.isEmpty ? [(text.inbox, .inbox)]
             : (splits.map(\.id) + [Split.rest]).map { (splitName($0), .split($0)) }
-        let boxes: [(String, Mailbox)] = inboxes + [(text.drafts, .drafts), (text.sent, .sent)]
+        let boxes: [(String, Mailbox)] = inboxes + [(text.drafts, .drafts), (text.sent, .sent),
+                                                    (text.snoozedTitle, .snoozed), (text.scheduledTitle, .scheduled)]
             + (names(.folder) + names(.label)).map { ($0, .named($0)) }
         for (title, box) in boxes {
             list.append((OverlayRow(title: text.goTo(title)), { self.go(to: box) }))
@@ -760,6 +794,8 @@ public final class MailModel {
         switch overlay {
         case nil:
             return []
+        case .snooze, .sendLater:
+            return laterEntries
         case .commands:
             var list = commandList.filter { matches($0.0.title) }
             if !raw.isEmpty {
@@ -797,12 +833,12 @@ public final class MailModel {
 
     /// Returns false when the key is not ours. While a text field is edited pass `typing`.
     @discardableResult
-    public func handle(_ key: Key, command: Bool = false, typing: Bool = false) -> Bool {
+    public func handle(_ key: Key, command: Bool = false, shift: Bool = false, typing: Bool = false) -> Bool {
         // While something is being written, mail keys do nothing.
-        if composer != nil {
+        if composer != nil && overlay == nil {
             if command {
                 guard key == .enter else { return false }
-                send()
+                if shift { showSendLater() } else { send() }
                 return true
             }
             if key == .escape {
@@ -848,6 +884,10 @@ public final class MailModel {
             case .down where count > 0: overlayIndex = (overlayIndex + 1) % count
             case .up where count > 0: overlayIndex = (overlayIndex + count - 1) % count
             case .enter: choose(overlayIndex)
+            // A digit picks a time at once.
+            case .character(let c) where (overlay == .snooze || overlay == .sendLater) && !customTime:
+                guard let digit = c.wholeNumberValue, (1...count).contains(digit) else { return true }
+                choose(digit - 1)
             default: return false
             }
             onChange()
@@ -875,6 +915,7 @@ public final class MailModel {
         case .character("a"): replyAll()
         case .character("f"): forward()
         case .character("e"): archive()
+        case .character("h"): showSnooze()
         case .character("v"): show(.folders)
         case .character("l"): show(.labels)
         case .character("x"): toggleMark()

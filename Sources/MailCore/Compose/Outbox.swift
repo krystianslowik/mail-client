@@ -8,6 +8,7 @@ struct Outbox {
     var now: @Sendable () -> Date = Date.init
     /// Longer than one request can take.
     static let patience: TimeInterval = 120
+    static let stale: TimeInterval = 86_400
 
     func run() async throws {
         for remote in try store.draftDeletions(accountID) {
@@ -18,6 +19,11 @@ struct Outbox {
             try await resolve(id)
         }
         for draft in try store.drafts(accountID: accountID) where draft.state == .queued {
+            // A message days past its time is no longer what was meant: the owner decides again.
+            if let due = draft.sendAt, due < now().addingTimeInterval(-Self.stale) {
+                try store.setSendState(draft.id, .failed, error: "missed")
+                continue
+            }
             try await send(draft.id)
         }
         for draft in try store.dirtyDrafts(accountID) {

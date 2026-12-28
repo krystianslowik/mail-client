@@ -8,6 +8,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     let field = NSTextField()
     private var rowViews: [NSView] = []
     private var shown = false
+    private var typedTime = false
 
     override var isFlipped: Bool { true }
 
@@ -44,10 +45,12 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         guard model.overlay != nil else {
             isHidden = true
             shown = false
+            typedTime = false
             return
         }
         isHidden = false
-        if !shown {
+        if !shown || (model.customTime && !typedTime) {
+            typedTime = model.customTime
             shown = true
             field.stringValue = ""
             window?.makeFirstResponder(field)
@@ -70,7 +73,8 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         let first = max(0, min(model.overlayIndex - visible + 1, rows.count - visible))
         let slice = Array(rows.enumerated()).dropFirst(first).prefix(visible)
         let width = min(440, bounds.width - 32)
-        let height = 52 + CGFloat(max(1, slice.count)) * 32 + 10
+        let footer = model.overlay == .sendLater ? model.text.appMustRun : nil
+        let height = 52 + CGFloat(max(1, slice.count)) * 32 + 10 + (footer == nil ? 0 : 28)
         panel.frame = NSRect(x: (bounds.width - width) / 2, y: min(110, max(16, bounds.height - height - 16)),
                              width: width, height: height)
         panel.painter = { bounds in
@@ -95,8 +99,16 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             rowViews.append(view)
             y += 32
         }
+        if let footer {
+            let view = Canvas.drawing { bounds in
+                Draw.text(footer, in: bounds.insetBy(dx: 24, dy: 0), font: Theme.font(12), color: Theme.ink2)
+            }
+            view.frame = NSRect(x: 6, y: height - 34, width: width - 12, height: 28)
+            panel.addSubview(view)
+            rowViews.append(view)
+        }
         if rows.isEmpty {
-            let hint = model.text.typeToCreate
+            let hint = model.overlay == .snooze || model.overlay == .sendLater ? model.text.typeTime : model.text.typeToCreate
             let empty = Canvas.drawing { bounds in
                 Draw.text(hint, in: bounds.insetBy(dx: 24, dy: 0),
                           font: Theme.font(13), color: Theme.ink2)

@@ -172,7 +172,9 @@ extension MailModel {
                 draft = try store.draft(id) ?? draft
             }
             var next = Composer(draft, inline: !draft.inReplyTo.isEmpty && draft.threadID != nil)
-            next.problem = draft.error.map { text.notSent($0 == "unconfirmed" ? text.checkSent : $0) }
+            next.problem = draft.error.map {
+                text.notSent($0 == "unconfirmed" ? text.checkSent : $0 == "missed" ? text.sendMissed : $0)
+            }
             composer = next
             settings = nil
             editor = nil
@@ -321,8 +323,9 @@ extension MailModel {
         reload()
     }
 
-    public func send() {
-        guard var next = composer else { return }
+    /// Whether the message can go; if not, the window says why.
+    func readyToSend() -> Bool {
+        guard var next = composer else { return false }
         // What was wrong last time is judged afresh.
         next.problem = nil
         let content = next.content
@@ -333,16 +336,24 @@ extension MailModel {
         } else if let bad = content.recipients.first(where: { !$0.isValid }) {
             next.problem = text.badAddress(bad.email)
         }
-        guard next.problem == nil else {
-            composer = next
-            return onChange()
-        }
-        let due = now().addingTimeInterval(Double(undoSeconds))
+        composer = next
+        if next.problem != nil { onChange() }
+        return next.problem == nil
+    }
+
+    public func send() { send(at: nil) }
+
+    /// Without a time the message goes after the seconds in which it can be taken back.
+    func send(at date: Date?) {
+        guard readyToSend(), let content = composer?.content else { return }
+        let due = date ?? now().addingTimeInterval(Double(undoSeconds))
         attempt {
             try store.saveDraft(content)
             try store.queueSend(content.id, at: due)
             composer = nil
-            if undoSeconds > 0 {
+            if date != nil {
+                toast = Toast(text: text.scheduledFor(self.due(due)), canUndo: false)
+            } else if undoSeconds > 0 {
                 pendingSend = content.id
                 sendDue = due
                 toast = Toast(text: text.sendingIn(undoSeconds), canUndo: true, seconds: 1)

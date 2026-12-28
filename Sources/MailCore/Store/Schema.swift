@@ -305,6 +305,12 @@ enum Schema {
               PRIMARY KEY (account_id, message_id, rule_id)
             ) WITHOUT ROWID;
             CREATE TABLE ai_usage (month TEXT PRIMARY KEY, microusd INTEGER NOT NULL);
+            CREATE TABLE snooze (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              thread_id TEXT NOT NULL,
+              wake_at REAL NOT NULL,
+              PRIMARY KEY (account_id, thread_id)
+            ) WITHOUT ROWID;
             """)
         }
         return migrator

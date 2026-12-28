@@ -166,7 +166,8 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         let discard = Buttons.make(text.discard, kind: .quiet) { [model] in model.discardDraft() }
         let close = Buttons.make(text.close, key: "Esc", kind: .quiet) { [model] in model.closeComposer() }
         let send = Buttons.make(text.send, key: "⌘↩", kind: .main) { [model] in model.send() }
-        for (view, name) in [(attach, "attach"), (discard, "discard"), (close, "close"), (send, "send")] {
+        let later = Buttons.make(text.sendLater, kind: .quiet) { [model] in model.showSendLater() }
+        for (view, name) in [(attach, "attach"), (later, "later"), (discard, "discard"), (close, "close"), (send, "send")] {
             add(view, name: name)
             controls.append(view)
         }
@@ -232,7 +233,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         var bottom = bounds.height - 48
         let buttons = Dictionary(named.map { ($0.name, $0.view) }, uniquingKeysWith: { a, _ in a })
         var x = side - 8
-        for name in ["attach", "discard"] {
+        for name in ["attach", "later", "discard"] {
             guard let button = buttons[name] else { continue }
             button.frame.origin = NSPoint(x: x, y: bottom)
             x += button.frame.width + 6

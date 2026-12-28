@@ -109,6 +109,25 @@ enum Snapshot {
                 $0.actions = [RuleAction(.addLabel, "engagements-fde/{ai}")]
             }
         },
+        Scenario(name: "snooze") { model in
+            model.showSnooze()
+        },
+        Scenario(name: "send-later") { model in
+            model.compose()
+            model.edit(.to, "marta@example.com")
+            model.edit(.subject, "Umowa")
+            model.edit(.body, "Cześć Marta,")
+            model.showSendLater()
+        },
+        Scenario(name: "scheduled") { model in
+            model.compose()
+            model.edit(.to, "marta@example.com")
+            model.edit(.subject, "Umowa")
+            model.edit(.body, "Cześć Marta,\n\n30 dni to za mało, proponuję 60.")
+            model.showSendLater()
+            model.choose(0)
+            model.go(to: .scheduled)
+        },
         Scenario(name: "settings-agent", size: NSSize(width: 1280, height: 1500)) { model in
             DemoMail.review(model)
             for var account in model.accounts where account.id != "prywatne" {

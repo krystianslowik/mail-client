@@ -20,6 +20,8 @@ extension MailModel {
         case .inbox: return text.inbox
         case .sent: return text.sent
         case .drafts: return text.drafts
+        case .snoozed: return text.snoozedTitle
+        case .scheduled: return text.scheduledTitle
         case .named(let name): return name
         case .split(let id): return splitName(id)
         case .review: return text.reviewTitle

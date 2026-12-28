@@ -1,0 +1,22 @@
+import AppKit
+import MailCore
+import MailUI
+
+extension ThreadPaneView {
+    /// A message waiting for its time: what it says, and what can still be done about it.
+    func scheduledCard(_ draft: Draft) -> any Sizing {
+        let model = model
+        let column = Column()
+        column.insets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
+        column.add(Paragraph.make(model.text.scheduledFor(model.due(draft.sendAt ?? Date())), size: 13, weight: .semibold))
+        column.add(Paragraph.make(model.text.to(draft.recipients.map(\.written).joined(separator: ", ")),
+                                  size: 12, color: Theme.ink2), gap: 6)
+        column.add(Paragraph.make(String(draft.body.prefix(2000)), size: 13), gap: 10)
+        column.add(Flow([
+            Buttons.make(model.text.editScheduled) { model.editScheduled() },
+            Buttons.make(model.text.changeTime) { model.reschedule() },
+            Buttons.make(model.text.sendNow, kind: .quiet) { model.sendScheduledNow() },
+        ]), gap: 12)
+        return Boxed(column)
+    }
+}

@@ -169,6 +169,10 @@ public enum Mailbox: Hashable, Sendable {
     case split(String)
     /// Threads with a question a model could not answer.
     case review
+    /// Threads put away until later.
+    case snoozed
+    /// Messages waiting for their time to be sent.
+    case scheduled
 }
 
 /// What a local action actually changed, per message, so that undo is exact.

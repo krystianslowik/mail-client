@@ -185,7 +185,7 @@ final class AppController: NSObject, NSWindowDelegate {
             key = .character(character)
         }
         let typing = (window.firstResponder as? NSTextView)?.isEditable == true
-        let handled = model.handle(key, command: flags.contains(.command), typing: typing)
+        let handled = model.handle(key, command: flags.contains(.command), shift: flags.contains(.shift), typing: typing)
         // Leaving the search field for the results.
         if handled && typing && model.overlay == nil && (key == .enter || key == .down) { window.makeFirstResponder(nil) }
         return handled

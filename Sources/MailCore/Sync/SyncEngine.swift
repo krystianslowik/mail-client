@@ -118,6 +118,8 @@ public actor SyncEngine {
     }
 
     private func once() async throws {
+        // Before the network: what is due comes back even offline.
+        try store.wakeSnoozed(accountID, now: now())
         do {
             try store.saveLabels(accountID, try await client.labels())
             try await push()
