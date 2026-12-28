@@ -96,6 +96,23 @@ enum Snapshot {
             model.saveEditor()
         },
         Scenario(name: "why", setup: { DemoMail.why($0) }, why: true),
+        Scenario(name: "review") { DemoMail.review($0) },
+        Scenario(name: "rules-ai") { model in
+            DemoMail.review(model)
+            model.showRules("hiring")
+        },
+        Scenario(name: "rules-ai-list", dark: true) { model in
+            DemoMail.review(model)
+            model.showRules("hiring")
+            model.updateRule {
+                $0.conditions = [Condition(.ai, "Którego klienta to dotyczy?", options: ["Norwid", "Borealis"])]
+                $0.actions = [RuleAction(.addLabel, "engagements-fde/{ai}")]
+            }
+        },
+        Scenario(name: "settings-ai") { model in
+            DemoMail.review(model)
+            model.showSettings(.ai)
+        },
         Scenario(name: "first-run") { model in
             for account in model.accounts { model.accountRemoved(account.id) }
         },

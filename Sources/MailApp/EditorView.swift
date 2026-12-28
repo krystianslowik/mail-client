@@ -103,6 +103,7 @@ final class EditorView: NSView, FormHost {
         }
         var shape = ["\(editor.isRules)", "\(model.rules.count)", "\(model.splits.count)"]
         if let rule = model.editingRule {
+            shape += rule.conditions.map { $0.options == nil ? "" : "list" } + ["\(model.isAsking)"]
             shape += rule.conditions.map(\.kind) + ["|"] + rule.actions.map(\.kind) + ["\(rule.any)", rule.accountIDs.joined()]
         }
         if let split = model.editingSplit {
@@ -275,6 +276,10 @@ final class EditorView: NSView, FormHost {
         let conditions = rule.conditions.enumerated().map { index, condition in
             conditionRow(condition) { [model] field in
                 model.updateRule { $0.conditions[index] = Condition(field, $0.conditions[index].value) }
+            } list: { [model] list in
+                model.updateRule { $0.conditions[index].options = list ? [] : nil }
+            } options: { [model] options in
+                model.updateRule(quiet: true) { if $0.conditions.indices.contains(index) { $0.conditions[index].options = options } }
             } typed: { [model] value in
                 model.updateRule(quiet: true) { if $0.conditions.indices.contains(index) { $0.conditions[index].value = value } }
             } remove: { [model] in
@@ -284,14 +289,20 @@ final class EditorView: NSView, FormHost {
         column.add(group(conditions + [addRow(text.addCondition) { [model] in
             model.updateRule { $0.conditions.append(Condition(.subject)) }
         }]), gap: 8)
+        if rule.asksAI {
+            column.add(Paragraph.make(text.aiRuleNote, size: 12, color: Theme.ink2), gap: 8)
+        }
 
         column.add(heading(text.thenLabel), gap: 16)
         let steps = rule.actions.enumerated().map { index, action in actionRow(action, index: index) }
         column.add(group(steps + [addRow(text.addAction) { [model] in
             model.updateRule { $0.actions.append(RuleAction(.archive)) }
         }]), gap: 8)
+        if rule.conditions.contains(where: { $0.options != nil }) {
+            column.add(Paragraph.make(text.choiceHint, size: 12, color: Theme.ink2), gap: 8)
+        }
 
-        column.add(buttonRow([Buttons.make(text.tryRule) { [model] in model.tryRule() }]), gap: 16)
+        column.add(buttonRow([Buttons.make(model.isAsking ? text.asking : text.tryRule) { [model] in model.tryRule() }]), gap: 16)
         column.add(trialColumn)
         if model.rules.contains(where: { $0.id == rule.id }) { column.add(footer(text.deleteRule), gap: 24) }
     }
@@ -312,8 +323,8 @@ final class EditorView: NSView, FormHost {
                               font: Theme.font(13), color: Theme.ink)
                 }
             }
-            if !hits.isEmpty {
-                trialColumn.add(group(Array(hits)), gap: 8)
+            if !hits.isEmpty { trialColumn.add(group(Array(hits)), gap: 8) }
+            if !hits.isEmpty && model.editingRule?.asksAI == false {
                 trialColumn.add(buttonRow([Buttons.make(text.applyToOld(trial.matches.count)) { [model] in model.applyToOld() }]),
                                 gap: 12)
             }
@@ -394,9 +405,12 @@ final class EditorView: NSView, FormHost {
         return row
     }
 
+    /// A rule's row passes `list` and `options`, and may then ask a model. A split cannot: it is
+    /// sorted inside a database write.
     private func conditionRow(_ condition: Condition, choose: @escaping (Condition.Field) -> Void,
+                              list: ((Bool) -> Void)? = nil, options: (([String]) -> Void)? = nil,
                               typed: @escaping (String) -> Void, remove: @escaping () -> Void) -> Fixed {
-        let fields = Condition.Field.allCases
+        let fields = Condition.Field.allCases.filter { list != nil || $0 != .ai }
         let picker = popUp(fields.map(model.text.conditionName),
                            selected: condition.field.flatMap { fields.firstIndex(of: $0) } ?? 0,
                            label: model.text.ifLabel) { choose(fields[$0]) }
@@ -407,7 +421,27 @@ final class EditorView: NSView, FormHost {
                 ? combo(condition.value, names: model.offered(.label) + model.offered(.folder), changed: typed)
                 : self.field(condition.value, placeholder: field == .attachment ? model.text.nameLabel : "", label: model.text.conditionName(field), changed: typed, done: {})
         }
-        return pickRow(picker, value: value, remove: remove)
+        let top = pickRow(picker, value: value, remove: remove)
+        guard condition.field == .ai, let list, let options else { return top }
+        // The question on top, how it may be answered below.
+        (value as? NSTextField)?.placeholderString = model.text.questionHint
+        let kind = Segmented.make([model.text.answerYesNo, model.text.answerList],
+                                  selected: condition.options == nil ? 0 : 1) { list($0 == 1) }
+        let choices = condition.options.map { chosen in
+            field(chosen.joined(separator: ", "), placeholder: model.text.optionsHint, label: model.text.optionsHint,
+                  changed: { options($0.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }) }, done: {})
+        }
+        let row = Fixed.drawing(88) { _ in }
+        row.onLayout = { bounds in
+            top.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 48)
+            kind.frame.origin = NSPoint(x: 208, y: 48)
+            let x = 208 + kind.frame.width + 8
+            choices?.frame = NSRect(x: x, y: 50, width: max(0, bounds.width - x - 46), height: 24)
+        }
+        row.addSubview(top)
+        row.addSubview(kind)
+        if let choices { row.addSubview(choices) }
+        return row
     }
 
     private func actionRow(_ action: RuleAction, index: Int) -> Fixed {

@@ -154,6 +154,41 @@ public protocol Strings: Sendable {
     var tryAgain: String { get }
     var copyDetails: String { get }
 
+    var reviewTitle: String { get }
+    var yes: String { get }
+    var no: String { get }
+    var noneOfThem: String { get }
+    var aiSection: String { get }
+    var aiInRules: String { get }
+    var aiSends: String { get }
+    var providerLabel: String { get }
+    var apiKeyLabel: String { get }
+    var keySaved: String { get }
+    var keyMissing: String { get }
+    var addKey: String { get }
+    var changeKey: String { get }
+    var monthlyLimit: String { get }
+    var modelLabel: String { get }
+    var effortLabel: String { get }
+    var answerYesNo: String { get }
+    var answerList: String { get }
+    var questionHint: String { get }
+    var optionsHint: String { get }
+    var aiRuleNote: String { get }
+    var choiceHint: String { get }
+    var asking: String { get }
+    var changeRule: String { get }
+    var aiNeedsKey: String { get }
+    var aiKeyRejected: String { get }
+    var aiLimitReached: String { get }
+    var aiBusy: String { get }
+    var keyTitle: String { get }
+    var cancelChoice: String { get }
+    var yesKey: Character { get }
+    var noKey: Character { get }
+    func notSure(_ rule: String) -> String
+    func spentThisMonth(_ dollars: String) -> String
+    func aiFailed(_ detail: String) -> String
     var rulesTitle: String { get }
     var splitsTitle: String { get }
     var newSplit: String { get }

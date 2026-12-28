@@ -310,6 +310,7 @@ final class SidebarView: NSView {
         case .more: "ellipsis"
         case .split(let symbol): EditorView.symbol(symbol)
         case .rules: "slider.horizontal.3"
+        case .review: "questionmark.circle"
         case .splits: "rectangle.split.3x1"
         }
     }

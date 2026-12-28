@@ -16,6 +16,9 @@ final class AppController: NSObject, NSWindowDelegate {
     private let demo: Bool
     private let transport = URLSessionTransport()
     private let tokens = KeychainTokenStore()
+    private let keys = KeychainTokenStore(service: "dev.slowik.mail-client.ai")
+    private static let keyName = "anthropic"
+    private var asking: Set<String> = []
     private var engines: [String: SyncEngine] = [:]
     private var requestedBodies: Set<String> = []
     private var running: Set<String> = []
@@ -77,6 +80,7 @@ final class AppController: NSObject, NSWindowDelegate {
         let store = model.store
         model.background({ try store.resortIfNeeded() }) { [weak model] _ in model?.reload() }
         if model.notifications && !model.accounts.isEmpty { notifier.ask() }
+        model.setKey(apiKey() != nil)
         perform(.sync)
         timer = Task { [weak self] in
             while !Task.isCancelled {
@@ -271,32 +275,138 @@ final class AppController: NSObject, NSWindowDelegate {
             }
         case .applyRule(let rule, let threads):
             applyRule(rule, to: threads)
+        case .askKey:
+            askKey()
+        case .tryAI(let rule):
+            tryAI(rule)
+        case .answerReview(let item, let value):
+            answer(item, value)
         case .loadBodies(let accountID, let messageIDs):
             loadBodies(accountID: accountID, messageIDs: messageIDs)
         }
     }
 
+    /// Runs rules. Labels they name are made in Gmail; the demo has none to make them in.
+    private func runner() -> RuleRunner {
+        let demo = demo
+        return RuleRunner(store: model.store) { [weak self] account, name in
+            if demo { return MailLabel(id: "demo-\(name)", name: name, isSystem: false, kind: .label) }
+            guard let client = try await self?.client(account) else { throw CancellationError() }
+            return try await client.createLabel(name)
+        }
+    }
+
     private func applyRule(_ rule: Rule, to threads: [ThreadKey]) {
+        let runner = runner()
         Task { [weak self] in
-            guard let self else { return }
             do {
-                var clients: [String: GmailClient] = [:]
-                if !demo {
-                    for account in Set(threads.map(\.accountID)) { clients[account] = try client(account) }
-                }
-                let store = model.store, known = clients
-                let changes = try await Task.detached {
-                    try await RuleRunner(store: store) { account, name in
-                        // The demo has no Gmail to make it in.
-                        guard let client = known[account] else {
-                            return MailLabel(id: "demo-\(name)", name: name, isSystem: false, kind: .label)
-                        }
-                        return try await client.createLabel(name)
-                    }.apply(rule, to: threads)
-                }.value
-                model.applied(changes)
+                let changes = try await Task.detached { try await runner.apply(rule, to: threads) }.value
+                self?.model.applied(changes)
             } catch {
-                model.reportProblem(model.text.labelFailed(rule.name, error.localizedDescription))
+                if let self { model.reportProblem(model.text.labelFailed(rule.name, error.localizedDescription)) }
+            }
+        }
+    }
+
+    // MARK: AI
+
+    private func apiKey() -> String? {
+        demo ? nil : (try? keys.refreshToken(Self.keyName)) ?? nil
+    }
+
+    private func aiRunner() -> AIRunner? {
+        apiKey().map { AIRunner(rules: runner(), client: AIClient(transport: transport, apiKey: $0)) }
+    }
+
+    private func askKey() {
+        guard !demo else { return }
+        let alert = NSAlert()
+        alert.messageText = model.text.keyTitle
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        alert.accessoryView = field
+        alert.addButton(withTitle: model.text.save)
+        alert.addButton(withTitle: model.text.cancelChoice)
+        if model.hasKey { alert.addButton(withTitle: model.text.remove) }
+        alert.window.initialFirstResponder = field
+        let answer = alert.runModal()
+        do {
+            switch answer {
+            case .alertFirstButtonReturn:
+                let key = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !key.isEmpty else { return }
+                try keys.save(key, for: Self.keyName)
+                model.setKey(true)
+                perform(.sync)
+            case .alertThirdButtonReturn:
+                try keys.delete(Self.keyName)
+                model.setKey(false)
+            default:
+                break
+            }
+        } catch {
+            model.reportProblem("\(error)")
+        }
+    }
+
+    /// What stopped the model, in words.
+    private func explain(_ error: Error) -> String {
+        switch error {
+        case AIError.key: model.text.aiKeyRejected
+        case AIError.busy: model.text.aiBusy
+        case AIError.request(let detail): model.text.aiFailed(detail)
+        case AIRunner.Stop.limit: model.text.aiLimitReached
+        default: model.text.aiFailed(error.localizedDescription)
+        }
+    }
+
+    /// Questions waiting for the model. Apart from the sync, so mail never waits for it.
+    private func askModel(_ accountID: String) {
+        guard !asking.contains(accountID), let runner = aiRunner() else { return }
+        asking.insert(accountID)
+        Task { [weak self] in
+            defer { self?.asking.remove(accountID) }
+            do {
+                let changed = try await runner.run(accountID)
+                self?.model.reload()
+                if changed { try await self?.engine(accountID).sync() }
+            } catch AIError.busy {
+                // Tried again after the next sync.
+            } catch {
+                if let self {
+                    model.reload()
+                    model.reportProblem(explain(error))
+                }
+            }
+        }
+    }
+
+    private func tryAI(_ rule: Rule) {
+        guard let runner = aiRunner() else {
+            // The demo asks nobody.
+            return model.tried(rule, RuleTrial())
+        }
+        Task { [weak self] in
+            do {
+                let trial = try await runner.trial(rule)
+                self?.model.tried(rule, trial)
+                self?.model.reload()
+            } catch {
+                if let self { model.tried(rule, nil, problem: explain(error)) }
+            }
+        }
+    }
+
+    private func answer(_ item: ReviewItem, _ value: String) {
+        let runner = runner()
+        Task { [weak self] in
+            do {
+                let changed = try await runner.answer(item, value)
+                self?.model.answered(changed: changed)
+            } catch {
+                if let self {
+                    model.reload()
+                    model.reportProblem(model.text.labelFailed(item.ruleName, error.localizedDescription))
+                }
             }
         }
     }
@@ -349,6 +459,7 @@ final class AppController: NSObject, NSWindowDelegate {
                     try await self?.engine(account.id).sync()
                     self?.model.reportProblem(nil)
                     self?.model.setSyncProgress(account.id, nil)
+                    self?.askModel(account.id)
                 } catch AuthError.reauthorizationRequired {
                     self?.model.setSyncProgress(account.id, nil)
                 } catch {

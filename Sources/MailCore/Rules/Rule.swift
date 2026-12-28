@@ -121,4 +121,6 @@ public struct RuleTrial: Sendable, Equatable {
     public var matches: [ThreadKey] = []
     /// Threads a model's answer could still decide, newest first.
     public var open: [ThreadKey] = []
+
+    public init() {}
 }

@@ -21,9 +21,10 @@ final class ThreadPaneView: NSView {
         var explains: Bool
         var hasDraft: Bool
         var remoteImages: Bool
+        var review: ReviewItem?
     }
 
-    private let model: MailModel
+    let model: MailModel
     private let toolbar = Canvas()
     private let scroller = Scroller()
     let composer: ComposerView
@@ -89,7 +90,8 @@ final class ThreadPaneView: NSView {
             folders: thread.map(model.folders) ?? [], labels: thread.map(model.labelNames) ?? [],
             marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset,
             language: model.language, reading: model.reading, views: chosenViews,
-            writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages)
+            writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages,
+            review: model.currentReview)
         let opening = composer.isHidden
         composer.update()
         // The message being answered stays in sight above the reply.
@@ -168,6 +170,7 @@ final class ThreadPaneView: NSView {
                 column.add(note(model.text.inManyFolders(state.folders.count)), gap: 10)
             }
             if let problem = state.problem { column.add(note(problem), gap: 10) }
+            if let review = state.review { column.add(reviewCard(review), gap: 16) }
             var gap: CGFloat = 20
             for item in state.items {
                 switch item {

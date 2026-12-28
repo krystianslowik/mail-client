@@ -115,7 +115,7 @@ struct AITests {
         #expect(try !s.labels("1").contains("Rekrutacja"))
         let item = try #require(try s.store.reviews().first)
         #expect(item.question == "Czy to aplikacja o pracę?" && item.ruleName == "Rekrutacja")
-        #expect(try await s.runner.answer(item, "yes"))
+        #expect(try await s.rules.answer(item, "yes"))
         #expect(try s.labels("1").contains("Rekrutacja"))
         #expect(try s.store.reviews().isEmpty)
     }
@@ -181,6 +181,6 @@ struct AITests {
         let rule = hiring()
         #expect(try s.store.trial(rule).unknown == 3)
         let trial = try await s.runner.trial(rule, limit: 2)
-        #expect(trial.matches.count == 2 && trial.unknown == 1 && s.model.asked.count == 2)
+        #expect(trial.matches.count == 2 && trial.checked == 2 && s.model.asked.count == 2)
     }
 }

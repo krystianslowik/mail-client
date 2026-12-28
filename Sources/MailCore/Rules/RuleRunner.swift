@@ -252,3 +252,37 @@ extension MailStore {
         try write { db in try Self.perform(db, key, [rule], batch: batch) }
     }
 }
+
+extension RuleRunner {
+    /// Runs one rule that a model's answer made true. An earlier rule's folder wins, as it would have
+    /// had all of them run together.
+    func apply(_ rule: Rule, among all: [Rule], _ facts: Facts, to key: ThreadKey) async throws -> Bool {
+        var resolved = rule.resolved(facts)
+        let earlier = all.prefix { $0.id != rule.id }
+        if earlier.contains(where: { other in
+            other.actions.contains { $0.type == .moveToFolder } && facts.test(other.conditions, any: other.any) == .yes
+        }) {
+            resolved.actions.removeAll { $0.type == .moveToFolder }
+        }
+        guard !resolved.actions.isEmpty, try await !ready(key.accountID, [resolved]).isEmpty else { return false }
+        return try !store.applyRule(resolved, to: key).isEmpty
+    }
+
+    /// Takes the owner's answer to an open question.
+    public func answer(_ item: ReviewItem, _ value: String) async throws -> Bool {
+        guard AIClient.allowed(item.options).contains(value) else { return false }
+        let question = Condition.question(item.question, item.options)
+        try store.write { db in
+            try MailStore.verdict(db, item.key.accountID, item.messageID, question, "user", value)
+        }
+        var changed = false
+        let all = try store.rules().filter { $0.enabled && $0.applies(to: item.key.accountID) }
+        if let rule = all.first(where: { $0.id == item.ruleID }),
+           let arrived = try store.arrived(item.key.accountID, item.messageID),
+           arrived.facts.test(rule.conditions, any: rule.any) == .yes {
+            changed = try await apply(rule, among: all, arrived.facts, to: arrived.key)
+        }
+        try store.removeReview(item)
+        return changed
+    }
+}

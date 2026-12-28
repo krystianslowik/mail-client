@@ -8,7 +8,7 @@ public enum Key: Equatable, Sendable {
 
 /// Sections that have something working in them; the others arrive with their features.
 public enum SettingsSection: CaseIterable, Sendable {
-    case general, accounts, labels, reading, writing, data, shortcuts
+    case general, accounts, labels, reading, writing, ai, data, shortcuts
 }
 
 /// Signing in, as far as the window shows it.
@@ -51,6 +51,10 @@ public enum Effect: Equatable, Sendable {
     case open(URL)
     /// Make the labels the rule names, apply it to these threads, then call `applied`.
     case applyRule(Rule, [ThreadKey])
+    /// Ask the user for the model provider's key.
+    case askKey
+    case tryAI(Rule)
+    case answerReview(ReviewItem, String)
 }
 
 public struct OverlayRow: Equatable, Sendable {
@@ -88,6 +92,14 @@ public final class MailModel {
     public internal(set) var rules: [Rule] = []
     /// What changed the thread on screen, oldest first.
     public internal(set) var history: [ChangeEntry] = []
+    /// Questions a model could not answer, in the accounts on screen.
+    public internal(set) var reviews: [ReviewItem] = []
+    public internal(set) var aiSettings = AISettings()
+    public internal(set) var aiSpent = 0.0
+    /// Set by the app: whether a key is in the Keychain.
+    public var hasKey = false
+    /// The rule a dry run is waiting on the model for.
+    var asking: Rule?
     /// Runs slow store work. The app moves it off the main thread.
     public var background: (_ work: @escaping @Sendable () throws -> Void,
                             _ done: @escaping @MainActor (Error?) -> Void) -> Void = { work, done in
@@ -180,6 +192,9 @@ public final class MailModel {
             splits = try store.splits()
             splitUnread = try store.unreadCountsBySplit(accountID: scope)
             rules = try store.rules()
+            reviews = try store.reviews(accountID: scope)
+            aiSettings = try store.aiSettings()
+            aiSpent = try store.aiSpent()
             // With splits, the inbox is shown as one of them.
             switch mailbox {
             case .inbox where !splits.isEmpty: mailbox = .split(homeSplit)
@@ -355,6 +370,7 @@ public final class MailModel {
         case .more: toggleMore()
         case .rules: showRules()
         case .splits: showSplits()
+        case .review: go(to: .review)
         default: if let target = row.target { go(to: target) }
         }
     }
@@ -837,6 +853,7 @@ public final class MailModel {
             toggleSidebar()
             return true
         }
+        if !typing, answerKey(key) { return true }
         if typing {
             // Only the search field: Enter and arrows leave it for the results.
             guard search != nil, key == .enter || key == .down else { return false }

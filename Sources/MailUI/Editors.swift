@@ -136,9 +136,14 @@ extension MailModel {
 
     /// Empty rows are dropped. nil when what is left would do nothing.
     private func complete(_ conditions: [Condition]) -> [Condition] {
-        conditions.filter { condition in
-            guard let field = condition.field else { return true }
-            return !Condition.needsValue(field) || !condition.value.trimmingCharacters(in: .whitespaces).isEmpty
+        conditions.compactMap { condition in
+            guard let field = condition.field else { return condition }
+            var condition = condition
+            condition.options = condition.options.map { options in
+                options.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            }
+            let empty = condition.value.trimmingCharacters(in: .whitespaces).isEmpty
+            return Condition.needsValue(field) && empty ? nil : condition
         }
     }
 
@@ -152,6 +157,10 @@ extension MailModel {
             let needsName = action.type == .addLabel || action.type == .moveToFolder
             return needsName && action.value.isEmpty ? nil : action
         }
+        // A choice needs something to choose from, and a name with a choice in it needs a choice.
+        let choices = rule.conditions.compactMap { $0.field == .ai ? $0.options : nil }
+        if choices.contains(where: \.isEmpty) { return nil }
+        if choices.isEmpty && rule.actions.contains(where: { $0.value.contains(Rule.choice) }) { return nil }
         return rule.name.isEmpty || rule.conditions.isEmpty || rule.actions.isEmpty ? nil : rule
     }
 
@@ -237,6 +246,16 @@ extension MailModel {
         if named.name.isEmpty { named.name = text.untitled }
         guard let rule = complete(named) else { return refuse() }
         editorProblem = nil
+        if rule.asksAI {
+            guard hasKey else {
+                editorProblem = text.aiNeedsKey
+                return onChange()
+            }
+            asking = rule
+            editor = .rules(draft, trial: nil)
+            onEffect(.tryAI(rule))
+            return onChange()
+        }
         let found = Found()
         background({ [store] in found.trial = try store.trial(rule) }) { [weak self] error in
             guard let self else { return }
@@ -249,7 +268,7 @@ extension MailModel {
     }
 
     public func applyToOld() {
-        guard let rule = editingRule.flatMap(complete), let trial, !trial.matches.isEmpty else { return }
+        guard let rule = editingRule.flatMap(complete), !rule.asksAI, let trial, !trial.matches.isEmpty else { return }
         onEffect(.applyRule(rule, trial.matches))
     }
 

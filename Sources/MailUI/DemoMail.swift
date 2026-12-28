@@ -136,4 +136,25 @@ public enum DemoMail {
                                    conditions: [Condition(.list)], actions: [RuleAction(.archive)]))
         model.reload()
     }
+
+    /// A rule with a question, and a thread it could not decide.
+    @MainActor
+    public static func review(_ model: MailModel) {
+        rules(model)
+        for var account in model.accounts where account.id != "prywatne" {
+            account.ai = true
+            try? model.store.updateAccount(account)
+        }
+        model.reload()
+        model.hasKey = true
+        let rule = Rule(id: "hiring", name: "Rekrutacja",
+                        conditions: [Condition(.ai, "Czy ktoś zgłasza się do pracy u nas albo przesyła CV?")],
+                        actions: [RuleAction(.moveToFolder, "Rekrutacja")])
+        try? model.store.save(rule)
+        model.reload()
+        if let thread = model.threads.first, let facts = try? model.store.facts(thread.key) {
+            try? model.store.addReview(thread.key, messageID: facts.message.id, ruleID: rule.id)
+        }
+        model.go(to: .review)
+    }
 }

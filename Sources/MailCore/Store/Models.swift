@@ -165,6 +165,8 @@ public enum Mailbox: Hashable, Sendable {
     case named(String)
     /// The inbox threads of one split, by its id.
     case split(String)
+    /// Threads with a question a model could not answer.
+    case review
 }
 
 /// What a local action actually changed, per message, so that undo is exact.

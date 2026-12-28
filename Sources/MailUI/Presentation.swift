@@ -22,6 +22,7 @@ extension MailModel {
         case .drafts: return text.drafts
         case .named(let name): return name
         case .split(let id): return splitName(id)
+        case .review: return text.reviewTitle
         }
     }
 

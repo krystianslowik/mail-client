@@ -120,3 +120,55 @@ struct EditorTests {
         #expect(model.splits.count == 2 && model.mailbox == .split(Split.rest))
     }
 }
+
+@MainActor
+struct ReviewTests {
+    private func model() throws -> MailModel {
+        let model = MailModel(store: try DemoMail.store(now: Date()))
+        model.reload()
+        DemoMail.review(model)
+        return model
+    }
+
+    @Test func anOpenQuestionIsListedAndAnsweredByKey() throws {
+        let model = try model()
+        #expect(model.mailbox == .review && model.threads.count == 1)
+        #expect(model.editorRows.first?.kind == .review && model.editorRows.first?.count == 1)
+        #expect(model.reviewAnswers.map(\.value) == ["no", "yes"])
+        var sent: [String] = []
+        model.onEffect = { if case .answerReview(_, let value) = $0 { sent.append(value) } }
+        #expect(model.handle(.character("y")))
+        // A second press finds nothing left to answer.
+        #expect(!model.handle(.character("y")))
+        #expect(sent == ["yes"])
+    }
+
+    @Test func aRuleWithAQuestionIsTriedThroughTheApp() throws {
+        let model = try model()
+        model.showRules("hiring")
+        var tried: [Rule] = []
+        model.onEffect = { if case .tryAI(let rule) = $0 { tried.append(rule) } }
+        model.tryRule()
+        let rule = try #require(tried.first)
+        #expect(model.isAsking)
+        model.tried(rule, RuleTrial())
+        #expect(!model.isAsking && model.trial != nil)
+        model.hasKey = false
+        model.tryRule()
+        #expect(model.editorProblem == model.text.aiNeedsKey && tried.count == 1)
+    }
+
+    @Test func aListWithoutChoicesAndAChoiceWithoutAListAreRefused() throws {
+        let model = try model()
+        model.showRules("hiring")
+        model.updateRule { $0.conditions[0].options = [""] }
+        model.saveEditor()
+        #expect(model.editorProblem != nil)
+        model.updateRule { $0.conditions[0].options = nil; $0.actions = [RuleAction(.addLabel, "x/{ai}")] }
+        model.saveEditor()
+        #expect(model.editorProblem != nil)
+        model.updateRule { $0.conditions[0].options = [" a ", "b"] }
+        model.saveEditor()
+        #expect(model.editorProblem == nil && model.editingRule?.conditions[0].options == ["a", "b"])
+    }
+}

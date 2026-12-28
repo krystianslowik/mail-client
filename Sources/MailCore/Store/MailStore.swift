@@ -434,6 +434,13 @@ public final class MailStore: Sendable {
                 labels = try Self.accountIDs(db, accountID).map { ($0, id) }
             case .split:
                 labels = []
+            case .review:
+                let keys = try Row.fetchAll(db, sql: """
+                    SELECT DISTINCT t.account_id, t.thread_id, t.latest FROM ai_review r
+                      CROSS JOIN thread t ON t.account_id = r.account_id AND t.thread_id = r.thread_id
+                    WHERE ?1 IS NULL OR t.account_id = ?1 ORDER BY t.latest DESC LIMIT ?2
+                    """, arguments: [accountID, limit]).map { ThreadKey($0["account_id"], $0["thread_id"]) }
+                return try Self.summaries(db, keys)
             case .named(let name):
                 // Accounts may spell the same name with different case.
                 labels = try Row.fetchAll(db, sql: """

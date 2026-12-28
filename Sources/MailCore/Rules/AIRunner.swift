@@ -60,7 +60,7 @@ public struct AIRunner: Sendable {
             for rule in open {
                 switch facts.test(rule.conditions, any: rule.any) {
                 case .yes:
-                    if try await apply(rule, among: all, facts, to: arrived.key) { changed = true }
+                    if try await rules.apply(rule, among: all, facts, to: arrived.key) { changed = true }
                 case .unknown:
                     try store.addReview(arrived.key, messageID: messageID, ruleID: rule.id)
                 case .no:
@@ -72,47 +72,24 @@ public struct AIRunner: Sendable {
         return changed
     }
 
-    /// Runs one rule that a model's answer made true. An earlier rule's folder wins, as it would have
-    /// had all of them run together.
-    private func apply(_ rule: Rule, among all: [Rule], _ facts: Facts, to key: ThreadKey) async throws -> Bool {
-        var resolved = rule.resolved(facts)
-        let earlier = all.prefix { $0.id != rule.id }
-        if earlier.contains(where: { other in
-            other.actions.contains { $0.type == .moveToFolder } && facts.test(other.conditions, any: other.any) == .yes
-        }) {
-            resolved.actions.removeAll { $0.type == .moveToFolder }
-        }
-        guard !resolved.actions.isEmpty, try await !rules.ready(key.accountID, [resolved]).isEmpty else { return false }
-        return try !store.applyRule(resolved, to: key).isEmpty
-    }
-
-    /// Takes the owner's answer to an open question.
-    public func answer(_ item: ReviewItem, _ value: String) async throws -> Bool {
-        guard AIClient.allowed(item.options).contains(value) else { return false }
-        let question = Condition.question(item.question, item.options)
-        try store.write { db in
-            try MailStore.verdict(db, item.key.accountID, item.messageID, question, "user", value)
-        }
-        var changed = false
-        let all = try store.rules().filter { $0.enabled && $0.applies(to: item.key.accountID) }
-        if let rule = all.first(where: { $0.id == item.ruleID }),
-           let arrived = try store.arrived(item.key.accountID, item.messageID),
-           arrived.facts.test(rule.conditions, any: rule.any) == .yes {
-            changed = try await apply(rule, among: all, arrived.facts, to: arrived.key)
-        }
-        try store.removeReview(item)
-        return changed
-    }
-
     /// A dry run that asks about up to `limit` of the newest threads the local conditions leave open.
+    /// The result speaks of what was looked at, not of all the mail.
     public func trial(_ rule: Rule, limit: Int = 20) async throws -> RuleTrial {
         let enabled = Set(try store.accounts().filter(\.ai).map(\.id))
-        var asked = 0
-        for key in try store.trial(rule).open where asked < limit && enabled.contains(key.accountID) {
-            guard let facts = try store.facts(key) else { continue }
-            _ = try await ask(rule, facts, accountID: key.accountID)
-            asked += 1
+        let local = try store.trial(rule)
+        var result = RuleTrial()
+        result.matches = local.matches
+        result.checked = local.matches.count
+        for key in local.open.filter({ enabled.contains($0.accountID) }).prefix(limit) {
+            guard var facts = try store.facts(key) else { continue }
+            facts = try await ask(rule, facts, accountID: key.accountID)
+            result.checked += 1
+            switch facts.test(rule.conditions, any: rule.any) {
+            case .yes: result.matches.append(key)
+            case .unknown: result.unknown += 1
+            case .no: break
+            }
         }
-        return try store.trial(rule)
+        return result
     }
 }

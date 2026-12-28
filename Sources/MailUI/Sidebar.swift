@@ -21,7 +21,7 @@ public struct SidebarRow: Equatable, Sendable {
         case more
         /// A split of the inbox; its symbol number.
         case split(Int)
-        case rules, splits
+        case rules, splits, review
     }
     public var kind: Kind
     public var title: String
@@ -110,7 +110,12 @@ extension MailModel {
     }
 
     public var editorRows: [SidebarRow] {
-        [SidebarRow(kind: .rules, title: text.rulesTitle, selected: editor?.isRules == true),
+        // Only when there is something to look at.
+        let waiting = Set(reviews.map(\.key)).count
+        let review = waiting == 0 && mailbox != .review ? [] : [SidebarRow(
+            kind: .review, title: text.reviewTitle, target: .review, count: waiting,
+            selected: editor == nil && isSelected(.review))]
+        return review + [SidebarRow(kind: .rules, title: text.rulesTitle, selected: editor?.isRules == true),
          SidebarRow(kind: .splits, title: text.splitsTitle, selected: editor?.isRules == false)]
     }
 

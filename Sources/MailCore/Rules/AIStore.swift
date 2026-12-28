@@ -110,7 +110,7 @@ extension MailStore {
 
     // MARK: Review
 
-    func addReview(_ key: ThreadKey, messageID: String, ruleID: String) throws {
+    public func addReview(_ key: ThreadKey, messageID: String, ruleID: String) throws {
         try write { db in
             try db.execute(sql: """
                 INSERT OR IGNORE INTO ai_review (account_id, thread_id, message_id, rule_id) VALUES (?, ?, ?, ?)
