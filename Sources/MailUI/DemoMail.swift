@@ -50,7 +50,7 @@ public enum DemoMail {
                 } ?? []))
         }
 
-        let marta = ("Marta Zielińska", "marta@example.com"), me = ("Ja", "praca@example.com")
+        let marta = ("Marta Zielińska", "marta@example.com"), me = ("Alex Nowak", "praca@example.com")
         let norwid = "Umowa z Norwidem: dwie poprawki przed podpisem"
         try add("praca", "t1", 50, marta, norwid, "Wysłałam im naszą wersję umowy. Daję im czas do środy na uwagi.",
                 labels: ["INBOX", "L2"])

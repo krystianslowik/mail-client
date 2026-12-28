@@ -116,7 +116,9 @@ public struct ThreadSummary: Sendable, Equatable {
     public var date: Date
     public var messageCount: Int
     public var unread: Bool
-    /// First names in order of appearance, "Ja" for the account owner.
+    /// Stands for the account owner in `participants`; the window says it in its language.
+    public static let me = ""
+    /// First names in order of appearance.
     public var participants: [String]
     public var labelIDs: Set<String>
 }

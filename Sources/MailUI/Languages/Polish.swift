@@ -1,0 +1,112 @@
+import Foundation
+
+struct Polish: Strings {
+    let inbox = "Odebrane"
+    let drafts = "Szkice"
+    let sent = "Wysłane"
+    let search = "Szukaj"
+    let searchMail = "Szukaj w poczcie"
+    let labels = "Etykiety"
+    let folders = "Foldery"
+    let all = "Wszystkie"
+    let showLess = "Pokaż mniej"
+    let showMore = "Pokaż więcej"
+
+    let noAccountsHint = "Brak kont. Dodaj konto z menu lub przez ⌘K."
+    let searchHint = "Wpisz nazwisko, temat albo słowo z treści"
+    let noResults = "Brak wyników. Spróbuj innego słowa."
+    let downloading = "Pobieram pocztę…"
+
+    let me = "Ja"
+    let meRecipient = "mnie"
+    let yesterday = "wczoraj"
+
+    let pushRejected = "Gmail odrzucił zmianę. Przywróciłem stan z serwera."
+    let commands = "Polecenia"
+    let moveToFolder = "Przenieś do folderu"
+    let archive = "Archiwizuj"
+    let mark = "Zaznacz"
+    let expandThread = "Rozwiń lub zwiń cały wątek"
+    let undo = "Cofnij"
+    let toggleSidebar = "Pokaż lub ukryj pasek boczny"
+    let openInGmail = "Otwórz w Gmailu"
+    let refresh = "Odśwież"
+    let addAccount = "Dodaj konto"
+    let allAccountsCommand = "Konto: Wszystkie"
+    let commandOrName = "Polecenie lub nazwa"
+    let typeToCreate = "Wpisz nazwę, żeby utworzyć."
+
+    let noAccounts = "brak kont"
+    let commandsButton = "Polecenia (⌘K)"
+    let sidebarButton = "Pasek boczny ([)"
+    let treatAsLabel = "Traktuj jako etykietę"
+    let treatAsFolder = "Traktuj jako folder"
+    let signIn = "Zaloguj"
+    let cancel = "Anuluj"
+    let threads = "Wątki"
+
+    let list = "Lista"
+    let folder = "Folder"
+    let noSubject = "(bez tematu)"
+    let selectedHelp = "E archiwizuje, V przenosi do folderu, L ustawia etykiety, Esc anuluje."
+    let draft = "Szkic"
+    let loadingBody = "Pobieram treść…"
+    let imagesBlocked = "Zdalne obrazki są zablokowane."
+    let showImages = "Pokaż tutaj"
+
+    let bodyFailed = "Nie mogę pobrać treści. Sprawdź połączenie."
+    let demoTitle = "Tryb demo"
+    let demoText = "Uruchom bez --demo, żeby dodać konto."
+    let oauthMissing = "Brak konfiguracji OAuth"
+    let loginFailed = "Logowanie nieudane"
+
+    let menuAddAccount = "Dodaj konto…"
+    let menuHide = "Ukryj"
+    let menuQuit = "Zakończ"
+    let menuEdit = "Edycja"
+    let menuCut = "Wytnij"
+    let menuCopy = "Kopiuj"
+    let menuPaste = "Wklej"
+    let menuSelectAll = "Zaznacz wszystko"
+    let menuWindow = "Okno"
+    let menuMinimize = "Zminimalizuj"
+    let menuClose = "Zamknij"
+
+    func nothingIn(_ title: String) -> String { "Nic nie czeka w: \(title)" }
+    func to(_ names: String) -> String { "do \(names)" }
+    func cc(_ names: String) -> String { "DW \(names)" }
+    func messages(_ count: Int) -> String { polishPlural(count, "wiadomość", "wiadomości", "wiadomości") }
+    func earlierMessages(_ count: Int) -> String { polishPlural(count, "wcześniejsza wiadomość", "wcześniejsze wiadomości", "wcześniejszych wiadomości") }
+    func accountsTogether(_ count: Int) -> String { count == 1 ? "1 konto" : polishPlural(count, "konto razem", "konta razem", "kont razem") }
+    func account(_ name: String) -> String { "konto \(name)" }
+    func accountNamed(_ name: String) -> String { "Konto \(name)" }
+    func accountCommand(_ name: String) -> String { "Konto: \(name)" }
+    func signedOut(_ name: String) -> String { "Wylogowane konto\n\(name)" }
+    func signedOutTip(_ name: String) -> String { "\(name): wylogowane" }
+    func moreRows(_ count: Int) -> String { "Jeszcze \(count)" }
+    func collapse(_ name: String) -> String { "Zwiń \(name)" }
+    func databaseError(_ error: String) -> String { "Błąd bazy: \(error)" }
+    func syncing(_ count: Int) -> String { "Synchronizuję: \(count). Szukanie będzie pełne po zakończeniu." }
+    func archived(_ count: Int) -> String { "Zarchiwizowano: \(count)" }
+    func moved(to name: String, _ count: Int) -> String { "Przeniesiono do \(name): \(count)" }
+    func added(_ name: String, _ count: Int) -> String { "Dodano \(name): \(count)" }
+    func removed(_ name: String, _ count: Int) -> String { "Usunięto \(name): \(count)" }
+    func goTo(_ title: String) -> String { "Przejdź do: \(title)" }
+    func searchFor(_ query: String) -> String { "Szukaj w poczcie: \(query)" }
+    func create(_ name: String) -> String { "Utwórz „\(name)”" }
+    func selected(_ count: Int) -> String { "Zaznaczone: \(count)" }
+    func inManyFolders(_ count: Int) -> String { "Ten wątek jest w \(count) folderach naraz. Wybierz jeden (V)." }
+    func syncFailed(_ account: String, _ error: String) -> String { "\(account): brak synchronizacji (\(error))" }
+    func labelFailed(_ name: String, _ error: String) -> String { "Nie utworzyłem etykiety \(name): \(error)" }
+    func createFile(_ path: String) -> String { "Utwórz \(path) według README." }
+    func dayMonth(_ day: Int, _ month: Int) -> String { "\(day) \(["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"][month - 1])" }
+    func fullDate(_ day: Int, _ month: Int, _ year: Int) -> String { String(format: "%d.%02d.%d", day, month, year) }
+    func weekday(_ number: Int) -> String { ["niedz.", "pon.", "wt.", "śr.", "czw.", "pt.", "sob."][number - 1] }
+
+    /// 1 / 2-4 except 12-14 / the rest.
+    private func polishPlural(_ count: Int, _ one: String, _ few: String, _ many: String) -> String {
+        if count == 1 { return "1 \(one)" }
+        let isFew = (2...4).contains(count % 10) && !(12...14).contains(count % 100)
+        return "\(count) \(isFew ? few : many)"
+    }
+}

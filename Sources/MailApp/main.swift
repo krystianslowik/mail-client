@@ -21,7 +21,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 let demo = arguments.contains("--demo")
                 let store = demo ? try DemoMail.store() : try MailStore(path: try AppPaths().database.path)
-                let controller = AppController(model: MailModel(store: store), demo: demo)
+                let model = MailModel(store: store)
+                // English unless chosen otherwise; `--lang pl` overrides for one run.
+                let chosen = arguments.firstIndex(of: "--lang").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+                model.language = Language(rawValue: chosen ?? UserDefaults.standard.string(forKey: "language") ?? "") ?? .en
+                let controller = AppController(model: model, demo: demo)
+                controller.onLanguage = { [weak self, weak controller] in
+                    if let controller { self?.buildMenu(controller) }
+                }
                 self.controller = controller
                 buildMenu(controller)
                 controller.start()
@@ -35,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func buildMenu(_ controller: AppController) {
         let bar = NSMenu()
+        let text = controller.model.text
         func submenu(_ title: String, _ items: [NSMenuItem]) {
             let item = NSMenuItem()
             let menu = NSMenu(title: title)
@@ -48,22 +56,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return item
         }
         submenu("mail-client", [
-            item("Dodaj konto…", #selector(AppController.addAccount), "", target: controller),
-            item("Odśwież", #selector(AppController.refresh), "r", target: controller),
+            item(text.menuAddAccount, #selector(AppController.addAccount), "", target: controller),
+            item(text.refresh, #selector(AppController.refresh), "r", target: controller),
             .separator(),
-            item("Ukryj", #selector(NSApplication.hide(_:)), "h"),
-            item("Zakończ", #selector(NSApplication.terminate(_:)), "q"),
+            item(text.menuHide, #selector(NSApplication.hide(_:)), "h"),
+            item(text.menuQuit, #selector(NSApplication.terminate(_:)), "q"),
         ])
         // Without these the standard shortcuts do not work in text fields.
-        submenu("Edycja", [
-            item("Wytnij", #selector(NSText.cut(_:)), "x"),
-            item("Kopiuj", #selector(NSText.copy(_:)), "c"),
-            item("Wklej", #selector(NSText.paste(_:)), "v"),
-            item("Zaznacz wszystko", #selector(NSText.selectAll(_:)), "a"),
+        submenu(text.menuEdit, [
+            item(text.menuCut, #selector(NSText.cut(_:)), "x"),
+            item(text.menuCopy, #selector(NSText.copy(_:)), "c"),
+            item(text.menuPaste, #selector(NSText.paste(_:)), "v"),
+            item(text.menuSelectAll, #selector(NSText.selectAll(_:)), "a"),
         ])
-        submenu("Okno", [
-            item("Zminimalizuj", #selector(NSWindow.performMiniaturize(_:)), "m"),
-            item("Zamknij", #selector(NSWindow.performClose(_:)), "w"),
+        submenu(text.menuWindow, [
+            item(text.menuMinimize, #selector(NSWindow.performMiniaturize(_:)), "m"),
+            item(text.menuClose, #selector(NSWindow.performClose(_:)), "w"),
         ])
         NSApp.mainMenu = bar
     }

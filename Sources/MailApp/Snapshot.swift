@@ -12,6 +12,7 @@ enum Snapshot {
         var setup: (MailModel) -> Void = { _ in }
         /// Applied after the content has loaded.
         var resize: NSSize?
+        var language = Language.en
     }
 
     static let scenarios: [Scenario] = [
@@ -41,6 +42,9 @@ enum Snapshot {
             try? $0.store.setNeedsLogin("prywatne", true)
             $0.reload()
         },
+        Scenario(name: "pl-main", language: .pl),
+        Scenario(name: "pl-small", size: NSSize(width: 760, height: 520), language: .pl),
+        Scenario(name: "pl-commands", setup: { $0.show(.commands) }, language: .pl),
         Scenario(name: "many-labels") { model in
             for number in 1...30 {
                 for account in model.accounts {
@@ -58,6 +62,7 @@ enum Snapshot {
         let now = Calendar.current.date(bySettingHour: 10, minute: 40, second: 0, of: Date()) ?? Date()
         for scenario in scenarios {
             let model = MailModel(store: try DemoMail.store(now: now), now: { now })
+            model.language = scenario.language
             let controller = AppController(model: model, demo: true)
             controller.window.appearance = NSAppearance(named: scenario.dark ? .darkAqua : .aqua)
             controller.window.setContentSize(scenario.size)

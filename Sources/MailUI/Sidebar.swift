@@ -30,6 +30,7 @@ public struct SidebarRow: Equatable, Sendable {
 }
 
 public struct SidebarSection: Equatable, Sendable {
+    public var kind: LabelKind
     public var title: String
     public var open: Bool
     public var rows: [SidebarRow]
@@ -41,18 +42,18 @@ public struct LoginNotice: Equatable, Sendable {
 }
 
 extension MailModel {
-    /// Lists longer than this fold the rest under "Jeszcze N".
+    /// Lists longer than this fold the rest under "N more".
     static let nestedShown = 5, flatShown = 3
 
     public var rail: [RailAccount] {
-        [RailAccount(id: nil, slot: nil, name: "Wszystkie", selected: scope == nil)] + accounts.map {
+        [RailAccount(id: nil, slot: nil, name: text.all, selected: scope == nil)] + accounts.map {
             RailAccount(id: $0.id, slot: $0.slot, name: displayName($0), selected: scope == $0.id,
                         needsLogin: $0.needsLogin)
         }
     }
 
     public var sidebarTitle: String {
-        guard let name = accounts.first(where: { $0.id == scope }).map(displayName) else { return "Wszystkie" }
+        guard let name = accounts.first(where: { $0.id == scope }).map(displayName) else { return text.all }
         // A full address stays as typed.
         return name.contains("@") ? name : name.prefix(1).uppercased() + name.dropFirst()
     }
@@ -60,15 +61,12 @@ extension MailModel {
     public var sidebarSubtitle: String {
         if let account = accounts.first(where: { $0.id == scope }) { return account.email }
         let count = accounts.count
-        if count == 0 { return "brak kont" }
-        if count == 1 { return "1 konto" }
-        let few = (2...4).contains(count % 10) && !(12...14).contains(count % 100)
-        return "\(count) " + (few ? "konta razem" : "kont razem")
+        return count == 0 ? text.noAccounts : text.accountsTogether(count)
     }
 
     public var loginNotice: LoginNotice? {
         accounts.first { $0.needsLogin }.map {
-            LoginNotice(accountID: $0.id, text: "Wylogowane konto\n\(displayName($0))")
+            LoginNotice(accountID: $0.id, text: text.signedOut(displayName($0)))
         }
     }
 
@@ -79,17 +77,17 @@ extension MailModel {
     }
 
     public var mailboxRows: [SidebarRow] {
-        [("Odebrane", Mailbox.inbox, unreadInbox), ("Szkice", .drafts, 0), ("Wysłane", .sent, 0)].map {
+        [(text.inbox, Mailbox.inbox, unreadInbox), (text.drafts, .drafts, 0), (text.sent, .sent, 0)].map {
             SidebarRow(kind: .mailbox($0.1), title: $0.0, target: $0.1, count: $0.2, selected: isSelected($0.1))
         }
     }
 
     public var sidebarSections: [SidebarSection] {
-        [("Etykiety", LabelKind.label), ("Foldery", .folder)].compactMap { title, kind in
+        [(text.labels, LabelKind.label), (text.folders, .folder)].compactMap { title, kind in
             let names = names(kind)
             guard !names.isEmpty else { return nil }
-            let open = !isClosed(section: title)
-            return SidebarSection(title: title, open: open, rows: open ? rows(names, kind: kind) : [])
+            let open = !isClosed(section: kind)
+            return SidebarSection(kind: kind, title: title, open: open, rows: open ? rows(names, kind: kind) : [])
         }
     }
 
@@ -133,10 +131,10 @@ extension MailModel {
         }
         result += capped(flat.map { row($0, title: $0, nested: false) }, Self.flatShown)
         if hidden > 0 {
-            result.append(SidebarRow(kind: .more, title: "Jeszcze \(hidden)"))
+            result.append(SidebarRow(kind: .more, title: text.moreRows(hidden)))
         } else if kind == .label && showsAllLabels
                     && (flat.count > Self.flatShown || children.values.contains { $0.count > Self.nestedShown }) {
-            result.append(SidebarRow(kind: .more, title: "Pokaż mniej"))
+            result.append(SidebarRow(kind: .more, title: text.showLess))
         }
         return result
     }

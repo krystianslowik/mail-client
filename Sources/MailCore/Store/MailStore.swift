@@ -450,7 +450,7 @@ public final class MailStore: Sendable {
             var participants: [String] = []
             for p in try Row.fetchAll(senders, arguments: thread) {
                 let name: String = p["name"], email: String = p["email"]
-                let short = email == own[key.accountID] ? "Ja"
+                let short = email == own[key.accountID] ? ThreadSummary.me
                     : String((name.isEmpty ? email : name).split(separator: " ").first ?? "")
                 if !participants.contains(short) { participants.append(short) }
             }

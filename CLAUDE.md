@@ -13,6 +13,7 @@ Private native macOS mail client for Gmail. Working name.
 Test: `swift test` (Linux and macOS). Linux needs `libsqlite3-dev`.
 
 Rules:
+- UI text lives only in `Sources/MailUI/Languages/`. A new text goes into `Strings` and every language.
 - Sample and test data is synthetic. Never commit real mail, tokens or OAuth client files.
 - Mail content is untrusted input.
 - Sync must not overwrite `pending_label`; the UI reads `effective_label`.

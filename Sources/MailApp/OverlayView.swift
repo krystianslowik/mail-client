@@ -19,7 +19,6 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         field.focusRingType = .none
         field.font = Theme.font(15)
         field.delegate = self
-        field.setAccessibilityLabel("Polecenie lub nazwa")
         addSubview(panel)
         panel.addSubview(field)
         panel.action = {} // clicks inside the panel do not close it
@@ -54,6 +53,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             window?.makeFirstResponder(field)
         }
         field.placeholderString = model.overlayTitle
+        field.setAccessibilityLabel(model.text.commandOrName)
         layoutPanel()
     }
 
@@ -96,8 +96,9 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             y += 32
         }
         if rows.isEmpty {
+            let hint = model.text.typeToCreate
             let empty = Canvas.drawing { bounds in
-                Draw.text("Wpisz nazwę, żeby utworzyć.", in: bounds.insetBy(dx: 24, dy: 0),
+                Draw.text(hint, in: bounds.insetBy(dx: 24, dy: 0),
                           font: Theme.font(13), color: Theme.ink2)
             }
             empty.frame = NSRect(x: 6, y: y, width: width - 12, height: 32)

@@ -14,6 +14,7 @@ final class ThreadPaneView: NSView {
         var compact: Bool
         var narrow: Bool
         var inset: CGFloat
+        var language: Language
     }
 
     private let model: MailModel
@@ -72,7 +73,8 @@ final class ThreadPaneView: NSView {
         let next = Signature(
             thread: thread, items: model.threadItems, images: showImages, problem: model.problem,
             folders: thread.map(model.folders) ?? [], labels: thread.map(model.labelNames) ?? [],
-            marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset)
+            marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset,
+            language: model.language)
         guard next != signature else { return }
         let sameThread = next.thread?.key == signature?.thread?.key
         signature = next
@@ -92,22 +94,22 @@ final class ThreadPaneView: NSView {
         toolbarRight = []
         guard thread != nil else { return }
         if compact && model.marked.isEmpty {
-            toolbarLeft.append(Buttons.make("Lista", key: narrow ? nil : "Esc", symbol: "chevron.left", kind: .quiet) { [model] in
+            toolbarLeft.append(Buttons.make(model.text.list, key: narrow ? nil : "Esc", symbol: "chevron.left", kind: .quiet) { [model] in
                 model.back()
             })
         }
-        toolbarLeft.append(Buttons.make("Archiwizuj", key: narrow ? nil : "E", symbol: "archivebox") { [model] in
+        toolbarLeft.append(Buttons.make(model.text.archive, key: narrow ? nil : "E", symbol: "archivebox") { [model] in
             model.archive()
         })
-        toolbarLeft.append(Buttons.make("Folder", key: narrow ? nil : "V", symbol: "folder") { [model] in
+        toolbarLeft.append(Buttons.make(model.text.folder, key: narrow ? nil : "V", symbol: "folder") { [model] in
             model.show(.folders)
         })
-        toolbarLeft.append(Buttons.make("Etykiety", key: narrow ? nil : "L", symbol: "tag") { [model] in
+        toolbarLeft.append(Buttons.make(model.text.labels, key: narrow ? nil : "L", symbol: "tag") { [model] in
             model.show(.labels)
         })
         // A rare action: a small dimmed icon, not the heavy button of the window.
         if model.marked.isEmpty {
-            toolbarRight.append(Buttons.icon("arrow.up.forward", label: "Otwórz w Gmailu") { [model] in
+            toolbarRight.append(Buttons.icon("arrow.up.forward", label: model.text.openInGmail) { [model] in
                 model.openInGmail()
             })
         }
@@ -121,15 +123,15 @@ final class ThreadPaneView: NSView {
         column.insets = NSEdgeInsets(top: compact ? 20 : 32, left: compact ? 20 : 40, bottom: 80, right: compact ? 20 : 40)
 
         if state.marked > 0 {
-            column.add(Paragraph.make("Zaznaczone: \(state.marked)", size: 24, weight: .semibold), gap: 120)
-            column.add(Paragraph.make("E archiwizuje, V przenosi do folderu, L ustawia etykiety, Esc anuluje.",
+            column.add(Paragraph.make(model.text.selected(state.marked), size: 24, weight: .semibold), gap: 120)
+            column.add(Paragraph.make(model.text.selectedHelp,
                                       size: 13, color: Theme.ink2), gap: 10)
         } else if let thread = state.thread {
-            column.add(Paragraph.make(thread.subject.isEmpty ? "(bez tematu)" : thread.subject, size: 20, weight: .semibold))
+            column.add(Paragraph.make(thread.subject.isEmpty ? model.text.noSubject : thread.subject, size: 20, weight: .semibold))
             column.add(Paragraph.make(model.threadMeta, size: 12, color: Theme.ink2), gap: 8)
             if !state.labels.isEmpty { column.add(chips(state.labels, folders: state.folders), gap: 10) }
             if state.folders.count > 1 {
-                column.add(note("Ten wątek jest w \(state.folders.count) folderach naraz. Wybierz jeden (V)."), gap: 10)
+                column.add(note(model.text.inManyFolders(state.folders.count)), gap: 10)
             }
             if let problem = state.problem { column.add(note(problem), gap: 10) }
             var gap: CGFloat = 20
@@ -182,7 +184,7 @@ final class ThreadPaneView: NSView {
     }
 
     private func gapRow(_ count: Int) -> Fixed {
-        let title = Plural.earlierMessages(count)
+        let title = model.text.earlierMessages(count)
         return Fixed.make(44, label: title, action: { [model] in model.revealGap() }) { bounds in
             Theme.line.setFill()
             NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
@@ -195,12 +197,12 @@ final class ThreadPaneView: NSView {
 
     private func add(_ message: Message, expanded: Bool, to column: Column, thread: ThreadSummary, gap: CGFloat) {
         let name = model.senderName(message, accountID: thread.accountID)
-        let own = name == "Ja"
+        let own = message.participants[.from]?.first.map { model.isOwn($0, thread.accountID) } ?? false
         let draft = message.labelIDs.contains("DRAFT")
         let tint = own ? Theme.ownTint : Theme.tint(model.tint(thread.accountID))
         let second = expanded ? model.recipients(message, accountID: thread.accountID) : message.snippet
         let time = model.time(message.date)
-        let title = draft ? "\(name) · Szkic" : name
+        let title = draft ? "\(name) · \(model.text.draft)" : name
         let header = Fixed.make(62, label: title, action: { [model] in model.toggleMessage(message.id) }) { bounds in
             Theme.line.setFill()
             NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
@@ -243,7 +245,7 @@ final class ThreadPaneView: NSView {
         } else if let text = message.bodyText {
             body.add(Paragraph.make(text.trimmingCharacters(in: .whitespacesAndNewlines), size: 15, lineSpacing: 5))
         } else {
-            body.add(Paragraph.make("Pobieram treść…", size: 13, color: Theme.ink2))
+            body.add(Paragraph.make(model.text.loadingBody, size: 13, color: Theme.ink2))
         }
         for attachment in message.attachments { body.add(chip(attachment), gap: 12) }
         column.add(body)
@@ -251,11 +253,11 @@ final class ThreadPaneView: NSView {
 
     private func imagesRow(_ id: String) -> Fixed {
         let row = Fixed.make(28)
-        let text = "Zdalne obrazki są zablokowane."
+        let text = model.text.imagesBlocked
         row.painter = { bounds in
             Draw.text(text, in: bounds, font: Theme.font(12), color: Theme.ink2)
         }
-        let button = Buttons.make("Pokaż tutaj", kind: .quiet) { [weak self] in
+        let button = Buttons.make(model.text.showImages, kind: .quiet) { [weak self] in
             self?.showImages.insert(id)
             self?.update()
         }

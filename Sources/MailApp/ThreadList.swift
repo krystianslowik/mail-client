@@ -23,13 +23,11 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     init(model: MailModel) {
         self.model = model
         super.init(frame: .zero)
-        searchField.placeholderString = "Szukaj w poczcie"
         searchField.isBordered = false
         searchField.drawsBackground = false
         searchField.focusRingType = .none
         searchField.font = Theme.font(13)
         searchField.delegate = self
-        searchField.setAccessibilityLabel("Szukaj")
         setUpTable()
         addSubview(header)
         addSubview(searchField)
@@ -79,6 +77,9 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     }
 
     private func updateHeader() {
+        searchField.placeholderString = model.text.searchMail
+        searchField.setAccessibilityLabel(model.text.search)
+        table.setAccessibilityLabel(model.text.threads)
         let searching = model.search != nil
         let title = model.title
         let inset = titleInset
@@ -96,13 +97,13 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         if searching, searchField.currentEditor() == nil, searchField.stringValue != model.search { searchField.stringValue = model.search ?? "" }
         headerButtons.forEach { $0.removeFromSuperview() }
         headerButtons = searching
-            ? [Buttons.make("Anuluj", kind: .quiet) { [model] in model.closeSearch() }]
-            : [Buttons.icon("magnifyingglass", label: "Szukaj w poczcie (/)") { [model] in model.startSearch() }]
+            ? [Buttons.make(model.text.cancel, kind: .quiet) { [model] in model.closeSearch() }]
+            : [Buttons.icon("magnifyingglass", label: "\(model.text.searchMail) (/)") { [model] in model.startSearch() }]
         headerButtons.forEach { header.addSubview($0) }
         sidebarButton?.removeFromSuperview()
         sidebarButton = nil
         if showsSidebarButton {
-            let button = Buttons.icon("sidebar.left", label: "Pasek boczny ([)") { [model] in model.toggleSidebar() }
+            let button = Buttons.icon("sidebar.left", label: model.text.sidebarButton) { [model] in model.toggleSidebar() }
             button.frame.origin = NSPoint(x: leadingInset + 8, y: 14)
             header.addSubview(button)
             sidebarButton = button
@@ -117,6 +118,9 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         case empty(String)
         case more
     }
+
+    /// Rows hold text in the language they were made in.
+    private var language: Language?
 
     private var rows: [Row] = []
 
@@ -137,7 +141,6 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         table.delegate = self
         table.target = self
         table.action = #selector(clickedRow)
-        table.setAccessibilityLabel("Wątki")
         scroller.documentView = table
         scroller.automaticallyAdjustsContentInsets = false
         scroller.contentInsets = NSEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
@@ -153,10 +156,11 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         } else if model.threads.count >= model.limit {
             next.append(.more)
         }
-        if next == rows {
+        if next == rows && language == model.language {
             table.enumerateAvailableRowViews { view, _ in view.subviews.forEach { $0.needsDisplay = true } }
         } else {
             rows = next
+            language = model.language
             table.reloadData()
         }
         if model.cursor != lastCursor {
@@ -192,7 +196,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         switch rows[row] {
         case .thread(let thread, let time, let slot):
             view.painter = painter(thread, time: time, slot: slot)
-            view.setAccessibilityLabel("\(sender(thread)), \(thread.subject)")
+            view.setAccessibilityLabel("\(model.sender(thread)), \(thread.subject)")
         case .status(let text), .empty(let text):
             view.painter = { bounds in
                 Draw.text(text, in: bounds.insetBy(dx: 20, dy: 0), font: Theme.font(12), color: Theme.ink2)
@@ -200,10 +204,11 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
             view.setAccessibilityRole(.staticText)
             view.setAccessibilityLabel(text)
         case .more:
+            let more = model.text.showMore
             view.painter = { bounds in
-                Draw.text("Pokaż więcej", in: bounds, font: Theme.font(12, .semibold), color: Theme.ink2, align: .center)
+                Draw.text(more, in: bounds, font: Theme.font(12, .semibold), color: Theme.ink2, align: .center)
             }
-            view.setAccessibilityLabel("Pokaż więcej")
+            view.setAccessibilityLabel(more)
         }
         view.needsDisplay = true
         return view
@@ -221,14 +226,8 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         }
     }
 
-    private func sender(_ thread: ThreadSummary) -> String {
-        thread.participants == ["Ja"] ? "Ja" : (thread.messageCount > 1
-            ? thread.participants.joined(separator: ", ") : thread.from)
-    }
-
     private func painter(_ thread: ThreadSummary, time: String, slot: Int) -> (NSRect) -> Void {
-        let tint = Theme.tint(slot), who = sender(thread)
-        let initial = String((thread.participants.first { $0 != "Ja" } ?? "Ja").prefix(1)).uppercased()
+        let tint = Theme.tint(slot), who = model.sender(thread), initial = model.initial(thread)
         return { [model] row in
             // Read at drawing time: the cursor moves without reloading the table.
             let current = thread.key == model.cursor, marked = model.marked.contains(thread.key)

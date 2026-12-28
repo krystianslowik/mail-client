@@ -17,6 +17,8 @@ public enum Effect: Equatable, Sendable {
     case markReadLater(ThreadKey)
     case sync
     case addAccount
+    /// Remember it and rebuild what holds text outside the window.
+    case saveLanguage(Language)
     /// Create the label in Gmail for these accounts, then call `apply(name:)`.
     case createLabel(name: String, kind: LabelKind, accountIDs: [String])
     case open(URL)
@@ -44,6 +46,8 @@ public struct Toast: Equatable, Sendable {
 public final class MailModel {
     public let store: MailStore
     private let actions: MailActions
+    public var language: Language = .en
+    public var text: any Strings { language.strings }
     public let now: () -> Date
     public var onChange: () -> Void = {}
     public var onEffect: (Effect) -> Void = { _ in }
@@ -67,7 +71,7 @@ public final class MailModel {
     /// Too narrow for a sidebar column: it opens as a drawer over the window instead.
     public private(set) var narrow = false
     public private(set) var drawerOpen = false
-    private var closedSections: Set<String> = []
+    private var closedSections: Set<LabelKind> = []
     private var closedGroups: Set<String> = []
     private var showAllLabels = false
     private var found: (query: String, threads: [ThreadSummary])?
@@ -114,14 +118,14 @@ public final class MailModel {
                 try loadMessages()
             }
             if try !store.takePushFailures().isEmpty {
-                toast = Toast(text: "Gmail odrzucił zmianę. Przywróciłem stan z serwera.", canUndo: false)
+                toast = Toast(text: text.pushRejected, canUndo: false)
             }
         }
         onChange()
     }
 
     private func attempt(_ work: () throws -> Void) {
-        do { try work() } catch { problem = "Błąd bazy: \(error)" }
+        do { try work() } catch { problem = text.databaseError("\(error)") }
     }
 
     private func setCursor(_ key: ThreadKey?) {
@@ -219,8 +223,8 @@ public final class MailModel {
         onChange()
     }
 
-    public func toggleSection(_ title: String) {
-        if closedSections.remove(title) == nil { closedSections.insert(title) }
+    public func toggleSection(_ kind: LabelKind) {
+        if closedSections.remove(kind) == nil { closedSections.insert(kind) }
         onChange()
     }
 
@@ -229,7 +233,7 @@ public final class MailModel {
         onChange()
     }
 
-    func isClosed(section title: String) -> Bool { closedSections.contains(title) }
+    func isClosed(section kind: LabelKind) -> Bool { closedSections.contains(kind) }
     func isClosed(group key: String) -> Bool { closedGroups.contains(key) }
     var showsAllLabels: Bool { showAllLabels }
 
@@ -237,7 +241,7 @@ public final class MailModel {
     private var syncing: [String: Int] = [:]
 
     public var syncStatus: String? {
-        syncing.isEmpty ? nil : "Synchronizuję: \(syncing.values.reduce(0, +)). Szukanie będzie pełne po zakończeniu."
+        syncing.isEmpty ? nil : text.syncing(syncing.values.reduce(0, +))
     }
 
     /// `count` is nil when the account's sync ends.
@@ -354,7 +358,7 @@ public final class MailModel {
     }
 
     public func archive() {
-        perform({ "Zarchiwizowano: \($0)" }) { try actions.archive($0) }
+        perform({ self.text.archived($0) }) { try actions.archive($0) }
     }
 
     public func undo() {
@@ -430,10 +434,10 @@ public final class MailModel {
             return
         }
         if kind == .folder {
-            perform({ "Przeniesiono do \(name): \($0)" }) { try actions.move($0, toFolder: name) }
+            perform({ self.text.moved(to: name, $0) }) { try actions.move($0, toFolder: name) }
         } else {
             let on = !isOnAllTargets(name)
-            perform({ on ? "Dodano \(name): \($0)" : "Usunięto \(name): \($0)" }) {
+            perform({ on ? self.text.added(name, $0) : self.text.removed(name, $0) }) {
                 try actions.setLabel($0, name: name, on: on)
             }
         }
@@ -466,34 +470,44 @@ public final class MailModel {
 
     public var overlayTitle: String {
         switch overlay {
-        case .folders: "Przenieś do folderu"
-        case .labels: "Etykiety"
-        default: "Polecenia"
+        case .folders: text.moveToFolder
+        case .labels: text.labels
+        default: text.commands
         }
     }
 
     private var commandList: [(OverlayRow, () -> Void)] {
+        let text = text
         var list: [(OverlayRow, () -> Void)] = [
-            (OverlayRow(title: "Archiwizuj", shortcut: "E"), { self.archive() }),
-            (OverlayRow(title: "Przenieś do folderu…", shortcut: "V"), { self.show(.folders) }),
-            (OverlayRow(title: "Etykiety…", shortcut: "L"), { self.show(.labels) }),
-            (OverlayRow(title: "Zaznacz", shortcut: "X"), { self.toggleMark() }),
-            (OverlayRow(title: "Rozwiń lub zwiń cały wątek", shortcut: "O"), { self.expandAll() }),
-            (OverlayRow(title: "Cofnij", shortcut: "Z"), { self.undo() }),
-            (OverlayRow(title: "Szukaj w poczcie", shortcut: "/"), { self.startSearch() }),
-            (OverlayRow(title: "Pokaż lub ukryj pasek boczny", shortcut: "["), { self.toggleSidebar() }),
-            (OverlayRow(title: "Otwórz w Gmailu"), { self.openInGmail() }),
-            (OverlayRow(title: "Odśwież", shortcut: "⌘R"), { self.onEffect(.sync) }),
-            (OverlayRow(title: "Dodaj konto"), { self.onEffect(.addAccount) }),
+            (OverlayRow(title: text.archive, shortcut: "E"), { self.archive() }),
+            (OverlayRow(title: text.moveToFolder + "…", shortcut: "V"), { self.show(.folders) }),
+            (OverlayRow(title: text.labels + "…", shortcut: "L"), { self.show(.labels) }),
+            (OverlayRow(title: text.mark, shortcut: "X"), { self.toggleMark() }),
+            (OverlayRow(title: text.expandThread, shortcut: "O"), { self.expandAll() }),
+            (OverlayRow(title: text.undo, shortcut: "Z"), { self.undo() }),
+            (OverlayRow(title: text.searchMail, shortcut: "/"), { self.startSearch() }),
+            (OverlayRow(title: text.toggleSidebar, shortcut: "["), { self.toggleSidebar() }),
+            (OverlayRow(title: text.openInGmail), { self.openInGmail() }),
+            (OverlayRow(title: text.refresh, shortcut: "⌘R"), { self.onEffect(.sync) }),
+            (OverlayRow(title: text.addAccount), { self.onEffect(.addAccount) }),
         ]
-        let boxes: [(String, Mailbox)] = [("Odebrane", .inbox), ("Szkice", .drafts), ("Wysłane", .sent)]
+        let boxes: [(String, Mailbox)] = [(text.inbox, .inbox), (text.drafts, .drafts), (text.sent, .sent)]
             + (names(.folder) + names(.label)).map { ($0, .named($0)) }
         for (title, box) in boxes {
-            list.append((OverlayRow(title: "Przejdź do: \(title)"), { self.go(to: box) }))
+            list.append((OverlayRow(title: text.goTo(title)), { self.go(to: box) }))
         }
-        list.append((OverlayRow(title: "Konto: Wszystkie"), { self.select(account: nil) }))
+        list.append((OverlayRow(title: text.allAccountsCommand), { self.select(account: nil) }))
         for account in accounts {
-            list.append((OverlayRow(title: "Konto: \(displayName(account))"), { self.select(account: account.id) }))
+            list.append((OverlayRow(title: text.accountCommand(displayName(account))), { self.select(account: account.id) }))
+        }
+        // Each in its own words, so the way back is readable.
+        for other in Language.allCases where other != language {
+            list.append((OverlayRow(title: "Language / Język: \(other.name)"), {
+                self.language = other
+                self.toast = nil
+                self.onEffect(.saveLanguage(other))
+                self.reload()
+            }))
         }
         return list
     }
@@ -508,7 +522,7 @@ public final class MailModel {
         case .commands:
             var list = commandList.filter { matches($0.0.title) }
             if !raw.isEmpty {
-                list.append((OverlayRow(title: "Szukaj w poczcie: \(raw)"), { self.startSearch(raw) }))
+                list.append((OverlayRow(title: text.searchFor(raw)), { self.startSearch(raw) }))
             }
             return list
         case .folders, .labels:
@@ -519,7 +533,7 @@ public final class MailModel {
             }
             let taken = (names + self.names(kind == .folder ? .label : .folder)).map(Folding.fold)
             if !raw.isEmpty && !taken.contains(query) {
-                list.append((OverlayRow(title: "Utwórz „\(raw)”"), { self.apply(name: raw, as: kind) }))
+                list.append((OverlayRow(title: text.create(raw)), { self.apply(name: raw, as: kind) }))
             }
             return list
         }

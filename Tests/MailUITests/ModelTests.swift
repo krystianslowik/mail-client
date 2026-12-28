@@ -12,6 +12,7 @@ final class Harness {
     init() throws {
         let date = now
         model = MailModel(store: try DemoMail.store(now: now), now: { date })
+        model.language = .pl
         model.onEffect = { [unowned self] in effects.append($0) }
         model.reload()
     }
@@ -164,10 +165,12 @@ struct ModelTests {
     }
 
     @Test func polishPlurals() {
-        #expect(Plural.earlierMessages(2) == "2 wcześniejsze wiadomości")
-        #expect(Plural.earlierMessages(5) == "5 wcześniejszych wiadomości")
-        #expect(Plural.earlierMessages(12) == "12 wcześniejszych wiadomości")
-        #expect(Plural.earlierMessages(22) == "22 wcześniejsze wiadomości")
+        let text = Language.pl.strings
+        #expect(text.earlierMessages(2) == "2 wcześniejsze wiadomości")
+        #expect(text.earlierMessages(5) == "5 wcześniejszych wiadomości")
+        #expect(text.earlierMessages(12) == "12 wcześniejszych wiadomości")
+        #expect(text.earlierMessages(22) == "22 wcześniejsze wiadomości")
+        #expect(text.messages(5) == "5 wiadomości")
     }
 
     @Test func syncStatusAndRelogin() throws {

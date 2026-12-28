@@ -1,0 +1,105 @@
+import Foundation
+
+struct English: Strings {
+    let inbox = "Inbox"
+    let drafts = "Drafts"
+    let sent = "Sent"
+    let search = "Search"
+    let searchMail = "Search mail"
+    let labels = "Labels"
+    let folders = "Folders"
+    let all = "All"
+    let showLess = "Show less"
+    let showMore = "Show more"
+
+    let noAccountsHint = "No accounts. Add one from the menu or with ⌘K."
+    let searchHint = "Type a name, subject or a word from the text"
+    let noResults = "No results. Try another word."
+    let downloading = "Downloading mail…"
+
+    let me = "Me"
+    let meRecipient = "me"
+    let yesterday = "yesterday"
+
+    let pushRejected = "Gmail rejected the change. Restored the server state."
+    let commands = "Commands"
+    let moveToFolder = "Move to folder"
+    let archive = "Archive"
+    let mark = "Select"
+    let expandThread = "Expand or collapse thread"
+    let undo = "Undo"
+    let toggleSidebar = "Show or hide sidebar"
+    let openInGmail = "Open in Gmail"
+    let refresh = "Refresh"
+    let addAccount = "Add account"
+    let allAccountsCommand = "Account: All"
+    let commandOrName = "Command or name"
+    let typeToCreate = "Type a name to create one."
+
+    let noAccounts = "no accounts"
+    let commandsButton = "Commands (⌘K)"
+    let sidebarButton = "Sidebar ([)"
+    let treatAsLabel = "Treat as label"
+    let treatAsFolder = "Treat as folder"
+    let signIn = "Sign in"
+    let cancel = "Cancel"
+    let threads = "Threads"
+
+    let list = "List"
+    let folder = "Folder"
+    let noSubject = "(no subject)"
+    let selectedHelp = "E archives, V moves to a folder, L sets labels, Esc cancels."
+    let draft = "Draft"
+    let loadingBody = "Loading…"
+    let imagesBlocked = "Remote images are blocked."
+    let showImages = "Show here"
+
+    let bodyFailed = "Could not download the message. Check the connection."
+    let demoTitle = "Demo mode"
+    let demoText = "Run without --demo to add an account."
+    let oauthMissing = "OAuth is not configured"
+    let loginFailed = "Sign-in failed"
+
+    let menuAddAccount = "Add Account…"
+    let menuHide = "Hide"
+    let menuQuit = "Quit"
+    let menuEdit = "Edit"
+    let menuCut = "Cut"
+    let menuCopy = "Copy"
+    let menuPaste = "Paste"
+    let menuSelectAll = "Select All"
+    let menuWindow = "Window"
+    let menuMinimize = "Minimize"
+    let menuClose = "Close"
+
+    func nothingIn(_ title: String) -> String { "Nothing waiting in \(title)" }
+    func to(_ names: String) -> String { "to \(names)" }
+    func cc(_ names: String) -> String { "cc \(names)" }
+    func messages(_ count: Int) -> String { count == 1 ? "1 message" : "\(count) messages" }
+    func earlierMessages(_ count: Int) -> String { count == 1 ? "1 earlier message" : "\(count) earlier messages" }
+    func accountsTogether(_ count: Int) -> String { count == 1 ? "1 account" : "\(count) accounts" }
+    func account(_ name: String) -> String { "account \(name)" }
+    func accountNamed(_ name: String) -> String { "Account \(name)" }
+    func accountCommand(_ name: String) -> String { "Account: \(name)" }
+    func signedOut(_ name: String) -> String { "Signed out\n\(name)" }
+    func signedOutTip(_ name: String) -> String { "\(name): signed out" }
+    func moreRows(_ count: Int) -> String { "\(count) more" }
+    func collapse(_ name: String) -> String { "Collapse \(name)" }
+    func databaseError(_ error: String) -> String { "Database error: \(error)" }
+    func syncing(_ count: Int) -> String { "Syncing: \(count). Search is complete when this ends." }
+    func archived(_ count: Int) -> String { "Archived: \(count)" }
+    func moved(to name: String, _ count: Int) -> String { "Moved to \(name): \(count)" }
+    func added(_ name: String, _ count: Int) -> String { "Added \(name): \(count)" }
+    func removed(_ name: String, _ count: Int) -> String { "Removed \(name): \(count)" }
+    func goTo(_ title: String) -> String { "Go to \(title)" }
+    func searchFor(_ query: String) -> String { "Search mail: \(query)" }
+    func create(_ name: String) -> String { "Create “\(name)”" }
+    func selected(_ count: Int) -> String { "Selected: \(count)" }
+    func inManyFolders(_ count: Int) -> String { "This thread is in \(count) folders. Pick one (V)." }
+    func syncFailed(_ account: String, _ error: String) -> String { "\(account): sync failed (\(error))" }
+    func labelFailed(_ name: String, _ error: String) -> String { "Could not create label \(name): \(error)" }
+    func createFile(_ path: String) -> String { "Create \(path) as described in the README." }
+    func dayMonth(_ day: Int, _ month: Int) -> String { "\(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][month - 1]) \(day)" }
+    func fullDate(_ day: Int, _ month: Int, _ year: Int) -> String { "\(dayMonth(day, month)), \(year)" }
+    func weekday(_ number: Int) -> String { ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][number - 1] }
+}

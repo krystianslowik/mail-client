@@ -85,6 +85,6 @@ struct ActionTests {
         gmail.deliver(.init(id: "m1", thread: "t1", from: "Marta Zielińska <marta@example.com>"))
         gmail.deliver(.init(id: "m2", thread: "t1", from: "Me Myself <me@example.com>"))
         try await engine.sync()
-        #expect(Set(try store.threads(.inbox)[0].participants) == ["Marta", "Ja"])
+        #expect(Set(try store.threads(.inbox)[0].participants) == ["Marta", ThreadSummary.me])
     }
 }

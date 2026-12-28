@@ -87,7 +87,7 @@ struct SidebarTests {
         #expect(rows.filter(\.nested).map(\.title) == ["Borealis", "Norwid"])
         h.model.activate(group)
         #expect(section(h, "Etykiety")?.rows.contains(where: \.nested) == false)
-        h.model.toggleSection("Etykiety")
+        h.model.toggleSection(.label)
         #expect(section(h, "Etykiety")?.rows.isEmpty == true)
     }
 

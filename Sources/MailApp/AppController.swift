@@ -25,6 +25,8 @@ final class AppController: NSObject, NSWindowDelegate {
     private var monitor: Any?
     private var timer: Task<Void, Never>?
 
+    var onLanguage: () -> Void = {}
+
     init(model: MailModel, demo: Bool) {
         self.model = model
         self.demo = demo
@@ -169,6 +171,9 @@ final class AppController: NSObject, NSWindowDelegate {
             }
         case .addAccount:
             addAccount()
+        case .saveLanguage(let language):
+            if !demo { UserDefaults.standard.set(language.rawValue, forKey: "language") }
+            onLanguage()
         case .createLabel(let name, let kind, let accountIDs):
             createLabel(name: name, kind: kind, accountIDs: accountIDs)
         case .loadBodies(let accountID, let messageIDs):
@@ -211,7 +216,7 @@ final class AppController: NSObject, NSWindowDelegate {
                     self?.model.setSyncProgress(account.id, nil)
                 } catch {
                     self?.model.setSyncProgress(account.id, nil)
-                    self?.model.reportProblem("\(account.email): brak synchronizacji (\(error.localizedDescription))")
+                    if let self { model.reportProblem(model.text.syncFailed(account.email, error.localizedDescription)) }
                 }
             }
         }
@@ -227,7 +232,7 @@ final class AppController: NSObject, NSWindowDelegate {
                     self?.model.reload()
                 } catch {
                     self?.requestedBodies.remove("\(accountID)/\(id)")
-                    self?.model.reportProblem("Nie mogę pobrać treści. Sprawdź połączenie.")
+                    if let self { model.reportProblem(model.text.bodyFailed) }
                 }
             }
         }
@@ -246,17 +251,17 @@ final class AppController: NSObject, NSWindowDelegate {
                 }
                 model.apply(name: name, as: kind)
             } catch {
-                model.reportProblem("Nie utworzyłem etykiety \(name): \(error.localizedDescription)")
+                model.reportProblem(model.text.labelFailed(name, error.localizedDescription))
             }
         }
     }
 
     @objc func addAccount() {
-        guard !demo else { return alert("Tryb demo", "Uruchom bez --demo, żeby dodać konto.") }
+        guard !demo else { return alert(model.text.demoTitle, model.text.demoText) }
         let oauth: OAuth
         do { oauth = try self.oauth() } catch {
             let path = (try? AppPaths().config.path) ?? "~/.config/mail-client/config.json"
-            return alert("Brak konfiguracji OAuth", "Utwórz \(path) według README.")
+            return alert(model.text.oauthMissing, model.text.createFile(path))
         }
         Task { [weak self] in
             guard let self else { return }
@@ -276,7 +281,7 @@ final class AppController: NSObject, NSWindowDelegate {
                 NSApp.activate(ignoringOtherApps: true)
                 perform(.sync)
             } catch {
-                alert("Logowanie nieudane", "\(error)")
+                alert(model.text.loginFailed, "\(error)")
             }
         }
     }

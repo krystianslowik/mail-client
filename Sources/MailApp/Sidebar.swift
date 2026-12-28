@@ -12,6 +12,7 @@ final class SidebarView: NSView {
         var mailboxes: [SidebarRow]
         var sections: [SidebarSection]
         var notice: LoginNotice?
+        var language: Language
     }
 
     private typealias Grid = WindowLayout
@@ -34,16 +35,20 @@ final class SidebarView: NSView {
     init(model: MailModel) {
         self.model = model
         super.init(frame: .zero)
-        headerButtons = [
-            Buttons.icon("magnifyingglass", label: "Polecenia (⌘K)") { [model] in model.show(.commands) },
-            Buttons.icon("sidebar.left", label: "Pasek boczny ([)") { [model] in model.toggleSidebar() },
-        ]
-        headerButtons.forEach(addSubview)
         addSubview(titleView)
         addSubview(scroller)
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    private func updateHeaderButtons() {
+        headerButtons.forEach { $0.removeFromSuperview() }
+        headerButtons = [
+            Buttons.icon("magnifyingglass", label: model.text.commandsButton) { [model] in model.show(.commands) },
+            Buttons.icon("sidebar.left", label: model.text.sidebarButton) { [model] in model.toggleSidebar() },
+        ]
+        headerButtons.forEach(addSubview)
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         Draw.box(panel, radius: CGFloat(Grid.panelRadius), fill: Theme.f0)
@@ -54,8 +59,9 @@ final class SidebarView: NSView {
         let panel = panel, pad = CGFloat(Grid.padding), slot = CGFloat(Grid.slot)
         // Centred on the same line as the list header and the window buttons.
         let headY = CGFloat(Grid.inset + Grid.header / 2) - 14
-        headerButtons[1].frame.origin = NSPoint(x: panel.maxX - 28, y: headY)
-        headerButtons[0].frame.origin = NSPoint(x: panel.maxX - 58, y: headY)
+        for (index, button) in headerButtons.enumerated() {
+            button.frame.origin = NSPoint(x: panel.maxX - 58 + CGFloat(index) * 30, y: headY)
+        }
 
         var y = panel.minY + pad
         for view in railViews {
@@ -74,9 +80,11 @@ final class SidebarView: NSView {
 
     func update() {
         let next = Signature(rail: model.rail, title: model.sidebarTitle, subtitle: model.sidebarSubtitle,
-                             mailboxes: model.mailboxRows, sections: model.sidebarSections, notice: model.loginNotice)
+                             mailboxes: model.mailboxRows, sections: model.sidebarSections, notice: model.loginNotice,
+                             language: model.language)
         guard next != signature else { return }
         signature = next
+        updateHeaderButtons()
         updateRail(next.rail)
         updateTitle(next.title, next.subtitle)
         updateRows(next)
@@ -88,7 +96,7 @@ final class SidebarView: NSView {
     private func updateRail(_ accounts: [RailAccount]) {
         railViews.forEach { $0.removeFromSuperview() }
         railViews = accounts.map { account in
-            let view = Canvas(label: "Konto \(account.name)", action: { [model] in model.select(account: account.id) }) { bounds in
+            let view = Canvas(label: model.text.accountNamed(account.name), action: { [model] in model.select(account: account.id) }) { bounds in
                 if account.selected { Draw.raised(bounds, radius: CGFloat(Grid.slotRadius)) }
                 let mark = bounds.insetBy(dx: 6, dy: 6)
                 Draw.box(mark, radius: CGFloat(Grid.slotRadius) - 6, fill: account.slot.map(Theme.tint) ?? Theme.ownTint)
@@ -97,13 +105,13 @@ final class SidebarView: NSView {
                     Draw.box(NSRect(x: bounds.maxX - 10, y: 2, width: 8, height: 8), radius: 4, fill: Theme.main)
                 }
             }
-            view.toolTip = account.needsLogin ? "\(account.name): wylogowane" : account.name
+            view.toolTip = account.needsLogin ? model.text.signedOutTip(account.name) : account.name
             return view
         }
-        let add = Canvas(label: "Dodaj konto", action: { [model] in model.onEffect(.addAccount) }) { bounds in
+        let add = Canvas(label: model.text.addAccount, action: { [model] in model.onEffect(.addAccount) }) { bounds in
             Draw.symbol("plus", in: bounds, size: 13, color: Theme.ink2)
         }
-        add.toolTip = "Dodaj konto"
+        add.toolTip = model.text.addAccount
         railViews.append(add)
         railViews.forEach(addSubview)
     }
@@ -132,7 +140,7 @@ final class SidebarView: NSView {
     }
 
     private func heading(_ section: SidebarSection) -> Fixed {
-        Fixed.make(CGFloat(Grid.row), label: section.title, action: { [model] in model.toggleSection(section.title) }) { bounds in
+        Fixed.make(CGFloat(Grid.row), label: section.title, action: { [model] in model.toggleSection(section.kind) }) { bounds in
             let pad = CGFloat(Grid.padding)
             Draw.text(section.title, in: NSRect(x: pad, y: 0, width: bounds.width - 40, height: bounds.height),
                       font: Theme.font(12, .semibold), color: Theme.ink2)
@@ -167,7 +175,7 @@ final class SidebarView: NSView {
                       font: Theme.font(12, .medium), color: Theme.ink2, align: .right)
         }
         if case .group = row.kind, row.target != nil {
-            let chevron = Canvas(label: "Zwiń \(row.title)", action: { [model] in model.toggleGroup(row) })
+            let chevron = Canvas(label: model.text.collapse(row.title), action: { [model] in model.toggleGroup(row) })
             chevron.frame = NSRect(x: 0, y: 0, width: 32, height: CGFloat(Grid.row))
             view.addSubview(chevron)
         }
@@ -175,7 +183,7 @@ final class SidebarView: NSView {
             let isFolder = model.names(.folder).contains { MailLabel.sameName($0, name) }
             view.contextMenu = { [model] in
                 let menu = NSMenu()
-                menu.addItem(ClosureMenuItem(isFolder ? "Traktuj jako etykietę" : "Traktuj jako folder") {
+                menu.addItem(ClosureMenuItem(isFolder ? model.text.treatAsLabel : model.text.treatAsFolder) {
                     model.setKind(name, isFolder ? .label : .folder)
                 })
                 return menu
@@ -207,7 +215,7 @@ final class SidebarView: NSView {
                           font: Theme.font(12, index == 0 ? .regular : .semibold), color: Theme.ink)
             }
         }
-        let button = Buttons.make("Zaloguj") { [model] in model.signIn() }
+        let button = Buttons.make(model.text.signIn) { [model] in model.signIn() }
         button.frame.origin = NSPoint(x: CGFloat(Grid.panel - 2 * Grid.padding) - button.frame.width - 8, y: 8)
         box.addSubview(button)
         addSubview(box)

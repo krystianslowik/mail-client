@@ -14,22 +14,21 @@ extension MailModel {
     }
 
     public var title: String {
-        if search != nil { return "Szukaj" }
+        if search != nil { return text.search }
         switch mailbox {
-        case .inbox: return "Odebrane"
-        case .sent: return "Wysłane"
-        case .drafts: return "Szkice"
+        case .inbox: return text.inbox
+        case .sent: return text.sent
+        case .drafts: return text.drafts
         case .named(let name): return name
         }
     }
 
     public var emptyText: String {
-        if accounts.isEmpty { return "Brak kont. Dodaj konto z menu lub przez ⌘K." }
+        if accounts.isEmpty { return text.noAccountsHint }
         if let search {
-            return search.trimmingCharacters(in: .whitespaces).isEmpty
-                ? "Wpisz nazwisko, temat albo słowo z treści" : "Brak wyników. Spróbuj innego słowa."
+            return search.trimmingCharacters(in: .whitespaces).isEmpty ? text.searchHint : text.noResults
         }
-        return syncStatus == nil ? "Nic nie czeka w: \(title)" : "Pobieram pocztę…"
+        return syncStatus == nil ? text.nothingIn(title) : text.downloading
     }
 
     public func isOwn(_ address: Address, _ accountID: String) -> Bool {
@@ -38,18 +37,18 @@ extension MailModel {
 
     public func senderName(_ message: Message, accountID: String) -> String {
         guard let from = message.participants[.from]?.first else { return "" }
-        if isOwn(from, accountID) { return "Ja" }
+        if isOwn(from, accountID) { return text.me }
         return from.name.isEmpty ? from.email : from.name
     }
 
     public func recipients(_ message: Message, accountID: String) -> String {
         func list(_ role: ParticipantRole) -> String {
             (message.participants[role] ?? []).map {
-                isOwn($0, accountID) ? "mnie" : ($0.name.isEmpty ? $0.email : $0.name)
+                isOwn($0, accountID) ? text.meRecipient : ($0.name.isEmpty ? $0.email : $0.name)
             }.joined(separator: ", ")
         }
         let to = list(.to), cc = list(.cc)
-        return [to.isEmpty ? "" : "do \(to)", cc.isEmpty ? "" : "DW \(cc)"].filter { !$0.isEmpty }.joined(separator: " · ")
+        return [to.isEmpty ? "" : text.to(to), cc.isEmpty ? "" : text.cc(cc)].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// Line under the subject: message count, people, account.
@@ -60,8 +59,8 @@ extension MailModel {
             let name = senderName(message, accountID: thread.accountID)
             if !name.isEmpty && !people.contains(name) { people.append(name) }
         }
-        let count = messages.count > 1 ? "\(messages.count) wiadomości · " : ""
-        return "\(count)\(people.joined(separator: ", ")) · konto \(displayName(account))"
+        let count = messages.count > 1 ? "\(text.messages(messages.count)) · " : ""
+        return "\(count)\(people.joined(separator: ", ")) · \(text.account(displayName(account)))"
     }
 
     public func time(_ date: Date, calendar: Calendar = .current) -> String {
@@ -70,18 +69,21 @@ extension MailModel {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date),
                                            to: calendar.startOfDay(for: today)).day ?? 0
         if days == 0 { return String(format: "%d:%02d", parts.hour!, parts.minute!) }
-        if days == 1 { return "wczoraj" }
-        if days > 1 && days < 7 { return ["niedz.", "pon.", "wt.", "śr.", "czw.", "pt.", "sob."][parts.weekday! - 1] }
-        let months = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"]
-        if parts.year == calendar.component(.year, from: today) { return "\(parts.day!) \(months[parts.month! - 1])" }
-        return String(format: "%d.%02d.%d", parts.day!, parts.month!, parts.year!)
+        if days == 1 { return text.yesterday }
+        if days > 1 && days < 7 { return text.weekday(parts.weekday!) }
+        if parts.year == calendar.component(.year, from: today) { return text.dayMonth(parts.day!, parts.month!) }
+        return text.fullDate(parts.day!, parts.month!, parts.year!)
     }
-}
 
-public enum Plural {
-    public static func earlierMessages(_ count: Int) -> String {
-        if count == 1 { return "1 wcześniejsza wiadomość" }
-        let few = (2...4).contains(count % 10) && !(12...14).contains(count % 100)
-        return "\(count) " + (few ? "wcześniejsze wiadomości" : "wcześniejszych wiadomości")
+    /// Who a row of the list is from.
+    public func sender(_ thread: ThreadSummary) -> String {
+        if thread.participants == [ThreadSummary.me] { return text.me }
+        if thread.messageCount == 1 { return thread.from }
+        return thread.participants.map { $0 == ThreadSummary.me ? text.me : $0 }.joined(separator: ", ")
+    }
+
+    /// Whose initial the row shows: the first person who is not the reader.
+    public func initial(_ thread: ThreadSummary) -> String {
+        String((thread.participants.first { $0 != ThreadSummary.me } ?? text.me).prefix(1)).uppercased()
     }
 }

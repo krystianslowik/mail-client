@@ -1,0 +1,106 @@
+import Foundation
+
+/// Every text the app shows. A language that misses one does not compile.
+public protocol Strings: Sendable {
+    var inbox: String { get }
+    var drafts: String { get }
+    var sent: String { get }
+    var search: String { get }
+    var searchMail: String { get }
+    var labels: String { get }
+    var folders: String { get }
+    var all: String { get }
+    var showLess: String { get }
+    var showMore: String { get }
+
+    var noAccountsHint: String { get }
+    var searchHint: String { get }
+    var noResults: String { get }
+    var downloading: String { get }
+
+    var me: String { get }
+    var meRecipient: String { get }
+    var yesterday: String { get }
+
+    var pushRejected: String { get }
+    var commands: String { get }
+    var moveToFolder: String { get }
+    var archive: String { get }
+    var mark: String { get }
+    var expandThread: String { get }
+    var undo: String { get }
+    var toggleSidebar: String { get }
+    var openInGmail: String { get }
+    var refresh: String { get }
+    var addAccount: String { get }
+    var allAccountsCommand: String { get }
+    var commandOrName: String { get }
+    var typeToCreate: String { get }
+
+    var noAccounts: String { get }
+    var commandsButton: String { get }
+    var sidebarButton: String { get }
+    var treatAsLabel: String { get }
+    var treatAsFolder: String { get }
+    var signIn: String { get }
+    var cancel: String { get }
+    var threads: String { get }
+
+    var list: String { get }
+    var folder: String { get }
+    var noSubject: String { get }
+    var selectedHelp: String { get }
+    var draft: String { get }
+    var loadingBody: String { get }
+    var imagesBlocked: String { get }
+    var showImages: String { get }
+
+    var bodyFailed: String { get }
+    var demoTitle: String { get }
+    var demoText: String { get }
+    var oauthMissing: String { get }
+    var loginFailed: String { get }
+
+    var menuAddAccount: String { get }
+    var menuHide: String { get }
+    var menuQuit: String { get }
+    var menuEdit: String { get }
+    var menuCut: String { get }
+    var menuCopy: String { get }
+    var menuPaste: String { get }
+    var menuSelectAll: String { get }
+    var menuWindow: String { get }
+    var menuMinimize: String { get }
+    var menuClose: String { get }
+
+    func nothingIn(_ title: String) -> String
+    func to(_ names: String) -> String
+    func cc(_ names: String) -> String
+    func messages(_ count: Int) -> String
+    func earlierMessages(_ count: Int) -> String
+    func accountsTogether(_ count: Int) -> String
+    func account(_ name: String) -> String
+    func accountNamed(_ name: String) -> String
+    func accountCommand(_ name: String) -> String
+    func signedOut(_ name: String) -> String
+    func signedOutTip(_ name: String) -> String
+    func moreRows(_ count: Int) -> String
+    func collapse(_ name: String) -> String
+    func databaseError(_ error: String) -> String
+    func syncing(_ count: Int) -> String
+    func archived(_ count: Int) -> String
+    func moved(to name: String, _ count: Int) -> String
+    func added(_ name: String, _ count: Int) -> String
+    func removed(_ name: String, _ count: Int) -> String
+    func goTo(_ title: String) -> String
+    func searchFor(_ query: String) -> String
+    func create(_ name: String) -> String
+    func selected(_ count: Int) -> String
+    func inManyFolders(_ count: Int) -> String
+    func syncFailed(_ account: String, _ error: String) -> String
+    func labelFailed(_ name: String, _ error: String) -> String
+    func createFile(_ path: String) -> String
+    func dayMonth(_ day: Int, _ month: Int) -> String
+    func fullDate(_ day: Int, _ month: Int, _ year: Int) -> String
+    func weekday(_ number: Int) -> String
+}

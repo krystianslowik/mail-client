@@ -149,7 +149,7 @@ final class RootView: NSView {
                       font: Theme.font(13), color: Theme.ink)
         }
         if current.canUndo {
-            let button = Buttons.make("Cofnij", key: "Z") { [model] in model.undo() }
+            let button = Buttons.make(model.text.undo, key: "Z") { [model] in model.undo() }
             button.frame.origin = NSPoint(x: 340 - button.frame.width - 10, y: 10)
             toast.addSubview(button)
             toastButton = button
