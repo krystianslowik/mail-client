@@ -77,7 +77,7 @@ def side(t, o):
     else:
         cells = ''
         for name, icon, n in g.SPLITS[:3]:
-            on = name == 'Klienci'
+            on = name == 'Klienci' and not o.get('nav')
             cells += (f'<div data-m="tile" style="flex:1;min-width:0;height:{TILE}px;display:flex;flex-direction:column;justify-content:space-between;box-sizing:border-box;border-radius:{PANEL_R - PAD}px;padding:{PAD}px;'
                       f'background:{t["cur"] if on else t["f0"]};box-shadow:{t["sh"] if on else "none"}">'
                       f'<div style="display:flex;justify-content:space-between;align-items:center;height:18px"><span data-ax="{"L" if name == "Klienci" else ""}" style="display:flex">{ico(icon)}</span>'
@@ -97,7 +97,7 @@ def side(t, o):
                  f'<span style="flex:1;min-width:0">{text}</span><span style="flex:none;height:28px;display:flex;align-items:center;padding:0 12px;border-radius:8px;background:{t["f1"]};font-weight:600">{action}</span></div>')
     if not built:
         foot += (f'<div style="display:flex;flex-direction:column;gap:{ROW_GAP}px;flex:none;padding-top:{PAD}px;border-top:1px solid {t["line"]}">'
-                 + row(t, 'Reguły', ico('rules')) + row(t, 'Do przejrzenia', ico('review'), 2) + '</div>')
+                 + row(t, 'Reguły', ico('rules'), sel=o.get('nav') == 'rules') + row(t, 'Do przejrzenia', ico('review'), 2, sel=o.get('nav') == 'review') + '</div>')
     fade = '-webkit-mask-image:linear-gradient(#000 calc(100% - 24px),transparent);' if o.get('overflow') else ''
     panel = (f'<div data-m="panel" style="width:{PANEL}px;flex:none;display:flex;flex-direction:column;box-sizing:border-box;padding:{PAD}px;border-radius:{PANEL_R}px;background:{t["f0"]}">'
              + title + f'<div data-m="scroll" data-fade="{1 if fade else 0}" style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:{ROW_GAP}px;{fade}">{body}</div>' + foot + '</div>')
