@@ -198,12 +198,15 @@ public final class MailStore: Sendable {
                 SELECT label_id FROM effective_label WHERE account_id = ? AND message_id = ?
                 """, arguments: [accountID, id])
             let date: Double = row["date"]
-            return Message(id: row["id"], threadID: row["thread_id"], date: Date(timeIntervalSince1970: date),
+            var message = Message(id: row["id"], threadID: row["thread_id"], date: Date(timeIntervalSince1970: date),
                            subject: row["subject"], snippet: row["snippet"], labelIDs: labels,
                            participants: participants, messageIDHeader: row["message_id_header"],
                            references: row["reference_ids"], listID: row["list_id"],
                            listUnsubscribe: row["list_unsubscribe"], bodyText: row["body_text"],
                            bodyHTML: row["body_html"], attachments: attachments)
+            message.autoSubmitted = row["auto_submitted"]
+            message.precedence = row["precedence"]
+            return message
         }
     }
 
@@ -211,18 +214,19 @@ public final class MailStore: Sendable {
         // A metadata-only refetch must not erase a stored body.
         let rowID = try Int64.fetchOne(db, sql: """
             INSERT INTO message (account_id, id, thread_id, date, subject, snippet, message_id_header,
-              reference_ids, list_id, list_unsubscribe, body_text, body_html, generation)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              reference_ids, list_id, list_unsubscribe, body_text, body_html, generation, auto_submitted, precedence)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(account_id, id) DO UPDATE SET thread_id = excluded.thread_id, date = excluded.date,
               subject = excluded.subject, snippet = excluded.snippet,
               message_id_header = excluded.message_id_header, reference_ids = excluded.reference_ids,
               list_id = excluded.list_id, list_unsubscribe = excluded.list_unsubscribe,
               body_text = COALESCE(excluded.body_text, body_text),
-              body_html = COALESCE(excluded.body_html, body_html), generation = excluded.generation
+              body_html = COALESCE(excluded.body_html, body_html), generation = excluded.generation,
+              auto_submitted = excluded.auto_submitted, precedence = excluded.precedence
             RETURNING rowid
             """, arguments: [accountID, m.id, m.threadID, m.date.timeIntervalSince1970, m.subject, m.snippet,
                              m.messageIDHeader, m.references, m.listID, m.listUnsubscribe, m.bodyText,
-                             m.bodyHTML, generation])!
+                             m.bodyHTML, generation, m.autoSubmitted, m.precedence])!
         try db.execute(sql: "DELETE FROM participant WHERE account_id = ? AND message_id = ?",
                        arguments: [accountID, m.id])
         for (role, addresses) in m.participants {

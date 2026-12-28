@@ -27,6 +27,14 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
     var intercept: ((String) -> Int?)?
     /// Runs before a request is answered; may mutate the mailbox.
     var before: ((String) -> Void)?
+    /// The request is carried out, then the connection drops before the answer.
+    var loseAnswer: ((String) -> Bool)?
+    /// Draft id to the id of its current message.
+    var drafts: [String: String] = [:]
+    /// Raw messages that went out, in order.
+    var sent: [String] = []
+    private var raws: [String: String] = [:]
+    private var counter = 0
 
     func deliver(_ m: Mail) {
         mail[m.id] = m
@@ -46,7 +54,55 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
     }
 
     func send(_ request: HTTPRequest) async throws -> HTTPResponse {
-        lock.withLock { handle(request) }
+        let (response, lost) = lock.withLock {
+            let response = handle(request)
+            return (response, loseAnswer?(request.method + " " + (requests.last ?? "")) == true)
+        }
+        if lost { throw URLError(.networkConnectionLost) }
+        return response
+    }
+
+    private func draft(_ request: HTTPRequest, _ path: String) -> HTTPResponse {
+        let segments = path.split(separator: "/").map(String.init)
+        if request.method == "GET", segments.count == 1 {
+            return json(["drafts": drafts.sorted { $0.key < $1.key }.map { ["id": $0.key, "message": ["id": $0.value]] }])
+        }
+        if path == "/drafts/send" {
+            let id = try! JSONDecoder().decode([String: String].self, from: request.body!)["id"]!
+            guard let message = drafts.removeValue(forKey: id), let old = mail[message] else { return json([:], 404) }
+            sent.append(raws[message]!)
+            delete(message)
+            counter += 1
+            let out = "sent-\(counter)"
+            raws[out] = raws[message]
+            deliver(Mail(id: out, thread: old.thread, labels: ["SENT"], body: old.body))
+            return json(["id": out, "threadId": old.thread])
+        }
+        let id = segments.count > 1 ? segments[1] : nil
+        if let id, drafts[id] == nil { return json([:], 404) }
+        switch request.method {
+        case "GET": return json(["id": id!, "message": ["id": drafts[id!]!]])
+        case "DELETE":
+            delete(drafts.removeValue(forKey: id!)!)
+            return HTTPResponse(status: 204)
+        default:
+            let body = String(decoding: request.body!, as: UTF8.self)
+            let start = body.range(of: "Content-Type: message/rfc822\r\n\r\n")!.upperBound
+            let end = body.range(of: "\r\n--upload-", options: .backwards)!.lowerBound
+            let raw = String(body[start..<end])
+            counter += 1
+            let message = "draft-msg-\(counter)"
+            let draftID = id ?? "r\(counter)"
+            let previous = drafts[draftID]
+            let thread = previous.flatMap { mail[$0]?.thread }
+                ?? body.range(of: #"(?<="threadId":")[^"]+"#, options: .regularExpression).map { String(body[$0]) }
+                ?? "thread-\(counter)"
+            if let previous { delete(previous) }
+            drafts[draftID] = message
+            raws[message] = raw
+            deliver(Mail(id: message, thread: thread, labels: ["DRAFT"], body: "szkic"))
+            return json(["id": draftID, "message": ["id": message, "threadId": thread]])
+        }
     }
 
     private func handle(_ request: HTTPRequest) -> HTTPResponse {
@@ -55,17 +111,23 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
         if parts.host == "oauth2.googleapis.com" {
             return revoked ? json(["error": "invalid_grant"], 400) : json(["access_token": "a", "expires_in": 3600])
         }
-        let path = String(parts.path.dropFirst("/gmail/v1/users/me".count))
+        let path = String(parts.path.replacingOccurrences(of: "/upload", with: "").dropFirst("/gmail/v1/users/me".count))
         requests.append(path + (parts.query.map { "?" + $0 } ?? ""))
         before?(requests.last!)
         if let status = intercept?(requests.last!) { return HTTPResponse(status: status, body: Data("error".utf8)) }
+        if path.hasPrefix("/drafts") { return draft(request, path) }
         switch path {
         case "/profile": return json(["emailAddress": "me@example.com", "historyId": String(historyID)])
         case "/labels": return json(["labels": [["id": "INBOX", "name": "INBOX", "type": "system"],
                                                ["id": "Label_1", "name": "engagements-fde/Acme", "type": "user"]]])
         case "/messages":
             var ids = mail.keys.sorted()
-            if query["q"] != nil { ids = ids.filter { mail[$0]!.recent } }
+            if let q = query["q"], q.hasPrefix("rfc822msgid:") {
+                let wanted = q.dropFirst("rfc822msgid:".count).prefix { $0 != " " }
+                ids = ids.filter { mail[$0]!.labels.contains("SENT") && raws[$0]?.contains("Message-ID: " + wanted) == true }
+            } else if query["q"] != nil {
+                ids = ids.filter { mail[$0]!.recent }
+            }
             let start = Int(query["pageToken"] ?? "0") ?? 0
             var result: [String: Any] = ["messages": ids.dropFirst(start).prefix(pageSize).map { ["id": $0] }]
             if start + pageSize < ids.count { result["nextPageToken"] = String(start + pageSize) }

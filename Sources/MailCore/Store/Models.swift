@@ -47,6 +47,9 @@ public struct Message: Sendable, Equatable {
     public var references: String
     public var listID: String
     public var listUnsubscribe: String
+    /// Mark machine-sent mail; rules read them.
+    public var autoSubmitted: String = ""
+    public var precedence: String = ""
     /// nil when only metadata was fetched.
     public var bodyText: String?
     public var bodyHTML: String?

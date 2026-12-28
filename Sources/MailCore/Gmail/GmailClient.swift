@@ -19,6 +19,7 @@ public struct GmailClient: Sendable {
     let tokens: any AccessTokenProvider
     let sleep: @Sendable (Double) async throws -> Void
     private let base = "https://gmail.googleapis.com/gmail/v1/users/me"
+    private let uploadBase = "https://gmail.googleapis.com/upload/gmail/v1/users/me"
 
     public init(transport: any HTTPTransport, tokens: any AccessTokenProvider,
                 sleep: @escaping @Sendable (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
@@ -89,6 +90,52 @@ public struct GmailClient: Sendable {
         return MailLabel(id: created.id, name: created.name, isSystem: false, kind: .label)
     }
 
+    // MARK: Drafts
+
+    struct DraftRef: Decodable, Sendable {
+        var id: String
+        var message: Ref
+        struct Ref: Decodable, Sendable { var id: String; var threadId: String? }
+    }
+    struct DraftList: Decodable { var drafts: [DraftRef]?; var nextPageToken: String? }
+
+    /// Creates the draft, or replaces the message of an existing one (which gets a new message id).
+    /// Never repeated after a server error: a repeated create would leave two drafts.
+    func saveDraft(id: String?, raw: Data, threadID: String?) async throws -> DraftRef {
+        var metadata: [String: Any] = [:]
+        if let threadID { metadata["threadId"] = threadID }
+        let boundary = "upload-\(UUID().uuidString)"
+        var body = Data("--\(boundary)\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".utf8)
+        body += try JSONSerialization.data(withJSONObject: ["message": metadata])
+        body += Data("\r\n--\(boundary)\r\nContent-Type: message/rfc822\r\n\r\n".utf8)
+        body += raw
+        body += Data("\r\n--\(boundary)--".utf8)
+        let data = try await perform(id == nil ? "POST" : "PUT", uploadBase + "/drafts" + (id.map { "/" + $0 } ?? "")
+            + "?uploadType=multipart", body, contentType: "multipart/related; boundary=\(boundary)",
+            repeatable: id != nil)
+        return try JSONDecoder().decode(DraftRef.self, from: data)
+    }
+
+    /// Sends once. Any error other than a clear refusal leaves it unknown whether the mail went out.
+    func sendDraft(id: String) async throws {
+        _ = try await perform("POST", base + "/drafts/send", try JSONEncoder().encode(["id": id]), repeatable: false)
+    }
+
+    func draftExists(_ id: String) async throws -> Bool {
+        do {
+            _ = try await perform("GET", base + "/drafts/\(id)?format=minimal", nil)
+            return true
+        } catch GmailError.notFound { return false }
+    }
+
+    func deleteDraft(_ id: String) async throws {
+        _ = try await perform("DELETE", base + "/drafts/\(id)", nil)
+    }
+
+    func drafts(pageToken: String?) async throws -> DraftList {
+        try await get("/drafts", [("maxResults", "100")] + (pageToken.map { [("pageToken", $0)] } ?? []))
+    }
+
     private func get<T: Decodable>(_ path: String, _ query: [(String, String)] = []) async throws -> T {
         try await request("GET", path, query, nil)
     }
@@ -96,17 +143,25 @@ public struct GmailClient: Sendable {
     private func request<T: Decodable>(_ method: String, _ path: String, _ query: [(String, String)],
                                        _ body: Data?) async throws -> T {
         let suffix = query.isEmpty ? "" : "?" + formEncode(query)
-        guard let url = URL(string: base + path + suffix) else { throw GmailError.badRequest(path) }
+        return try JSONDecoder().decode(T.self, from: try await perform(method, base + path + suffix, body))
+    }
+
+    /// One call with token refresh and backoff. Returns the body, which may be empty.
+    /// `repeatable: false` is for calls that must not run twice: only a rate limit is retried.
+    private func perform(_ method: String, _ address: String, _ body: Data?,
+                         contentType: String = "application/json", repeatable: Bool = true) async throws -> Data {
+        guard let url = URL(string: address) else { throw GmailError.badRequest(address) }
         var attempt = 0
         var refreshed = false
         while true {
             var headers = ["Authorization": "Bearer \(try await tokens.accessToken())"]
-            if body != nil { headers["Content-Type"] = "application/json" }
+            if body != nil { headers["Content-Type"] = contentType }
             let response = try await transport.send(HTTPRequest(method: method, url: url, headers: headers, body: body))
             let text = String(decoding: response.body.prefix(2000), as: UTF8.self)
+            let limited = response.status == 429 || (response.status == 403 && text.contains("ateLimitExceeded"))
             switch response.status {
             case 200..<300:
-                return try JSONDecoder().decode(T.self, from: response.body)
+                return response.body
             case 401 where !refreshed:
                 refreshed = true
                 await tokens.invalidate()
@@ -114,8 +169,7 @@ public struct GmailClient: Sendable {
                 throw GmailError.notFound
             case 400:
                 throw GmailError.badRequest(text)
-            case _ where [429, 500, 502, 503, 504].contains(response.status)
-                || (response.status == 403 && text.contains("ateLimitExceeded")):
+            case _ where limited || (repeatable && [500, 502, 503, 504].contains(response.status)):
                 attempt += 1
                 guard attempt <= 6 else { throw GmailError.http(response.status, text) }
                 let advised = response.headers["retry-after"].flatMap(Double.init)

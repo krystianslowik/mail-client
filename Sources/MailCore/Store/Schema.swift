@@ -187,6 +187,47 @@ enum Schema {
             try db.execute(sql: "INSERT INTO thread_dirty SELECT DISTINCT account_id, thread_id FROM message")
             try ThreadIndex.flush(db)
         }
+        migrator.registerMigration("v5") { db in
+            try db.execute(sql: """
+            ALTER TABLE message ADD COLUMN auto_submitted TEXT NOT NULL DEFAULT '';
+            ALTER TABLE message ADD COLUMN precedence TEXT NOT NULL DEFAULT '';
+            -- Mail being written. Local content wins over Gmail while version > synced_version.
+            CREATE TABLE draft (
+              id TEXT PRIMARY KEY,
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              thread_id TEXT,
+              recipients TEXT NOT NULL,
+              subject TEXT NOT NULL,
+              body TEXT NOT NULL,
+              quote TEXT NOT NULL,
+              in_reply_to TEXT NOT NULL,
+              reference_ids TEXT NOT NULL,
+              rfc_message_id TEXT NOT NULL,
+              gmail_draft_id TEXT,
+              gmail_message_id TEXT,
+              state TEXT NOT NULL DEFAULT 'editing',
+              send_at REAL,
+              claimed_at REAL,
+              error TEXT,
+              version INTEGER NOT NULL DEFAULT 1,
+              synced_version INTEGER NOT NULL DEFAULT 0,
+              updated REAL NOT NULL
+            );
+            CREATE TABLE draft_attachment (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              draft_id TEXT NOT NULL REFERENCES draft(id) ON DELETE CASCADE,
+              filename TEXT NOT NULL,
+              mime_type TEXT NOT NULL,
+              data BLOB NOT NULL
+            );
+            -- Discarded drafts that Gmail still has.
+            CREATE TABLE draft_deletion (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              gmail_draft_id TEXT NOT NULL,
+              PRIMARY KEY (account_id, gmail_draft_id)
+            );
+            """)
+        }
         return migrator
     }
 }

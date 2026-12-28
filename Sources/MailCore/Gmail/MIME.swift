@@ -52,6 +52,9 @@ enum MIME {
             messageIDHeader: header("Message-ID"), references: header("References"),
             listID: header("List-Id"), listUnsubscribe: header("List-Unsubscribe"))
 
+        message.autoSubmitted = header("Auto-Submitted")
+        message.precedence = header("Precedence")
+
         guard includeBody, let payload else { return message }
         var plain: [String] = [], html: [String] = []
         var queue = [payload]

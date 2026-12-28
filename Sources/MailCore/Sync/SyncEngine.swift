@@ -14,9 +14,12 @@ public actor SyncEngine {
     private let client: GmailClient
     private let pageSize: Int
     private let parallel = 8
+    private let now: @Sendable () -> Date
 
     public init(accountID: String, store: MailStore, client: GmailClient, pageSize: Int = 100,
-                progress: @escaping @Sendable (Progress) -> Void = { _ in }) {
+                progress: @escaping @Sendable (Progress) -> Void = { _ in },
+                now: @escaping @Sendable () -> Date = Date.init) {
+        self.now = now
         self.progress = progress
         self.accountID = accountID
         self.store = store
@@ -55,6 +58,7 @@ public actor SyncEngine {
         do {
             try store.saveLabels(accountID, try await client.labels())
             try await push()
+            try await Outbox(accountID: accountID, store: store, client: client, now: now).run()
             try await pull()
             try store.setNeedsLogin(accountID, false)
         } catch AuthError.reauthorizationRequired {
@@ -159,6 +163,7 @@ public actor SyncEngine {
         for raw in try await raw(Array(known), format: .minimal) { labels[raw.id] = Set(raw.labelIds ?? []) }
         let gone = known.subtracting(labels.keys)
         try store.applyChanges(accountID, upserts: new, labels: labels, deleted: deleted.union(gone), historyID: latest)
+        try store.dropStaleDrafts(accountID, deletedMessages: deleted.union(gone))
     }
 
     private func fetch(_ ids: [String], format: GmailClient.Format) async throws -> [Message] {
