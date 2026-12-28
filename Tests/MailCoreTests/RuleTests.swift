@@ -248,3 +248,24 @@ struct SplitTests {
         #expect(try threads(clients.id) == ["t4"])
     }
 }
+
+struct ResortTests {
+    @Test func aSortThatWasCutShortIsFinishedLater() throws {
+        let store = try MailStore()
+        try store.addAccount(id: "a", email: "me@acme.example")
+        try store.save("a", Message(id: "1", threadID: "t", date: Date(), subject: "Faktura", snippet: "",
+                                    labelIDs: ["INBOX"], participants: [:], bodyText: "", bodyHTML: nil, attachments: []))
+        try store.save(Split(id: "s", name: "Faktury", conditions: [Condition(.subject, "faktura")]))
+        // As if the app had quit between the change and the sort.
+        try store.write { db in
+            try db.execute(sql: "UPDATE thread SET split = NULL; INSERT INTO resort DEFAULT VALUES")
+        }
+        #expect(try store.threads(split: "s").isEmpty)
+        try store.resortIfNeeded()
+        #expect(try store.threads(split: "s").count == 1)
+        try store.write { db in try db.execute(sql: "UPDATE thread SET split = NULL") }
+        try store.resortIfNeeded()
+        #expect(try store.threads(split: "s").isEmpty, "no mark, nothing to do")
+    }
+}
+

@@ -53,7 +53,24 @@ extension MailStore {
 
     public func splits() throws -> [Split] { try db.read { db in try list("split", db) } }
 
-    /// Sorts the inbox again, a few threads per transaction so actions are not held up. Not for the main thread.
+    /// Changes the splits and notes in the same transaction that the inbox has to be sorted again.
+    private func changeSplits(_ change: (Database) throws -> Void) throws {
+        try write { db in
+            try change(db)
+            try db.execute(sql: "INSERT INTO resort DEFAULT VALUES")
+        }
+        try resortIfNeeded()
+    }
+
+    /// Finishes a sort that was not finished, for one because the app quit. Not for the main thread.
+    public func resortIfNeeded() throws {
+        // A change made while this runs leaves a later mark, which stays.
+        guard let mark = try db.read({ db in try Int.fetchOne(db, sql: "SELECT MAX(id) FROM resort") }) else { return }
+        try resplit()
+        try write { db in try db.execute(sql: "DELETE FROM resort WHERE id <= ?", arguments: [mark]) }
+    }
+
+    /// Sorts the inbox again, a few threads per transaction so actions are not held up.
     private func resplit() throws {
         let keys = try db.read { db in
             try Row.fetchAll(db, sql: """
@@ -71,18 +88,15 @@ extension MailStore {
     }
 
     public func save(_ split: Split) throws {
-        try write { db in try Self.save(db, "split", id: split.id, body: split) }
-        try resplit()
+        try changeSplits { db in try Self.save(db, "split", id: split.id, body: split) }
     }
 
     public func deleteSplit(_ id: String) throws {
-        try write { db in try db.execute(sql: "DELETE FROM split WHERE id = ?", arguments: [id]) }
-        try resplit()
+        try changeSplits { db in try db.execute(sql: "DELETE FROM split WHERE id = ?", arguments: [id]) }
     }
 
     public func moveSplit(_ id: String, by delta: Int) throws {
-        try write { db in try Self.shift(db, "split", id: id, by: delta) }
-        try resplit()
+        try changeSplits { db in try Self.shift(db, "split", id: id, by: delta) }
     }
 
     /// Inbox threads of one split, newest first. `Split.rest` is what no split takes.

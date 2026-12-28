@@ -7,6 +7,18 @@ enum Why {
     static func show(_ model: MailModel, from anchor: NSView) {
         let popover = NSPopover()
         popover.behavior = .transient
+        let column = column(model) { [weak popover] in popover?.close() }
+        let size = NSSize(width: 360, height: column.height(for: 360))
+        column.frame = NSRect(origin: .zero, size: size)
+        let controller = NSViewController()
+        controller.view = column
+        popover.contentViewController = controller
+        popover.contentSize = size
+        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
+    }
+
+    /// What the popover shows.
+    static func column(_ model: MailModel, close: @escaping () -> Void) -> Column {
         let column = Column()
         column.insets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
         column.add(Paragraph.make(model.text.whyTitle, size: 13, weight: .semibold))
@@ -16,14 +28,14 @@ enum Why {
         }
         var buttons: [Fixed] = []
         if let id = model.whyLines.last(where: { $0.ruleID != nil })?.ruleID, model.rules.contains(where: { $0.id == id }) {
-            buttons.append(Buttons.make(model.text.openRule, kind: .quiet) { [weak popover] in
-                popover?.close()
+            buttons.append(Buttons.make(model.text.openRule, kind: .quiet) {
+                close()
                 model.showRules(id)
             })
         }
         if model.canUndoRule {
-            buttons.append(Buttons.make(model.text.undoRule) { [weak popover] in
-                popover?.close()
+            buttons.append(Buttons.make(model.text.undoRule) {
+                close()
                 model.undoRule()
             })
         }
@@ -40,12 +52,6 @@ enum Why {
             buttons.forEach(row.addSubview)
             column.add(row, gap: 12)
         }
-        let size = NSSize(width: 360, height: column.height(for: 360))
-        column.frame = NSRect(origin: .zero, size: size)
-        let controller = NSViewController()
-        controller.view = column
-        popover.contentViewController = controller
-        popover.contentSize = size
-        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
+        return column
     }
 }

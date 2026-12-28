@@ -57,7 +57,11 @@ extension MailModel {
                 Condition(.automated), Condition(.from, "noreply"), Condition(.from, "no-reply"),
                 Condition(.from, "notifications@"),
             ], symbol: 3))
-            try store.save(Split(name: text.internalSplit, conditions: [Condition(.internalOnly)], symbol: 1, pinned: true))
+            // Without a company address nothing is internal, and the inbox would open on an empty split.
+            if try store.accounts().contains(where: { !Facts.isPublicAddress($0.email) }) {
+                try store.save(Split(name: text.internalSplit, conditions: [Condition(.internalOnly)], symbol: 1,
+                                     pinned: true))
+            }
         }
         reload()
     }
@@ -87,12 +91,15 @@ extension MailModel {
     }
 
     public func edit(rule id: String) {
+        // Choosing the one that is open must not throw away what was typed.
+        guard editingRule?.id != id else { return }
         editorProblem = nil
         editor = .rules(rules.first { $0.id == id }, trial: nil)
         onChange()
     }
 
     public func edit(split id: String) {
+        guard editingSplit?.id != id else { return }
         editorProblem = nil
         editor = .splits(splits.first { $0.id == id })
         onChange()
@@ -114,9 +121,10 @@ extension MailModel {
     public func updateRule(quiet: Bool = false, _ change: (inout Rule) -> Void) {
         guard var rule = editingRule else { return }
         change(&rule)
-        // A result for the old conditions would mislead.
+        // A result for the old conditions would mislead, so it goes, typed or not.
+        let stale = trial != nil
         editor = .rules(rule, trial: nil)
-        if !quiet { onChange() }
+        if !quiet || stale { onChange() }
     }
 
     public func updateSplit(quiet: Bool = false, _ change: (inout Split) -> Void) {
@@ -213,7 +221,11 @@ extension MailModel {
         guard var rule = rules.first(where: { $0.id == id }) else { return }
         rule.enabled.toggle()
         attempt { try store.save(rule) }
-        if editingRule?.id == id { editor = .rules(rule, trial: nil) }
+        // The switch changes only itself, not what is being typed.
+        if var draft = editingRule, draft.id == id {
+            draft.enabled = rule.enabled
+            editor = .rules(draft, trial: trial)
+        }
         reload()
     }
 
@@ -298,7 +310,16 @@ extension MailModel {
         history.last { $0.source == .rule && !($0.added.isEmpty && $0.removed.isEmpty) }
     }
 
-    public var canUndoRule: Bool { lastByRule != nil }
+    /// False once there is nothing left of what the rule did.
+    public var canUndoRule: Bool {
+        guard let entry = lastByRule, let key = cursor, let labels = try? store.labels(key.accountID) else { return false }
+        let present = messages.reduce(into: Set<String>()) { $0.formUnion($1.labelIDs) }
+        func has(_ name: String) -> Bool {
+            name == "INBOX" ? present.contains(name)
+                : labels.contains { MailLabel.sameName($0.name, name) && present.contains($0.id) }
+        }
+        return entry.added.contains(where: has) || !entry.removed.allSatisfy(has)
+    }
 
     public func undoRule() {
         guard let entry = lastByRule else { return }

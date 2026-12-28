@@ -26,7 +26,6 @@ final class EditorView: NSView, FormHost {
     private struct FormSignature: Equatable {
         var id: String
         var shape: [String]
-        var trial: [ThreadKey]?
         var problem: String?
         var language: Language
         var compact: Bool
@@ -43,6 +42,9 @@ final class EditorView: NSView, FormHost {
     private let scroller = Scroller()
     private var listSignature: ListSignature?
     private var formSignature: FormSignature?
+    /// nil before the first fill of a new form.
+    private var shownTrial: RuleTrial??
+    private let trialColumn = Column()
     var actions: [ControlAction] = []
     private var listActions: [ControlAction] = []
     private(set) var headerControls: [NSView] = []
@@ -106,11 +108,17 @@ final class EditorView: NSView, FormHost {
         if let split = model.editingSplit {
             shape += split.conditions.map(\.kind) + ["\(split.any)", "\(split.symbol)", "\(split.pinned)"]
         }
-        let form = FormSignature(id: selected, shape: shape, trial: model.trial?.matches, problem: model.editorProblem,
+        let form = FormSignature(id: selected, shape: shape, problem: model.editorProblem,
                                  language: model.language, compact: compact)
         if form != formSignature {
             formSignature = form
             updateForm()
+            shownTrial = nil
+        }
+        // Apart from the form: a result comes and goes while a field is being typed in.
+        if model.editingRule != nil && shownTrial != .some(model.trial) {
+            shownTrial = .some(model.trial)
+            updateTrial()
         }
         needsLayout = true
     }
@@ -284,9 +292,16 @@ final class EditorView: NSView, FormHost {
         }]), gap: 8)
 
         column.add(buttonRow([Buttons.make(text.tryRule) { [model] in model.tryRule() }]), gap: 16)
+        column.add(trialColumn)
+        if model.rules.contains(where: { $0.id == rule.id }) { column.add(footer(text.deleteRule), gap: 24) }
+    }
+
+    private func updateTrial() {
+        let text = model.text
+        trialColumn.removeAll()
         if let trial = model.trial {
-            column.add(Paragraph.make(text.trialResult(trial.matches.count, checked: trial.checked, unknown: trial.unknown),
-                                      size: 12, weight: .semibold, color: Theme.ink2), gap: 16)
+            trialColumn.add(Paragraph.make(text.trialResult(trial.matches.count, checked: trial.checked, unknown: trial.unknown),
+                                           size: 12, weight: .semibold, color: Theme.ink2), gap: 16)
             let hits = trial.matches.prefix(8).map { key -> Fixed in
                 let hit = model.trialRow(key)
                 return Fixed.drawing(40) { bounds in
@@ -298,12 +313,12 @@ final class EditorView: NSView, FormHost {
                 }
             }
             if !hits.isEmpty {
-                column.add(group(Array(hits)), gap: 8)
-                column.add(buttonRow([Buttons.make(text.applyToOld(trial.matches.count)) { [model] in model.applyToOld() }]),
-                           gap: 12)
+                trialColumn.add(group(Array(hits)), gap: 8)
+                trialColumn.add(buttonRow([Buttons.make(text.applyToOld(trial.matches.count)) { [model] in model.applyToOld() }]),
+                                gap: 12)
             }
         }
-        if model.rules.contains(where: { $0.id == rule.id }) { column.add(footer(text.deleteRule), gap: 24) }
+        scroller.relayout()
     }
 
     private func splitForm(_ split: Split, _ column: Column) {

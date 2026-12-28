@@ -84,4 +84,39 @@ struct EditorTests {
         #expect(h.model.whyLines.last?.title.contains("ty: zarchiwizowane") == true)
         #expect(!h.model.canUndoRule)
     }
+
+    @Test func theOpenRuleKeepsWhatWasTyped() throws {
+        let h = try Harness()
+        h.model.showRules()
+        h.model.newRule()
+        h.model.updateRule(quiet: true) {
+            $0.name = "Norwid"
+            $0.conditions = [Condition(.subject, "Norwid")]
+            $0.actions = [RuleAction(.archive)]
+        }
+        h.model.saveEditor()
+        let id = h.model.rules[0].id
+        h.model.updateRule(quiet: true) { $0.name = "Norwid 2" }
+        h.model.edit(rule: id)
+        h.model.toggleRule(id)
+        #expect(h.model.editingRule?.name == "Norwid 2" && h.model.editingRule?.enabled == false)
+        #expect(h.model.rules[0].name == "Norwid" && !h.model.rules[0].enabled)
+        #expect(h.model.mailboxRows.allSatisfy { !$0.selected })
+    }
+
+    @Test func undoingARuleIsOfferedOnce() throws {
+        let h = try Harness()
+        DemoMail.why(h.model)
+        #expect(h.model.canUndoRule)
+        h.model.undoRule()
+        #expect(!h.model.canUndoRule)
+    }
+
+    @Test func aPublicAddressGetsNoInternalSplit() throws {
+        let model = MailModel(store: try MailStore())
+        try model.store.addAccount(id: "a", email: "me@gmail.com")
+        model.reload()
+        model.seedSplits()
+        #expect(model.splits.count == 2 && model.mailbox == .split(Split.rest))
+    }
 }

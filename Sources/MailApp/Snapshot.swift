@@ -13,6 +13,8 @@ enum Snapshot {
         /// Applied after the content has loaded.
         var resize: NSSize?
         var language = Language.en
+        /// Shows the popover's content in the corner: a popover is a window of its own and is not captured.
+        var why = false
     }
 
     static let scenarios: [Scenario] = [
@@ -93,6 +95,7 @@ enum Snapshot {
             model.newRule()
             model.saveEditor()
         },
+        Scenario(name: "why", setup: { DemoMail.why($0) }, why: true),
         Scenario(name: "first-run") { model in
             for account in model.accounts { model.accountRemoved(account.id) }
         },
@@ -149,6 +152,14 @@ enum Snapshot {
                 controller.window.setContentSize(size)
                 controller.root.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .seconds(2))
+            }
+            if scenario.why {
+                let column = Why.column(model) {}
+                let box = Canvas.drawing { Draw.box($0, radius: 10, fill: Theme.panel) }
+                box.frame = NSRect(x: controller.root.bounds.width - 390, y: 60, width: 360, height: column.height(for: 360))
+                column.frame = box.bounds
+                box.addSubview(column)
+                controller.root.addSubview(box)
             }
             controller.root.layoutSubtreeIfNeeded()
             try await png(of: controller, to: folder.appendingPathComponent("\(scenario.name).png"))

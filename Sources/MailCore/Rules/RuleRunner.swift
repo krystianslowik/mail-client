@@ -219,7 +219,8 @@ extension MailStore {
         }
     }
 
-    func applyRule(_ rule: Rule, to key: ThreadKey, batch: String) throws -> [LabelChange] {
+    @discardableResult
+    public func applyRule(_ rule: Rule, to key: ThreadKey, batch: String = UUID().uuidString) throws -> [LabelChange] {
         try write { db in try Self.perform(db, key, [rule], batch: batch) }
     }
 }

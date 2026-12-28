@@ -245,6 +245,7 @@ enum Schema {
             try db.execute(sql: """
             CREATE TABLE rule (id TEXT PRIMARY KEY, position INTEGER NOT NULL, body TEXT NOT NULL);
             CREATE TABLE split (id TEXT PRIMARY KEY, position INTEGER NOT NULL, body TEXT NOT NULL);
+            CREATE TABLE resort (id INTEGER PRIMARY KEY AUTOINCREMENT);
             -- Messages that arrived, for the rules. A row stays when done, so a replayed history does nothing.
             CREATE TABLE rule_queue (
               account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,

@@ -74,6 +74,8 @@ final class AppController: NSObject, NSWindowDelegate {
         model.reload()
         installKeyboard()
         guard !demo else { return }
+        let store = model.store
+        model.background({ try store.resortIfNeeded() }) { [weak model] _ in model?.reload() }
         if model.notifications && !model.accounts.isEmpty { notifier.ask() }
         perform(.sync)
         timer = Task { [weak self] in

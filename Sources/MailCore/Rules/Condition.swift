@@ -56,6 +56,11 @@ public struct Facts: Sendable {
     }
 
     /// Domains anyone can have an address at; sharing one says nothing about being colleagues.
+    /// Whether everybody can get an address there, so sharing it says nothing about a company.
+    public static func isPublicAddress(_ email: String) -> Bool {
+        publicDomains.contains(email.split(separator: "@").last.map { $0.lowercased() } ?? "")
+    }
+
     static let publicDomains: Set<String> = [
         "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "icloud.com", "me.com",
         "proton.me", "protonmail.com", "wp.pl", "o2.pl", "onet.pl", "interia.pl", "op.pl", "gazeta.pl",

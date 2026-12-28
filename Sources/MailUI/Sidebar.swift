@@ -77,6 +77,7 @@ extension MailModel {
     }
 
     private func isSelected(_ box: Mailbox) -> Bool {
+        guard editor == nil else { return false }
         guard search == nil else { return false }
         if case .named(let a) = box, case .named(let b) = mailbox { return MailLabel.sameName(a, b) }
         return mailbox == box

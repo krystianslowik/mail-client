@@ -100,6 +100,17 @@ public enum DemoMail {
         return store
     }
 
+    /// A thread a rule has moved, open, for "why is this here".
+    @MainActor
+    public static func why(_ model: MailModel) {
+        rules(model)
+        guard let rule = model.rules.first(where: { $0.id == "invoices" }),
+              let key = (try? model.store.trial(rule))?.matches.first else { return }
+        _ = try? model.store.applyRule(rule, to: key)
+        model.go(to: .named("Faktury"))
+        model.open(key, byUser: false)
+    }
+
     /// The splits of the design, for the demo window and its pictures; tests start without any.
     @MainActor
     public static func splits(_ model: MailModel) {
