@@ -108,8 +108,9 @@ public enum DemoMail {
         let clients = Split(id: "clients", name: "Klienci", conditions: [Condition(.label, "engagements-fde")],
                             symbol: 0, pinned: true)
         try? model.store.save(clients)
-        try? model.store.moveSplit(clients.id, by: -model.splits.count)
         model.reload()
+        for _ in model.splits { try? model.store.moveSplit(clients.id, by: -1) }
+        model.go(to: .split(clients.id))
     }
 
     @MainActor

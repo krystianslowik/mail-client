@@ -270,7 +270,7 @@ extension MailModel {
     public func describe(_ condition: Condition) -> String {
         guard let field = condition.field else { return condition.kind }
         let name = text.conditionName(field)
-        return Condition.needsValue(field) ? "\(name) \(condition.value)" : name
+        return condition.value.isEmpty ? name : "\(name) \(condition.value)"
     }
 
     public var whyLines: [WhyLine] {

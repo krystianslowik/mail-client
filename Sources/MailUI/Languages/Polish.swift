@@ -200,7 +200,7 @@ struct Polish: Strings {
         case .toMe: "do mnie"
         case .subject: "temat zawiera"
         case .body: "treść zawiera"
-        case .attachment: "załącznik o nazwie"
+        case .attachment: "ma załącznik"
         case .list: "lista mailingowa"
         case .automated: "wysłane automatem"
         case .label: "etykieta"
@@ -216,7 +216,7 @@ struct Polish: Strings {
         }
     }
     func trialResult(_ matches: Int, checked: Int, unknown: Int) -> String { "Pasuje \(matches) z \(checked) sprawdzonych" + (unknown > 0 ? ", niewiadome: \(unknown)" : "") }
-    func applyToOld(_ count: Int) -> String { "Zastosuj do tych \(count)" }
+    func applyToOld(_ count: Int) -> String { "Zastosuj do pasujących (\(count))" }
     func ruleApplied(_ count: Int) -> String { "Reguła zastosowana: \(count)" }
     func ruleLine(_ name: String) -> String { "reguła „\(name)”" }
     func changeAdded(_ names: String) -> String { "dodała \(names)" }

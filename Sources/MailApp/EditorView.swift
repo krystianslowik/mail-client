@@ -386,10 +386,11 @@ final class EditorView: NSView, FormHost {
                            selected: condition.field.flatMap { fields.firstIndex(of: $0) } ?? 0,
                            label: model.text.ifLabel) { choose(fields[$0]) }
         var value: NSView?
-        if let field = condition.field, Condition.needsValue(field) {
+        // An attachment's name may be left empty, which means any attachment.
+        if let field = condition.field, Condition.needsValue(field) || field == .attachment {
             value = field == .label
                 ? combo(condition.value, names: model.offered(.label) + model.offered(.folder), changed: typed)
-                : self.field(condition.value, placeholder: "", label: model.text.conditionName(field), changed: typed, done: {})
+                : self.field(condition.value, placeholder: field == .attachment ? model.text.nameLabel : "", label: model.text.conditionName(field), changed: typed, done: {})
         }
         return pickRow(picker, value: value, remove: remove)
     }
