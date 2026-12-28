@@ -161,6 +161,8 @@ public enum Mailbox: Hashable, Sendable {
     case inbox, sent, drafts
     /// A folder or a label, matched by name so that "all accounts" can merge them.
     case named(String)
+    /// The inbox threads of one split, by its id.
+    case split(String)
 }
 
 /// What a local action actually changed, per message, so that undo is exact.

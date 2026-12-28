@@ -49,6 +49,8 @@ public enum Effect: Equatable, Sendable {
     /// Fetch the attachments of a forwarded message into the draft, then call `draftFilesChanged`.
     case copyAttachments(draftID: String, accountID: String, messageID: String)
     case open(URL)
+    /// Make the labels the rule names, apply it to these threads, then call `applied`.
+    case applyRule(Rule, [ThreadKey])
 }
 
 public struct OverlayRow: Equatable, Sendable {
@@ -79,6 +81,23 @@ public final class MailModel {
     public var reading: ReadingMode = .auto
     /// Settings cover the list and the thread while this is set.
     public internal(set) var settings: SettingsSection?
+    /// The rules or splits editor, in place of the list and the thread.
+    public internal(set) var editor: Editor?
+    public internal(set) var splits: [Split] = []
+    var splitUnread: [String: Int] = [:]
+    public internal(set) var rules: [Rule] = []
+    /// What changed the thread on screen, oldest first.
+    public internal(set) var history: [ChangeEntry] = []
+    /// Runs slow store work. The app moves it off the main thread.
+    public var background: (_ work: @escaping @Sendable () throws -> Void,
+                            _ done: @escaping @MainActor (Error?) -> Void) -> Void = { work, done in
+        do {
+            try work()
+            done(nil)
+        } catch {
+            done(error)
+        }
+    }
     public internal(set) var composer: Composer?
     /// How long a sent message can still be taken back.
     public var undoSeconds = 10
@@ -122,7 +141,7 @@ public final class MailModel {
     public private(set) var sidebarVisible = true
     /// Too narrow for a sidebar column: it opens as a drawer over the window instead.
     public private(set) var narrow = false
-    public private(set) var drawerOpen = false
+    public internal(set) var drawerOpen = false
     private var closedSections: Set<LabelKind> = []
     private var closedGroups: Set<String> = []
     private var showAllLabels = false
@@ -131,6 +150,8 @@ public final class MailModel {
     public internal(set) var threadInFront = false
     public private(set) var limit = 50
     private var lastChanges: [LabelChange] = []
+    /// What is wrong with the rule or split being saved.
+    public internal(set) var editorProblem: String?
     private var cursorBeforeAction: ThreadKey?
     private var labels: [String: [MailLabel]] = [:]
     private(set) var unreadByLabel: [String: Int] = [:]
@@ -156,6 +177,16 @@ public final class MailModel {
             for account in accounts { labels[account.id] = try store.labels(account.id) }
             unreadByLabel = try store.unreadCountsByLabel(accountID: scope)
             unreadInbox = try store.unreadThreadCount(accountID: scope)
+            splits = try store.splits()
+            splitUnread = try store.unreadCountsBySplit(accountID: scope)
+            rules = try store.rules()
+            // With splits, the inbox is shown as one of them.
+            switch mailbox {
+            case .inbox where !splits.isEmpty: mailbox = .split(homeSplit)
+            case .split(let id) where splits.isEmpty: mailbox = .inbox
+            case .split(let id) where id != Split.rest && !splits.contains { $0.id == id }: mailbox = .split(homeSplit)
+            default: break
+            }
             totalUnread = scope == nil ? unreadInbox : try store.unreadThreadCount(accountID: nil)
             drafts = try store.drafts(accountID: scope)
             if let search, !search.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -223,6 +254,7 @@ public final class MailModel {
         // A draft with a local copy is shown as that, not as a message.
         let own = Set(drafts.compactMap(\.gmailMessageID))
         messages = try cursor.map { try store.thread($0).filter { !own.contains($0.id) } } ?? []
+        history = try cursor.map { try store.history($0) } ?? []
         // Unread state at the moment of opening decides what starts expanded.
         for (index, message) in messages.enumerated() where expanded[message.id] == nil {
             expanded[message.id] = index == messages.count - 1 || message.labelIDs.contains("UNREAD")
@@ -303,10 +335,11 @@ public final class MailModel {
     }
 
     /// The whole window is the way in until there is an account.
-    public var firstRun: Bool { accounts.isEmpty && settings == nil }
+    public var firstRun: Bool { accounts.isEmpty && settings == nil && editor == nil }
 
     private func show() {
         settings = nil
+        editor = nil
         search = nil
         marked = []
         limit = 50
@@ -320,6 +353,8 @@ public final class MailModel {
         switch row.kind {
         case .group: if let target = row.target { go(to: target) } else { toggleGroup(row) }
         case .more: toggleMore()
+        case .rules: showRules()
+        case .splits: showSplits()
         default: if let target = row.target { go(to: target) }
         }
     }
@@ -418,6 +453,7 @@ public final class MailModel {
 
     public func showSettings(_ section: SettingsSection = .general) {
         closeComposer()
+        editor = nil
         settings = section
         overlay = nil
         onChange()
@@ -445,7 +481,9 @@ public final class MailModel {
     public func reveal(_ key: ThreadKey?) {
         closeComposer()
         select(account: nil)
-        go(to: .inbox)
+        // The inbox is shown split, so go to the split that holds the thread.
+        let split = splits.isEmpty ? nil : key.flatMap { try? store.split(of: $0) }
+        go(to: split.map(Mailbox.split) ?? .inbox)
         if let key, threads.contains(where: { $0.key == key }) { open(key) }
     }
 
@@ -535,6 +573,13 @@ public final class MailModel {
         cursor = cursorBeforeAction
         onEffect(.sync)
         reload()
+    }
+
+    /// Makes a change made elsewhere the one that undo takes back.
+    func remember(_ changes: [LabelChange]) {
+        lastChanges = changes
+        pendingSend = nil
+        cursorBeforeAction = cursor
     }
 
     public func dismissToast() {
@@ -662,8 +707,12 @@ public final class MailModel {
             (OverlayRow(title: text.refresh, shortcut: "⌘R"), { self.onEffect(.sync) }),
             (OverlayRow(title: text.addAccount), { self.onEffect(.addAccount) }),
             (OverlayRow(title: text.settings, shortcut: "⌘,"), { self.showSettings() }),
+            (OverlayRow(title: text.rulesTitle), { self.showRules() }),
+            (OverlayRow(title: text.splitsTitle), { self.showSplits() }),
         ]
-        let boxes: [(String, Mailbox)] = [(text.inbox, .inbox), (text.drafts, .drafts), (text.sent, .sent)]
+        let inboxes: [(String, Mailbox)] = splits.isEmpty ? [(text.inbox, .inbox)]
+            : (splits.map(\.id) + [Split.rest]).map { (splitName($0), .split($0)) }
+        let boxes: [(String, Mailbox)] = inboxes + [(text.drafts, .drafts), (text.sent, .sent)]
             + (names(.folder) + names(.label)).map { ($0, .named($0)) }
         for (title, box) in boxes {
             list.append((OverlayRow(title: text.goTo(title)), { self.go(to: box) }))
@@ -717,6 +766,7 @@ public final class MailModel {
         overlay = nil
         // A command acts on the mail, so the mail comes back into view.
         settings = nil
+        editor = nil
         entries[index].1()
         onChange()
     }
@@ -745,6 +795,16 @@ public final class MailModel {
             else { return false }
             return true
         }
+        if editor != nil && overlay == nil {
+            if command && key == .enter {
+                saveEditor()
+                return true
+            }
+            if !command && key == .escape {
+                closeEditor()
+                return true
+            }
+        }
         if command {
             switch key {
             case .character("k"):
@@ -772,7 +832,7 @@ public final class MailModel {
             return true
         }
         // Mail keys must not act on a list that is not on screen.
-        if settings != nil {
+        if settings != nil || editor != nil {
             guard key == .character("[") else { return false }
             toggleSidebar()
             return true

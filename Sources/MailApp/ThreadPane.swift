@@ -18,6 +18,7 @@ final class ThreadPaneView: NSView {
         var reading: ReadingMode
         var views: [String: Bool]
         var writing: Bool
+        var explains: Bool
         var hasDraft: Bool
         var remoteImages: Bool
     }
@@ -88,7 +89,7 @@ final class ThreadPaneView: NSView {
             folders: thread.map(model.folders) ?? [], labels: thread.map(model.labelNames) ?? [],
             marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset,
             language: model.language, reading: model.reading, views: chosenViews,
-            writing: model.composer != nil, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages)
+            writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages)
         let opening = composer.isHidden
         composer.update()
         // The message being answered stays in sight above the reply.
@@ -133,6 +134,14 @@ final class ThreadPaneView: NSView {
             model.show(.labels)
         })
         // A rare action: a small dimmed icon, not the heavy button of the window.
+        if model.marked.isEmpty && !model.history.isEmpty {
+            let box = WeakView()
+            let why = Buttons.icon("questionmark", label: model.text.whyTitle) { [model] in
+                if let anchor = box.view { Why.show(model, from: anchor) }
+            }
+            box.view = why
+            toolbarRight.append(why)
+        }
         if model.marked.isEmpty {
             toolbarRight.append(Buttons.icon("arrow.up.forward", label: model.text.openInGmail) { [model] in
                 model.openInGmail()
@@ -388,4 +397,9 @@ private struct AttachmentChoice {
     var attachment: Attachment
     var messageID: String
     var save: Bool
+}
+
+/// Lets a button's own action reach the button without keeping it alive.
+private final class WeakView {
+    weak var view: NSView?
 }

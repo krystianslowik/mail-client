@@ -10,6 +10,7 @@ final class RootView: NSView {
     let list: ThreadListView
     let pane: ThreadPaneView
     let settings: SettingsView
+    let editor: EditorView
     let firstRun: FirstRunView
     private let separator = Canvas.drawing { bounds in
         Theme.line.setFill()
@@ -42,6 +43,7 @@ final class RootView: NSView {
         list = ThreadListView(model: model)
         pane = ThreadPaneView(model: model)
         settings = SettingsView(model: model)
+        editor = EditorView(model: model)
         firstRun = FirstRunView(model: model)
         overlay = OverlayView(model: model)
         newMessage = ComposerView(model: model, inline: false)
@@ -52,7 +54,7 @@ final class RootView: NSView {
         }
         for view in [card, scrim, drawer, sidebar] as [NSView] { addSubview(view) }
         scrim.action = { [model] in model.toggleSidebar() }
-        for view in [list, separator, pane, settings, firstRun] { card.addSubview(view) }
+        for view in [list, separator, pane, settings, editor, firstRun] { card.addSubview(view) }
         // Hidden until there is something to say: an empty view would still take clicks.
         toast.isHidden = true
         addSubview(toast)
@@ -83,6 +85,7 @@ final class RootView: NSView {
         list.update()
         pane.update()
         settings.update()
+        editor.update()
         firstRun.update()
         newMessage.update()
         overlay.update()
@@ -96,6 +99,7 @@ final class RootView: NSView {
         list.update()
         pane.update()
         settings.update()
+        editor.update()
         overlay.frame = bounds
         onLayout()
     }
@@ -160,6 +164,17 @@ final class RootView: NSView {
             settings.showsTabs = !layout.column
             settings.leadingInset = layout.column ? 0 : 66
             settings.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        }
+        editor.isHidden = model.editor == nil
+        if model.editor != nil {
+            list.isHidden = true
+            pane.isHidden = true
+            separator.isHidden = true
+            editor.compact = layout.compact
+            editor.listWidth = listWidth
+            editor.leadingInset = layout.column ? 0 : 66
+            editor.frame = NSRect(x: 0, y: 0, width: width, height: height)
+            editor.needsLayout = true
         }
         firstRun.isHidden = !model.firstRun
         if model.firstRun {

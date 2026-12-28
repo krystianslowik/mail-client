@@ -10,6 +10,9 @@ final class SidebarView: NSView {
         var title: String
         var subtitle: String
         var mailboxes: [SidebarRow]
+        var tiles: [SidebarRow]
+        var splits: [SidebarRow]
+        var editors: [SidebarRow]
         var sections: [SidebarSection]
         var notice: LoginNotice?
         var language: Language
@@ -22,6 +25,12 @@ final class SidebarView: NSView {
     private let titleView = Canvas()
     private var railViews: [NSView] = []
     private var noticeView: NSView?
+    /// Rules and splits, at the foot of the panel.
+    private(set) var footViews: [NSView] = []
+    private let footLine = Canvas.drawing { bounds in
+        Theme.line.setFill()
+        bounds.fill()
+    }
     private(set) var settingsButton: NSView?
     private var signature: Signature?
     private(set) var headerButtons: [NSView] = []
@@ -39,6 +48,7 @@ final class SidebarView: NSView {
         super.init(frame: .zero)
         addSubview(titleView)
         addSubview(scroller)
+        addSubview(footLine)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -114,13 +124,25 @@ final class SidebarView: NSView {
             noticeView.frame = NSRect(x: panel.minX + pad, y: bottom - 44, width: panel.width - 2 * pad, height: 44)
             bottom -= 44 + pad
         }
+        footLine.isHidden = footViews.isEmpty
+        if !footViews.isEmpty {
+            for view in footViews.reversed() {
+                bottom -= CGFloat(Grid.row)
+                view.frame = NSRect(x: panel.minX + pad, y: bottom, width: panel.width - 2 * pad, height: CGFloat(Grid.row))
+                bottom -= CGFloat(Grid.rowGap)
+            }
+            bottom -= pad
+            footLine.frame = NSRect(x: panel.minX + pad, y: bottom, width: panel.width - 2 * pad, height: 1)
+            bottom -= pad
+        }
         let top = titleView.frame.maxY + pad - CGFloat(Grid.rowGap)
         scroller.frame = NSRect(x: panel.minX, y: top, width: panel.width, height: max(0, bottom - top))
     }
 
     func update() {
         let next = Signature(rail: model.rail, title: model.sidebarTitle, subtitle: model.sidebarSubtitle,
-                             mailboxes: model.mailboxRows, sections: model.sidebarSections, notice: model.loginNotice,
+                             mailboxes: model.mailboxRows,
+                             tiles: model.splitTiles, splits: model.splitRows, editors: model.editorRows, sections: model.sidebarSections, notice: model.loginNotice,
                              language: model.language, settings: model.settings)
         guard next != signature else { return }
         signature = next
@@ -128,6 +150,7 @@ final class SidebarView: NSView {
         updateRail(next.rail)
         updateTitle(next.settings == nil ? next.title : model.text.settings, next.settings == nil ? next.subtitle : "")
         updateSettingsButton(next.settings != nil)
+        updateFoot(next.settings == nil ? next.editors : [])
         if next.settings != nil {
             updateSections(next.settings)
             updateNotice(nil)
@@ -175,14 +198,52 @@ final class SidebarView: NSView {
         column.removeAll()
         let pad = CGFloat(Grid.padding), gap = CGFloat(Grid.rowGap)
         column.insets = NSEdgeInsets(top: 0, left: pad, bottom: 0, right: pad)
-        for (index, row) in state.mailboxes.enumerated() {
-            column.add(view(row), gap: index == 0 ? 0 : gap)
+        if !state.tiles.isEmpty { column.add(tiles(state.tiles)) }
+        for (index, row) in (state.splits + state.mailboxes).enumerated() {
+            column.add(view(row), gap: index == 0 ? (state.tiles.isEmpty ? 0 : pad) : gap)
         }
         for section in state.sections {
             column.add(heading(section), gap: pad)
             for row in section.rows { column.add(view(row), gap: gap) }
         }
         scroller.relayout()
+    }
+
+    /// Splits side by side: symbol and unread count over the name.
+    private func tiles(_ rows: [SidebarRow]) -> Fixed {
+        let holder = Fixed.drawing(56) { _ in }
+        let views = rows.map { row -> Canvas in
+            let count = row.count > 0 ? String(row.count) : ""
+            let tile = Canvas(label: row.title, action: { [model] in model.activate(row) }) { bounds in
+                if row.selected {
+                    Draw.raised(bounds, radius: 8)
+                } else {
+                    Draw.box(bounds, radius: 8, fill: Theme.f0)
+                }
+                Draw.symbol(Self.symbol(row), in: NSRect(x: 8, y: 8, width: 16, height: 16), size: 12, color: Theme.ink)
+                Draw.text(count, in: NSRect(x: 24, y: 8, width: bounds.width - 32, height: 16),
+                          font: Theme.font(13, .semibold), color: Theme.ink, align: .right)
+                Draw.text(row.title, in: NSRect(x: 8, y: 32, width: bounds.width - 16, height: 16),
+                          font: Theme.font(12, .semibold), color: Theme.ink)
+            }
+            tile.setAccessibilityValue(count)
+            holder.addSubview(tile)
+            return tile
+        }
+        holder.onLayout = { bounds in
+            // Always a third of the panel, so two tiles do not stretch.
+            let width = ((bounds.width - 8) / 3).rounded(.down)
+            for (index, view) in views.enumerated() {
+                view.frame = NSRect(x: CGFloat(index) * (width + 4), y: 0, width: width, height: bounds.height)
+            }
+        }
+        return holder
+    }
+
+    private func updateFoot(_ rows: [SidebarRow]) {
+        footViews.forEach { $0.removeFromSuperview() }
+        footViews = rows.map { view($0) }
+        footViews.forEach(addSubview)
     }
 
     private func heading(_ section: SidebarSection) -> Fixed {
@@ -247,6 +308,9 @@ final class SidebarView: NSView {
         case .label: "tag"
         case .group: row.open ? "chevron.down" : "chevron.right"
         case .more: "ellipsis"
+        case .split(let symbol): EditorView.symbol(symbol)
+        case .rules: "slider.horizontal.3"
+        case .splits: "rectangle.split.3x1"
         }
     }
 

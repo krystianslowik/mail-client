@@ -102,6 +102,14 @@ extension MailStore {
         }
     }
 
+    /// The split an inbox thread sorted into; nil outside the inbox.
+    public func split(of key: ThreadKey) throws -> String? {
+        try db.read { db in
+            try String.fetchOne(db, sql: "SELECT split FROM thread WHERE account_id = ? AND thread_id = ?",
+                                arguments: [key.accountID, key.threadID])
+        }
+    }
+
     /// Unread inbox threads per split id.
     public func unreadCountsBySplit(accountID: String? = nil) throws -> [String: Int] {
         try db.read { db in

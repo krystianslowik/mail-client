@@ -49,18 +49,6 @@ final class SignatureEditor: OverlayScrollView, NSTextViewDelegate, Sizing {
 }
 
 extension SettingsView {
-    func field(_ value: String, placeholder: String, label: String,
-               changed: @escaping (String) -> Void, done: @escaping () -> Void) -> NSView {
-        let field = LiveField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
-        field.stringValue = value
-        field.placeholderString = placeholder
-        field.setAccessibilityLabel(label)
-        field.changed = changed
-        field.done = done
-        field.delegate = field
-        return field
-    }
-
     /// Kept between rebuilds of the page, so the cursor stays put.
     func editor(_ account: Account) -> SignatureEditor {
         let editor = signatureEditor ?? SignatureEditor()

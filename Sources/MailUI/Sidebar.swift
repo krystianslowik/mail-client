@@ -19,6 +19,9 @@ public struct SidebarRow: Equatable, Sendable {
         case group
         /// Shows the labels that were left out.
         case more
+        /// A split of the inbox; its symbol number.
+        case split(Int)
+        case rules, splits
     }
     public var kind: Kind
     public var title: String
@@ -45,6 +48,7 @@ public struct LoginNotice: Equatable, Sendable {
 extension MailModel {
     /// Lists longer than this fold the rest under "N more".
     static let nestedShown = 5, flatShown = 3
+    static let tiles = 3
 
     public var rail: [RailAccount] {
         [RailAccount(id: nil, slot: nil, name: text.all, selected: scope == nil)] + accounts.map {
@@ -79,9 +83,34 @@ extension MailModel {
     }
 
     public var mailboxRows: [SidebarRow] {
-        [(text.inbox, Mailbox.inbox, unreadInbox), (text.drafts, .drafts, 0), (text.sent, .sent, 0)].map {
+        let boxes = [(text.inbox, Mailbox.inbox, unreadInbox), (text.drafts, .drafts, 0), (text.sent, .sent, 0)]
+        // Splits take the place of the one inbox.
+        return boxes.dropFirst(splits.isEmpty ? 0 : 1).map {
             SidebarRow(kind: .mailbox($0.1), title: $0.0, target: $0.1, count: $0.2, selected: isSelected($0.1))
         }
+    }
+
+    private func splitRow(_ id: String, symbol: Int) -> SidebarRow {
+        SidebarRow(kind: .split(symbol), title: splitName(id), target: .split(id), count: splitUnread[id] ?? 0,
+                   selected: editor == nil && isSelected(.split(id)))
+    }
+
+    /// Up to two pinned splits and what no split takes.
+    public var splitTiles: [SidebarRow] {
+        guard !splits.isEmpty else { return [] }
+        return splits.filter(\.pinned).prefix(Self.tiles - 1).map { splitRow($0.id, symbol: $0.symbol) }
+            + [splitRow(Split.rest, symbol: Split.restSymbol)]
+    }
+
+    /// The splits that did not fit among the tiles.
+    public var splitRows: [SidebarRow] {
+        let tiled = Set(splits.filter(\.pinned).prefix(Self.tiles - 1).map(\.id))
+        return splits.filter { !tiled.contains($0.id) }.map { splitRow($0.id, symbol: $0.symbol) }
+    }
+
+    public var editorRows: [SidebarRow] {
+        [SidebarRow(kind: .rules, title: text.rulesTitle, selected: editor?.isRules == true),
+         SidebarRow(kind: .splits, title: text.splitsTitle, selected: editor?.isRules == false)]
     }
 
     public var sidebarSections: [SidebarSection] {

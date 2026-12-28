@@ -1,3 +1,4 @@
+import MailCore
 import Foundation
 
 struct English: Strings {
@@ -153,6 +154,75 @@ struct English: Strings {
     let openAgain = "Open again"
     let tryAgain = "Try again"
     let copyDetails = "Copy details"
+
+    let rulesTitle = "Rules"
+    let splitsTitle = "Splits"
+    let newSplit = "New"
+    let newRule = "New"
+    let nameLabel = "Name"
+    let symbolTitle = "Symbol"
+    let onTop = "At the top of the sidebar"
+    let showWhen = "Show when"
+    let ifLabel = "If"
+    let thenLabel = "Then"
+    let matchAll = "all"
+    let matchAny = "any"
+    let addCondition = "Condition"
+    let addAction = "Action"
+    let save = "Save"
+    let deleteSplit = "Delete split"
+    let deleteRule = "Delete rule"
+    let moveUp = "Move up"
+    let moveDown = "Move down"
+    let splitNote = "A split moves nothing."
+    let rulesNote = "Rules run from the top."
+    let restSplit = "Other"
+    let newsletterSplit = "Newsletters"
+    let notificationSplit = "Notifications"
+    let internalSplit = "Internal"
+    let everyAccount = "Every account"
+    let tryRule = "Check"
+    let whyTitle = "Why is this here"
+    let openRule = "Open rule"
+    let undoRule = "Undo rule"
+    let byYou = "you"
+    let inGmail = "in Gmail"
+    let keptFolder = "kept the folder set by hand"
+    let incompleteRule = "Add a name, a condition and an action"
+    let emptyRules = "No rules yet"
+    let ruleOff = "off"
+    let untitled = "Untitled"
+    func conditionName(_ field: Condition.Field) -> String {
+        switch field {
+        case .from: "sender contains"
+        case .fromDomain: "sender domain is"
+        case .to: "recipient contains"
+        case .toMe: "sent to me"
+        case .subject: "subject contains"
+        case .body: "body contains"
+        case .attachment: "attachment named"
+        case .list: "is a mailing list"
+        case .automated: "is automated"
+        case .label: "label"
+        case .internalOnly: "everyone is internal"
+        }
+    }
+    func actionName(_ kind: RuleAction.Kind) -> String {
+        switch kind {
+        case .addLabel: "add label"
+        case .moveToFolder: "move to folder"
+        case .archive: "archive"
+        case .markRead: "mark as read"
+        }
+    }
+    func trialResult(_ matches: Int, checked: Int, unknown: Int) -> String { "Matches \(matches) of \(checked) checked" + (unknown > 0 ? ", \(unknown) unknown" : "") }
+    func applyToOld(_ count: Int) -> String { "Apply to these \(count)" }
+    func ruleApplied(_ count: Int) -> String { "Rule applied: \(count)" }
+    func ruleLine(_ name: String) -> String { "rule \"\(name)\"" }
+    func changeAdded(_ names: String) -> String { "added \(names)" }
+    func changeRemoved(_ names: String) -> String { "removed \(names)" }
+    let leftInbox = "archived"
+    let backInInbox = "back in the inbox"
 
     let filesPending = "Attachments are still downloading"
     let awaitedFiles = "Downloading attachments…"

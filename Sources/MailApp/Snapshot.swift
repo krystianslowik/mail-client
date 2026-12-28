@@ -74,6 +74,25 @@ enum Snapshot {
             model.edit(.to, "marta@example.com")
             model.send()
         },
+        Scenario(name: "splits") { DemoMail.splits($0) },
+        Scenario(name: "splits-editor") { model in
+            DemoMail.splits(model)
+            model.showSplits()
+        },
+        Scenario(name: "rules", dark: true) { model in
+            DemoMail.rules(model)
+            model.showRules()
+        },
+        Scenario(name: "rules-trial") { model in
+            DemoMail.rules(model)
+            model.showRules()
+            model.tryRule()
+        },
+        Scenario(name: "rules-small", size: NSSize(width: 760, height: 520)) { model in
+            model.showRules()
+            model.newRule()
+            model.saveEditor()
+        },
         Scenario(name: "first-run") { model in
             for account in model.accounts { model.accountRemoved(account.id) }
         },
@@ -165,6 +184,7 @@ enum Snapshot {
             if !root.pane.isHidden { controls += root.pane.toolbarControls }
             if !root.pane.isHidden && !root.pane.composer.isHidden { controls += root.pane.composer.controls }
             if !root.settings.isHidden { controls += root.settings.headerControls }
+            if !root.editor.isHidden { controls += root.editor.headerControls }
             if !root.firstRun.isHidden { controls += root.firstRun.controls }
         }
         check(controls, in: frameView, name: name, describe: describe)

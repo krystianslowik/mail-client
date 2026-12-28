@@ -1,3 +1,4 @@
+import MailCore
 import Foundation
 
 struct Polish: Strings {
@@ -153,6 +154,75 @@ struct Polish: Strings {
     let openAgain = "Otwórz ponownie"
     let tryAgain = "Spróbuj ponownie"
     let copyDetails = "Skopiuj szczegóły"
+
+    let rulesTitle = "Reguły"
+    let splitsTitle = "Splity"
+    let newSplit = "Nowy"
+    let newRule = "Nowa"
+    let nameLabel = "Nazwa"
+    let symbolTitle = "Symbol"
+    let onTop = "Na górze paska"
+    let showWhen = "Pokazuj, gdy"
+    let ifLabel = "Jeśli"
+    let thenLabel = "To"
+    let matchAll = "wszystkie"
+    let matchAny = "dowolny"
+    let addCondition = "Warunek"
+    let addAction = "Akcja"
+    let save = "Zapisz"
+    let deleteSplit = "Usuń split"
+    let deleteRule = "Usuń regułę"
+    let moveUp = "Wyżej"
+    let moveDown = "Niżej"
+    let splitNote = "Split niczego nie przenosi."
+    let rulesNote = "Reguły działają od góry."
+    let restSplit = "Reszta"
+    let newsletterSplit = "Newslettery"
+    let notificationSplit = "Powiadomienia"
+    let internalSplit = "Internal"
+    let everyAccount = "Wszystkie konta"
+    let tryRule = "Sprawdź"
+    let whyTitle = "Dlaczego to tu jest"
+    let openRule = "Otwórz regułę"
+    let undoRule = "Cofnij regułę"
+    let byYou = "ty"
+    let inGmail = "w Gmailu"
+    let keptFolder = "zostawiła folder ustawiony ręcznie"
+    let incompleteRule = "Uzupełnij nazwę, warunek i akcję"
+    let emptyRules = "Nie ma jeszcze reguł"
+    let ruleOff = "wyłączona"
+    let untitled = "Bez nazwy"
+    func conditionName(_ field: Condition.Field) -> String {
+        switch field {
+        case .from: "nadawca zawiera"
+        case .fromDomain: "domena nadawcy to"
+        case .to: "odbiorca zawiera"
+        case .toMe: "do mnie"
+        case .subject: "temat zawiera"
+        case .body: "treść zawiera"
+        case .attachment: "załącznik o nazwie"
+        case .list: "lista mailingowa"
+        case .automated: "wysłane automatem"
+        case .label: "etykieta"
+        case .internalOnly: "wszyscy z mojej firmy"
+        }
+    }
+    func actionName(_ kind: RuleAction.Kind) -> String {
+        switch kind {
+        case .addLabel: "dodaj etykietę"
+        case .moveToFolder: "przenieś do folderu"
+        case .archive: "zarchiwizuj"
+        case .markRead: "oznacz jako przeczytane"
+        }
+    }
+    func trialResult(_ matches: Int, checked: Int, unknown: Int) -> String { "Pasuje \(matches) z \(checked) sprawdzonych" + (unknown > 0 ? ", niewiadome: \(unknown)" : "") }
+    func applyToOld(_ count: Int) -> String { "Zastosuj do tych \(count)" }
+    func ruleApplied(_ count: Int) -> String { "Reguła zastosowana: \(count)" }
+    func ruleLine(_ name: String) -> String { "reguła „\(name)”" }
+    func changeAdded(_ names: String) -> String { "dodała \(names)" }
+    func changeRemoved(_ names: String) -> String { "zabrała \(names)" }
+    let leftInbox = "zarchiwizowane"
+    let backInInbox = "z powrotem w inboxie"
 
     let filesPending = "Załączniki jeszcze się pobierają"
     let awaitedFiles = "Pobieram załączniki…"

@@ -40,6 +40,17 @@ public struct MailActions: Sendable {
         }
     }
 
+    /// Takes back what one line of the log says was done, by name, so it works after a restart.
+    public func revert(_ entry: ChangeEntry) throws -> [LabelChange] {
+        let labels = try store.labels(entry.accountID)
+        func ids(_ names: [String]) -> Set<String> {
+            Set(names.compactMap { name in
+                name == "INBOX" ? name : labels.first { MailLabel.sameName($0.name, name) }?.id
+            })
+        }
+        return try apply([ThreadKey(entry.accountID, entry.threadID)], add: ids(entry.removed), remove: ids(entry.added))
+    }
+
     /// Names of the folders a thread is in. More than one is a conflict made elsewhere.
     public func folders(of thread: ThreadSummary) throws -> [String] {
         let folderNames = try store.folderNames()

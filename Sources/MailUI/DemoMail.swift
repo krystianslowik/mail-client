@@ -99,4 +99,29 @@ public enum DemoMail {
                 "W załączniku skan.", labels: ["L0"], attachment: ("umowa.pdf", 412_000))
         return store
     }
+
+    /// The splits of the design, for the demo window and its pictures; tests start without any.
+    @MainActor
+    public static func splits(_ model: MailModel) {
+        model.reload()
+        model.seedSplits()
+        let clients = Split(id: "clients", name: "Klienci", conditions: [Condition(.label, "engagements-fde")],
+                            symbol: 0, pinned: true)
+        try? model.store.save(clients)
+        try? model.store.moveSplit(clients.id, by: -model.splits.count)
+        model.reload()
+    }
+
+    @MainActor
+    public static func rules(_ model: MailModel) {
+        model.reload()
+        try? model.store.save(Rule(id: "invoices", name: "Faktury do folderu",
+                                   conditions: [Condition(.attachment, ".pdf"), Condition(.subject, "faktura")],
+                                   actions: [RuleAction(.moveToFolder, "Faktury")]))
+        try? model.store.save(Rule(id: "norwid", name: "Norwid: etykieta", conditions: [Condition(.subject, "Norwid")],
+                                   actions: [RuleAction(.addLabel, "engagements-fde/Norwid")]))
+        try? model.store.save(Rule(id: "lists", name: "Newslettery poza inbox", enabled: false,
+                                   conditions: [Condition(.list)], actions: [RuleAction(.archive)]))
+        model.reload()
+    }
 }

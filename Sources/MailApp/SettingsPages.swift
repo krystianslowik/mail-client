@@ -161,31 +161,4 @@ extension SettingsView {
         column.add(group([row(text.databaseOnMac, sub: text.fileVaultOnly, control: show),
                           row(text.downloadAgain, control: again)]))
     }
-
-    private func buttonRow(_ buttons: [Fixed]) -> Fixed {
-        let row = Fixed.drawing(28) { _ in }
-        var x: CGFloat = 0
-        for button in buttons {
-            button.frame.origin = NSPoint(x: x, y: 0)
-            x += button.frame.width + 8
-            row.addSubview(button)
-        }
-        return row
-    }
-
-    private func swatches(count: Int, selected: Int, label: String,
-                          paint: @escaping (NSRect, Int, Bool) -> Void, choose: @escaping (Int) -> Void) -> NSView {
-        let holder = Canvas()
-        holder.frame = NSRect(x: 0, y: 0, width: CGFloat(count) * 30 - 2, height: 28)
-        for index in 0..<count {
-            let chosen = index == selected % count
-            let cell = Canvas(label: "\(label) \(index + 1)", action: { choose(index) }) { bounds in
-                paint(bounds, index, chosen)
-            }
-            cell.setAccessibilityValue(chosen)
-            cell.frame = NSRect(x: CGFloat(index) * 30, y: 0, width: 28, height: 28)
-            holder.addSubview(cell)
-        }
-        return holder
-    }
 }

@@ -53,6 +53,19 @@ final class AppController: NSObject, NSWindowDelegate {
         root.pane.onLink = { url in NSWorkspace.shared.open(url) }
         model.onChange = { [weak self] in self?.render() }
         model.onEffect = { [weak self] in self?.perform($0) }
+        model.background = { work, done in
+            Task {
+                let error = await Task.detached { () -> Error? in
+                    do {
+                        try work()
+                        return nil
+                    } catch {
+                        return error
+                    }
+                }.value
+                done(error)
+            }
+        }
     }
 
     func start() {
@@ -107,13 +120,14 @@ final class AppController: NSObject, NSWindowDelegate {
         }
         root.update()
         if !demo { NSApp.dockTile.badgeLabel = model.totalUnread > 0 ? "\(model.totalUnread)" : nil }
-        let inSettings = (window.firstResponder as? NSView)?.isDescendant(of: root.settings) == true
+        let focus = window.firstResponder as? NSView
+        let inSettings = focus?.isDescendant(of: root.settings) == true || focus?.isDescendant(of: root.editor) == true
         if model.overlay == nil && model.composer == nil && !inSettings {
             if model.search != nil, model.settings == nil, model.cursor == nil || model.search == "" {
                 if window.firstResponder !== root.list.searchField.currentEditor() {
                     window.makeFirstResponder(root.list.searchField)
                 }
-            } else if model.search == nil || model.settings != nil, (window.firstResponder as? NSTextView)?.isEditable == true {
+            } else if model.search == nil || model.settings != nil || model.editor != nil, (window.firstResponder as? NSTextView)?.isEditable == true {
                 window.makeFirstResponder(nil)
             }
         }
@@ -253,8 +267,35 @@ final class AppController: NSObject, NSWindowDelegate {
                     self?.model.filesFailed(draftID)
                 }
             }
+        case .applyRule(let rule, let threads):
+            applyRule(rule, to: threads)
         case .loadBodies(let accountID, let messageIDs):
             loadBodies(accountID: accountID, messageIDs: messageIDs)
+        }
+    }
+
+    private func applyRule(_ rule: Rule, to threads: [ThreadKey]) {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                var clients: [String: GmailClient] = [:]
+                if !demo {
+                    for account in Set(threads.map(\.accountID)) { clients[account] = try client(account) }
+                }
+                let store = model.store, known = clients
+                let changes = try await Task.detached {
+                    try await RuleRunner(store: store) { account, name in
+                        // The demo has no Gmail to make it in.
+                        guard let client = known[account] else {
+                            return MailLabel(id: "demo-\(name)", name: name, isSystem: false, kind: .label)
+                        }
+                        return try await client.createLabel(name)
+                    }.apply(rule, to: threads)
+                }.value
+                model.applied(changes)
+            } catch {
+                model.reportProblem(model.text.labelFailed(rule.name, error.localizedDescription))
+            }
         }
     }
 
@@ -374,10 +415,12 @@ final class AppController: NSObject, NSWindowDelegate {
                 let id = profile.emailAddress.lowercased()
                 guard let refresh = granted.refresh, !Task.isCancelled else { return }
                 try tokens.save(refresh, for: id)
+                let first = model.accounts.isEmpty
                 try model.store.addAccount(id: id, email: profile.emailAddress)
                 engines[id] = nil
                 model.setLogin(.idle)
                 model.reload()
+                if first { model.seedSplits() }
                 NSApp.activate(ignoringOtherApps: true)
                 if model.notifications { notifier.ask() }
                 perform(.sync)

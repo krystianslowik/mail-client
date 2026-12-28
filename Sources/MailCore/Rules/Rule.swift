@@ -48,8 +48,15 @@ public struct Split: Codable, Sendable, Equatable, Identifiable {
     public var name: String
     public var any: Bool
     public var conditions: [Condition]
+    /// Which of the split symbols it wears.
+    public var symbol: Int
+    /// Shown as a tile at the top of the sidebar.
+    public var pinned: Bool
 
-    public init(id: String = UUID().uuidString, name: String, any: Bool = true, conditions: [Condition] = []) {
+    public init(id: String = UUID().uuidString, name: String, any: Bool = true, conditions: [Condition] = [],
+                symbol: Int = 0, pinned: Bool = false) {
+        self.symbol = symbol
+        self.pinned = pinned
         self.id = id
         self.name = name
         self.any = any

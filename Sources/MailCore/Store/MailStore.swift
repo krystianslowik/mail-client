@@ -425,12 +425,15 @@ public final class MailStore: Sendable {
 
     /// Threads in a mailbox, newest first. nil account means all accounts.
     public func threads(_ mailbox: Mailbox, accountID: String? = nil, limit: Int = 50) throws -> [ThreadSummary] {
-        try db.read { db in
+        if case .split(let id) = mailbox { return try threads(split: id, accountID: accountID, limit: limit) }
+        return try db.read { db in
             let labels: [(account: String, label: String)]
             switch mailbox {
             case .inbox, .sent, .drafts:
                 let id = mailbox == .inbox ? "INBOX" : mailbox == .sent ? "SENT" : "DRAFT"
                 labels = try Self.accountIDs(db, accountID).map { ($0, id) }
+            case .split:
+                labels = []
             case .named(let name):
                 // Accounts may spell the same name with different case.
                 labels = try Row.fetchAll(db, sql: """

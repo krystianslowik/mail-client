@@ -133,6 +133,7 @@ extension MailModel {
         closeComposer()
         overlay = nil
         settings = nil
+        editor = nil
         composer = next
         if next.inline { threadInFront = true }
         onChange()
@@ -154,6 +155,7 @@ extension MailModel {
             next.problem = draft.error.map { text.notSent($0 == "unconfirmed" ? text.checkSent : $0) }
             composer = next
             settings = nil
+            editor = nil
             overlay = nil
             // A download that never finished is tried again.
             if let source = draft.awaiting {

@@ -1,4 +1,5 @@
 import Foundation
+import MailCore
 
 /// Every text the app shows. A language that misses one does not compile.
 public protocol Strings: Sendable {
@@ -152,6 +153,54 @@ public protocol Strings: Sendable {
     var openAgain: String { get }
     var tryAgain: String { get }
     var copyDetails: String { get }
+
+    var rulesTitle: String { get }
+    var splitsTitle: String { get }
+    var newSplit: String { get }
+    var newRule: String { get }
+    var nameLabel: String { get }
+    var symbolTitle: String { get }
+    var onTop: String { get }
+    var showWhen: String { get }
+    var ifLabel: String { get }
+    var thenLabel: String { get }
+    var matchAll: String { get }
+    var matchAny: String { get }
+    var addCondition: String { get }
+    var addAction: String { get }
+    var save: String { get }
+    var deleteSplit: String { get }
+    var deleteRule: String { get }
+    var moveUp: String { get }
+    var moveDown: String { get }
+    var splitNote: String { get }
+    var rulesNote: String { get }
+    var restSplit: String { get }
+    var newsletterSplit: String { get }
+    var notificationSplit: String { get }
+    var internalSplit: String { get }
+    var everyAccount: String { get }
+    var tryRule: String { get }
+    var whyTitle: String { get }
+    var openRule: String { get }
+    var undoRule: String { get }
+    var byYou: String { get }
+    var inGmail: String { get }
+    var keptFolder: String { get }
+    var incompleteRule: String { get }
+    var emptyRules: String { get }
+    var ruleOff: String { get }
+    var untitled: String { get }
+    func conditionName(_ field: Condition.Field) -> String
+    func actionName(_ kind: RuleAction.Kind) -> String
+    func trialResult(_ matches: Int, checked: Int, unknown: Int) -> String
+    func applyToOld(_ count: Int) -> String
+    func ruleApplied(_ count: Int) -> String
+    func ruleLine(_ name: String) -> String
+    func changeAdded(_ names: String) -> String
+    func changeRemoved(_ names: String) -> String
+    var leftInbox: String { get }
+    var backInInbox: String { get }
 
     var filesPending: String { get }
     var awaitedFiles: String { get }

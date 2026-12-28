@@ -1,0 +1,87 @@
+import Foundation
+import MailCore
+import Testing
+@testable import MailUI
+
+@MainActor
+struct EditorTests {
+    @Test func splitsTakeThePlaceOfTheInbox() throws {
+        let h = try Harness()
+        let all = h.rows.count
+        h.model.seedSplits()
+        #expect(h.model.mailbox == .split(h.model.splits.last!.id))
+        #expect(h.model.splitTiles.map(\.title) == ["Internal", "Reszta"])
+        #expect(h.model.splitRows.map(\.title) == ["Newslettery", "Powiadomienia"])
+        #expect(!h.model.mailboxRows.contains { $0.title == "Odebrane" })
+        h.model.activate(h.model.splitTiles[1])
+        #expect(h.model.title == "Reszta" && h.rows.count <= all)
+        h.model.seedSplits()
+        #expect(h.model.splits.count == 3)
+        // Without splits the one inbox is back.
+        h.model.showSplits()
+        for _ in 0..<3 { h.model.deleteEdited() }
+        h.model.closeEditor()
+        #expect(h.model.mailbox == .inbox && h.rows.count == all)
+    }
+
+    @Test func aNotificationOpensTheThreadInItsSplit() throws {
+        let h = try Harness()
+        h.model.seedSplits()
+        try h.model.store.save(Split(id: "u", name: "Umowy z Norwidem", conditions: [Condition(.subject, "Norwid")]))
+        // Ahead of Internal, which takes the demo's one-domain mail.
+        try h.model.store.moveSplit("u", by: -3)
+        h.model.reload()
+        let other = try #require(try h.model.store.threads(split: "u").first)
+        h.model.showRules()
+        h.model.reveal(other.key)
+        #expect(h.model.editor == nil && h.model.title == "Umowy z Norwidem" && h.model.cursor == other.key)
+    }
+
+    @Test func aRuleIsSavedOnlyWhenItWouldDoSomething() throws {
+        let h = try Harness()
+        h.model.showRules()
+        h.model.newRule()
+        h.model.saveEditor()
+        #expect(h.model.editorProblem != nil && h.model.rules.isEmpty)
+        h.model.update(rule: true) {
+            $0.name = "Norwid"
+            $0.conditions = [Condition(.subject, "Norwid"), Condition(.body, "  ")]
+            $0.actions = [RuleAction(.archive)]
+        }
+        h.model.handle(.enter, command: true)
+        #expect(h.model.rules.map(\.name) == ["Norwid"])
+        #expect(h.model.rules[0].conditions.count == 1)
+        h.press("e")
+        #expect(h.model.toast == nil)
+        h.model.handle(.escape)
+        #expect(h.model.editor == nil)
+    }
+
+    @Test func tryApplyAndSayWhy() throws {
+        let h = try Harness()
+        h.model.showRules()
+        h.model.newRule()
+        h.model.update(rule: true) {
+            $0.conditions = [Condition(.subject, "Norwid")]
+            $0.actions = [RuleAction(.archive)]
+        }
+        h.model.tryRule()
+        let matches = try #require(h.model.trial).matches
+        #expect(!matches.isEmpty)
+        h.model.update(rule: true) { $0.name = "Norwid" }
+        #expect(h.model.trial == nil)
+        h.model.tryRule()
+        h.model.applyToOld()
+        guard case .applyRule(let rule, let threads) = h.effects.last else {
+            Issue.record("no effect")
+            return
+        }
+        #expect(rule.name == "Norwid" && threads == matches)
+        let changes = try h.model.actions.archive([matches[0]])
+        h.model.applied(changes)
+        h.model.closeEditor()
+        h.model.open(matches[0], byUser: false)
+        #expect(h.model.whyLines.last?.title.contains("ty: zarchiwizowane") == true)
+        #expect(!h.model.canUndoRule)
+    }
+}

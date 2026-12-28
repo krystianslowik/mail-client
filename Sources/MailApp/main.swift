@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let demo = arguments.contains("--demo")
                 let store = demo ? try DemoMail.store() : try MailStore(path: try AppPaths().database.path)
                 let model = MailModel(store: store)
+                if demo { DemoMail.splits(model) }
                 // English unless chosen otherwise; `--lang pl` overrides for one run.
                 let chosen = arguments.firstIndex(of: "--lang").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
                 model.language = Language(rawValue: chosen ?? UserDefaults.standard.string(forKey: "language") ?? "") ?? .en
