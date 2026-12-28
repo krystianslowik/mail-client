@@ -53,45 +53,52 @@ extension MailStore {
 
     public func splits() throws -> [Split] { try db.read { db in try list("split", db) } }
 
-    /// Every inbox thread is sorted again in the same transaction.
-    private static func resplit(_ db: Database) throws {
-        try db.execute(sql: """
-            INSERT INTO thread_dirty SELECT account_id, thread_id FROM thread_label l WHERE label_id = 'INBOX'
-              AND NOT EXISTS (SELECT 1 FROM thread_dirty d WHERE d.account_id = l.account_id AND d.thread_id = l.thread_id)
-            """)
+    /// Sorts the inbox again, a few threads per transaction so actions are not held up. Not for the main thread.
+    private func resplit() throws {
+        let keys = try db.read { db in
+            try Row.fetchAll(db, sql: """
+                SELECT account_id, thread_id FROM thread_label WHERE label_id = 'INBOX' ORDER BY latest DESC
+                """).map { ThreadKey($0["account_id"], $0["thread_id"]) }
+        }
+        for start in stride(from: 0, to: keys.count, by: 200) {
+            try write { db in
+                let splits = try ThreadIndex.splits(db)
+                for key in keys[start..<min(start + 200, keys.count)] {
+                    try ThreadIndex.sort(db, key, into: splits)
+                }
+            }
+        }
     }
 
     public func save(_ split: Split) throws {
-        try write { db in
-            try Self.save(db, "split", id: split.id, body: split)
-            try Self.resplit(db)
-        }
+        try write { db in try Self.save(db, "split", id: split.id, body: split) }
+        try resplit()
     }
 
     public func deleteSplit(_ id: String) throws {
-        try write { db in
-            try db.execute(sql: "DELETE FROM split WHERE id = ?", arguments: [id])
-            try Self.resplit(db)
-        }
+        try write { db in try db.execute(sql: "DELETE FROM split WHERE id = ?", arguments: [id]) }
+        try resplit()
     }
 
     public func moveSplit(_ id: String, by delta: Int) throws {
-        try write { db in
-            try Self.shift(db, "split", id: id, by: delta)
-            try Self.resplit(db)
-        }
+        try write { db in try Self.shift(db, "split", id: id, by: delta) }
+        try resplit()
     }
 
     /// Inbox threads of one split, newest first. `Split.rest` is what no split takes.
     public func threads(split: String, accountID: String? = nil, limit: Int = 50) throws -> [ThreadSummary] {
         try db.read { db in
-            let keys = try Row.fetchAll(db, sql: """
-                SELECT t.account_id, t.thread_id FROM thread_label l
-                  CROSS JOIN thread t ON t.account_id = l.account_id AND t.thread_id = l.thread_id
-                WHERE l.label_id = 'INBOX' AND (?1 IS NULL OR l.account_id = ?1) AND t.split = ?2
-                ORDER BY l.latest DESC LIMIT ?3
-                """, arguments: [accountID, split, limit]).map { ThreadKey($0["account_id"], $0["thread_id"]) }
-            return try Self.summaries(db, keys)
+            var found: [(key: ThreadKey, latest: Double)] = []
+            // One index walk per account, each reading at most `limit` entries.
+            for account in try Self.accountIDs(db, accountID) {
+                for row in try Row.fetchAll(db, sql: """
+                    SELECT thread_id, latest FROM thread WHERE account_id = ? AND split = ? AND split IS NOT NULL
+                    ORDER BY latest DESC LIMIT ?
+                    """, arguments: [account, split, limit]) {
+                    found.append((ThreadKey(account, row["thread_id"]), row["latest"]))
+                }
+            }
+            return try Self.summaries(db, found.sorted { $0.latest > $1.latest }.prefix(limit).map(\.key))
         }
     }
 
@@ -99,11 +106,11 @@ extension MailStore {
     public func unreadCountsBySplit(accountID: String? = nil) throws -> [String: Int] {
         try db.read { db in
             var counts: [String: Int] = [:]
+            // Driven by the unread threads, which are few.
             for row in try Row.fetchAll(db, sql: """
-                SELECT t.split, COUNT(*) FROM thread_label l
-                  CROSS JOIN thread t ON t.account_id = l.account_id AND t.thread_id = l.thread_id
-                WHERE l.label_id = 'INBOX' AND (?1 IS NULL OR l.account_id = ?1) AND EXISTS (SELECT 1 FROM thread_label u
-                  WHERE u.account_id = l.account_id AND u.thread_id = l.thread_id AND u.label_id = 'UNREAD')
+                SELECT t.split, COUNT(*) FROM thread_label u
+                  CROSS JOIN thread t ON t.account_id = u.account_id AND t.thread_id = u.thread_id
+                WHERE u.label_id = 'UNREAD' AND (?1 IS NULL OR u.account_id = ?1) AND t.split IS NOT NULL
                 GROUP BY t.split
                 """, arguments: [accountID]) { counts[row[0]] = row[1] }
             return counts
@@ -117,27 +124,35 @@ extension MailStore {
         try db.read { db in try Self.facts(db, key, deciding: deciding) }
     }
 
-    static func facts(_ db: Database, _ key: ThreadKey, deciding: String?) throws -> Facts? {
-        let ids = try String.fetchAll(db, sql: """
-            SELECT id FROM message m WHERE account_id = ? AND thread_id = ? AND NOT EXISTS (SELECT 1 FROM effective_label z
-              WHERE z.account_id = m.account_id AND z.message_id = m.id AND z.label_id IN ('SPAM', 'TRASH', 'DRAFT'))
+    /// `needs` leaves out what no condition will look at.
+    static func facts(_ db: Database, _ key: ThreadKey, deciding: String?, needs: [Condition]? = nil) throws -> Facts? {
+        let fields = needs.map { Set($0.compactMap(\.field)) }
+        let bodies = needs?.contains(where: \.readsBody) ?? true
+        // Spelled out instead of joining effective_label, as in the thread index.
+        let ids = try String.fetchAll(db.cachedStatement(sql: """
+            SELECT id FROM message m WHERE account_id = ? AND thread_id = ?
+              AND NOT EXISTS (SELECT 1 FROM message_label l WHERE l.account_id = m.account_id AND l.message_id = m.id
+                AND l.label_id IN ('SPAM', 'TRASH', 'DRAFT') AND NOT EXISTS (SELECT 1 FROM pending_label p
+                  WHERE p.account_id = l.account_id AND p.message_id = l.message_id AND p.label_id = l.label_id))
+              AND NOT EXISTS (SELECT 1 FROM pending_label p WHERE p.account_id = m.account_id AND p.message_id = m.id
+                AND p.present = 1 AND p.label_id IN ('SPAM', 'TRASH', 'DRAFT'))
             ORDER BY date, id
-            """, arguments: [key.accountID, key.threadID])
+            """), arguments: [key.accountID, key.threadID])
         guard let last = ids.last,
-              let message = try message(db, key.accountID, deciding.flatMap { ids.contains($0) ? $0 : nil } ?? last),
-              let own = try String.fetchOne(db, sql: "SELECT email FROM account WHERE id = ?", arguments: [key.accountID])
+              let message = try message(db, key.accountID, deciding.flatMap { ids.contains($0) ? $0 : nil } ?? last,
+                                        bodies: bodies),
+              let own = try String.fetchOne(db.cachedStatement(sql: "SELECT email FROM account WHERE id = ?"), arguments: [key.accountID])
         else { return nil }
-        let everyone = try Row.fetchAll(db, sql: """
+        let everyone = fields?.contains(.internalOnly) == false ? [] : try Row.fetchAll(db.cachedStatement(sql: """
             SELECT DISTINCT p.email FROM message m CROSS JOIN participant p
               ON p.account_id = m.account_id AND p.message_id = m.id
             WHERE m.account_id = ? AND m.thread_id = ?
-            """, arguments: [key.accountID, key.threadID]).map { Address(email: $0["email"]) }
-        let labels = try String.fetchAll(db, sql: """
-            SELECT DISTINCT l.name FROM message m
-              CROSS JOIN effective_label e ON e.account_id = m.account_id AND e.message_id = m.id
-              CROSS JOIN label l ON l.account_id = e.account_id AND l.id = e.label_id
-            WHERE m.account_id = ? AND m.thread_id = ? AND l.is_system = 0
-            """, arguments: [key.accountID, key.threadID])
+            """), arguments: [key.accountID, key.threadID]).map { Address(email: $0["email"]) }
+        // Through the thread index: joining effective_label here would scan the account's labels per thread.
+        let labels = fields?.contains(.label) == false ? [] : try String.fetchAll(db.cachedStatement(sql: """
+            SELECT l.name FROM thread_label t CROSS JOIN label l ON l.account_id = t.account_id AND l.id = t.label_id
+            WHERE t.account_id = ? AND t.thread_id = ? AND l.is_system = 0
+            """), arguments: [key.accountID, key.threadID])
         return Facts(message: message, everyone: everyone, labels: labels, own: own)
     }
 
@@ -168,11 +183,6 @@ extension MailStore {
             guard !added.isEmpty || !removed.isEmpty else { continue }
             try note(db, key, source: source, rule: rule, added: added, removed: removed, batch: batch, date: date)
         }
-    }
-
-    public func log(_ changes: [LabelChange], source: ChangeSource) throws {
-        guard !changes.isEmpty else { return }
-        try write { db in try Self.record(db, changes, source: source) }
     }
 
     static func note(_ db: Database, _ key: ThreadKey, source: ChangeSource, rule: Rule?, added: [String],

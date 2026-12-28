@@ -13,19 +13,29 @@ public struct RuleRunner: Sendable {
         self.createLabel = createLabel
     }
 
-    private func ensureLabels(_ accountID: String, _ rules: [Rule]) async throws {
+    /// Makes the labels the rules name. Returns the rules that can run whole: one whose label Gmail
+    /// refuses is left out, so that "label and archive" never archives without the label.
+    private func ready(_ accountID: String, _ rules: [Rule]) async throws -> [Rule] {
         var known = try store.labels(accountID)
+        var usable: [Rule] = []
         for rule in rules {
+            var whole = true
             for action in rule.actions where action.type == .addLabel || action.type == .moveToFolder {
-                if known.contains(where: { MailLabel.sameName($0.name, action.value) }) || action.value.isEmpty { continue }
-                // A name Gmail will not take must not stop the rest.
-                var label: MailLabel
-                do { label = try await createLabel(accountID, action.value) } catch GmailError.badRequest { continue }
-                label.kind = action.type == .moveToFolder ? .folder : .label
-                try store.addLabel(accountID, label)
-                known.append(label)
+                if known.contains(where: { MailLabel.sameName($0.name, action.value) }) { continue }
+                do {
+                    var label = try await createLabel(accountID, action.value)
+                    label.kind = action.type == .moveToFolder ? .folder : .label
+                    try store.addLabel(accountID, label)
+                    known.append(label)
+                } catch GmailError.badRequest {
+                    whole = false
+                } catch GmailError.http(409, _) {
+                    whole = false
+                }
             }
+            if whole { usable.append(rule) }
         }
+        return usable
     }
 
     /// Runs the queued messages of an account. Returns true when something changed.
@@ -33,17 +43,21 @@ public struct RuleRunner: Sendable {
         let queued = try store.unruled(accountID)
         guard !queued.isEmpty else { return false }
         let rules = try store.rules().filter { $0.enabled && $0.applies(to: accountID) }
-        try await ensureLabels(accountID, rules)
         var changed = false
         for message in queued {
-            if try store.runRules(rules, accountID: accountID, messageID: message) { changed = true }
+            // Labels are made only for rules this message really matches.
+            let matching = try store.matching(rules, accountID: accountID, messageID: message)
+            let usable = try await ready(accountID, matching)
+            if try store.runRules(usable, accountID: accountID, messageID: message) { changed = true }
         }
         return changed
     }
 
     /// Applies one rule to the mail that is already there, as one batch.
     public func apply(_ rule: Rule, to threads: [ThreadKey]) async throws -> [LabelChange] {
-        for account in Set(threads.map(\.accountID)) { try await ensureLabels(account, [rule]) }
+        for account in Set(threads.map(\.accountID)) {
+            guard try await !ready(account, [rule]).isEmpty else { return [] }
+        }
         let batch = UUID().uuidString
         return try threads.flatMap { try store.applyRule(rule, to: $0, batch: batch) }
     }
@@ -54,10 +68,16 @@ extension MailStore {
     public func trial(_ rule: Rule, limit: Int = 500) throws -> RuleTrial {
         try db.read { db in
             var result = RuleTrial()
-            let keys = try Row.fetchAll(db, sql: "SELECT account_id, thread_id FROM thread ORDER BY latest DESC LIMIT ?",
-                                        arguments: [limit]).map { ThreadKey($0["account_id"], $0["thread_id"]) }
-            for key in keys where rule.applies(to: key.accountID) {
-                guard let facts = try Self.facts(db, key, deciding: nil) else { continue }
+            var newest: [(key: ThreadKey, latest: Double)] = []
+            for account in try Self.accountIDs(db, nil) where rule.applies(to: account) {
+                for row in try Row.fetchAll(db, sql: """
+                    SELECT thread_id, latest FROM thread WHERE account_id = ? ORDER BY latest DESC LIMIT ?
+                    """, arguments: [account, limit]) {
+                    newest.append((ThreadKey(account, row["thread_id"]), row["latest"]))
+                }
+            }
+            for key in newest.sorted(by: { $0.latest > $1.latest }).prefix(limit).map(\.key) {
+                guard let facts = try Self.facts(db, key, deciding: nil, needs: rule.conditions) else { continue }
                 result.checked += 1
                 switch facts.test(rule.conditions, any: rule.any) {
                 case .yes: result.matches.append(key)
@@ -72,8 +92,8 @@ extension MailStore {
     /// What the actions of the rules add and remove, given the labels of the account. The first
     /// folder wins and labels add up.
     private static func plan(_ rules: [Rule], _ labels: [MailLabel], folders: Set<String>)
-        -> (add: Set<String>, remove: Set<String>, folder: Rule?, by: [Rule]) {
-        var add: Set<String> = [], remove: Set<String> = [], folder: Rule?, by: [Rule] = []
+        -> (add: Set<String>, remove: Set<String>, archives: Bool, folder: Rule?, by: [Rule]) {
+        var add: Set<String> = [], remove: Set<String> = [], archives = false, folder: Rule?, by: [Rule] = []
         func id(_ name: String) -> String? { labels.first { MailLabel.sameName($0.name, name) }?.id }
         for rule in rules {
             var used = false
@@ -89,6 +109,7 @@ extension MailStore {
                     remove.insert("INBOX")
                     remove.formUnion(labels.filter { folders.contains($0.name.lowercased()) && $0.id != label }.map(\.id))
                 case .archive:
+                    archives = true
                     remove.insert("INBOX")
                     used = true
                 case .markRead:
@@ -99,7 +120,7 @@ extension MailStore {
             }
             if used { by.append(rule) }
         }
-        return (add, remove, folder, by)
+        return (add, remove, archives, folder, by)
     }
 
     /// Queues the plan of one thread and logs it, rule by rule.
@@ -120,17 +141,27 @@ extension MailStore {
             let last = byHand.last { $0.added.contains(label.name) || $0.removed.contains(label.name) }
             if last?.removed.contains(label.name) == true { plan.add.remove(label.id) }
         }
-        // A folder somebody put the thread in by hand stays.
+        // A folder somebody put the thread in by hand stays. That is so when the last word on folders was
+        // not a rule's, and also when the thread is in a folder no rule is known to have chosen.
         if let mover = plan.folder {
-            let folderIDs = Set(labels.filter { folders.contains($0.name.lowercased()) }.map(\.id))
-            let folderNames = Set(labels.filter { folderIDs.contains($0.id) }.map { $0.name.lowercased() })
-            let manual = past.last {
-                ($0.added + $0.removed).contains { folderNames.contains($0.lowercased()) }
-            }.map { $0.source != .rule } ?? false
-            if manual {
-                plan.remove.subtract(folderIDs)
-                plan.add.subtract(folderIDs)
-                plan.remove.remove("INBOX")
+            let folderLabels = labels.filter { folders.contains($0.name.lowercased()) }
+            let current = try String.fetchSet(db, sql: """
+                SELECT label_id FROM thread_label WHERE account_id = ? AND thread_id = ?
+                """, arguments: [key.accountID, key.threadID]).intersection(folderLabels.map(\.id))
+            let target = plan.add.intersection(folderLabels.map(\.id))
+            let last = past.last { entry in
+                (entry.added + entry.removed).contains { name in
+                    folderLabels.contains { MailLabel.sameName($0.name, name) }
+                }
+            }
+            let chosenByRule = last?.source == .rule && current.allSatisfy { id in
+                last?.added.contains { name in folderLabels.first { $0.id == id }?.name == name } == true
+            }
+            let byHand = current.isEmpty ? last != nil && last?.source != .rule : current != target && !chosenByRule
+            if byHand {
+                plan.remove.subtract(folderLabels.map(\.id))
+                plan.add.subtract(folderLabels.map(\.id))
+                if !plan.archives { plan.remove.remove("INBOX") }
                 try note(db, key, source: .rule, rule: mover, added: [], removed: [], batch: batch, date: Date())
             }
         }
@@ -155,21 +186,33 @@ extension MailStore {
         return all
     }
 
+    /// The rules an arrived message matches.
+    func matching(_ rules: [Rule], accountID: String, messageID: String) throws -> [Rule] {
+        try db.read { db in
+            guard !rules.isEmpty, let facts = try Self.arrival(db, accountID, messageID) else { return [] }
+            return rules.filter { facts.facts.test($0.conditions, any: $0.any) == .yes }
+        }
+    }
+
+    /// Only mail that came in. One's own, drafts, spam and trash are left alone.
+    private static func arrival(_ db: Database, _ accountID: String, _ messageID: String) throws
+        -> (key: ThreadKey, facts: Facts)? {
+        guard let thread = try String.fetchOne(db, sql: "SELECT thread_id FROM message WHERE account_id = ? AND id = ?",
+                                               arguments: [accountID, messageID]) else { return nil }
+        let own = try String.fetchSet(db, sql: """
+            SELECT label_id FROM effective_label WHERE account_id = ? AND message_id = ?
+            """, arguments: [accountID, messageID])
+        guard own.isDisjoint(with: ["SENT", "DRAFT", "SPAM", "TRASH"]) else { return nil }
+        let key = ThreadKey(accountID, thread)
+        return try facts(db, key, deciding: messageID).map { (key, $0) }
+    }
+
     /// The rules for one arrived message, and its mark as done, in one transaction.
     func runRules(_ rules: [Rule], accountID: String, messageID: String) throws -> Bool {
         try write { db in
             try db.execute(sql: "UPDATE rule_queue SET done = 1 WHERE account_id = ? AND message_id = ? AND done = 0",
                            arguments: [accountID, messageID])
-            guard db.changesCount == 1,
-                  let thread = try String.fetchOne(db, sql: "SELECT thread_id FROM message WHERE account_id = ? AND id = ?",
-                                                   arguments: [accountID, messageID]) else { return false }
-            let own = try String.fetchSet(db, sql: """
-                SELECT label_id FROM effective_label WHERE account_id = ? AND message_id = ?
-                """, arguments: [accountID, messageID])
-            // Only mail that came in. One's own, drafts, spam and trash are left alone.
-            guard own.isDisjoint(with: ["SENT", "DRAFT", "SPAM", "TRASH"]) else { return false }
-            let key = ThreadKey(accountID, thread)
-            guard let facts = try Self.facts(db, key, deciding: messageID) else { return false }
+            guard db.changesCount == 1, let (key, facts) = try Self.arrival(db, accountID, messageID) else { return false }
             let matching = rules.filter { facts.test($0.conditions, any: $0.any) == .yes }
             guard !matching.isEmpty else { return false }
             return try !Self.perform(db, key, matching, batch: UUID().uuidString).isEmpty

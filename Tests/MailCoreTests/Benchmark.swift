@@ -61,6 +61,15 @@ struct Benchmark {
         try time("unread inbox count") { _ = try store.unreadThreadCount() }
         try time("unread counts per label") { _ = try store.unreadCountsByLabel() }
         try time("open thread") { _ = try store.thread(ThreadKey("a", "t100")) }
+        for n in 1...5 {
+            start = Date()
+            try store.save(Split(id: "s\(n)", name: "s", conditions: [Condition(.fromDomain, "d\(n).example"),
+                                                                    Condition(.label, "temat-\(n)")]))
+            print("BENCH save split \(n), inbox of 60k \(Int(-start.timeIntervalSinceNow * 1000)) ms")
+        }
+        try time("list split") { _ = try store.threads(split: "s5") }
+        try time("list rest") { _ = try store.threads(split: Split.rest) }
+        try time("unread counts per split") { _ = try store.unreadCountsBySplit() }
         var flip = false
         try time("archive and undo") {
             flip.toggle()

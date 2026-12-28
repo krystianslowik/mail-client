@@ -123,8 +123,7 @@ public actor SyncEngine {
             try await push()
             try await Outbox(accountID: accountID, store: store, client: client, now: now).run()
             let fresh = try await pull()
-            try await applyRules()
-            announce(fresh)
+            try await applyRules(then: fresh)
             try store.setNeedsLogin(accountID, false)
         } catch AuthError.reauthorizationRequired {
             try store.setNeedsLogin(accountID, true)
@@ -132,10 +131,17 @@ public actor SyncEngine {
         }
     }
 
-    private func applyRules() async throws {
+    /// The next sync does not see this mail as new, so it is announced even when a rule or upload fails.
+    private func applyRules(then fresh: [Message]) async throws {
         let client = client
         let runner = RuleRunner(store: store) { _, name in try await client.createLabel(name) }
-        if try await runner.run(accountID) { try await push() }
+        let changed: Bool
+        do { changed = try await runner.run(accountID) } catch {
+            announce(fresh)
+            throw error
+        }
+        announce(fresh)
+        if changed { try await push() }
     }
 
     /// Reports new mail that is still unread in the inbox after the rules have had their say.

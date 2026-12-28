@@ -25,6 +25,9 @@ public struct Condition: Codable, Sendable, Equatable {
 
     public var field: Field? { Field(rawValue: kind) }
 
+    /// Whether the body and attachments have to be loaded to answer.
+    var readsBody: Bool { field == .body || field == .attachment }
+
     /// Fields that are tested as they are, without a value to type.
     public static func needsValue(_ field: Field) -> Bool {
         switch field {
@@ -90,7 +93,8 @@ public struct Facts: Sendable {
             // Attachments are stored together with the body.
             guard loaded else { return .unknown }
             return .of(message.attachments.contains { $0.contentID.isEmpty && (wanted.isEmpty || contains($0.filename)) })
-        case .list: return .of(!message.listUnsubscribe.isEmpty || !message.listID.isEmpty)
+        // Not List-Id: internal group mail has one too.
+        case .list: return .of(!message.listUnsubscribe.isEmpty)
         case .automated:
             let auto = message.autoSubmitted.lowercased()
             return .of(!auto.isEmpty && auto != "no" || ["bulk", "junk", "auto_reply"].contains(message.precedence.lowercased()))

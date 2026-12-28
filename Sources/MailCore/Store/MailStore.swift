@@ -241,8 +241,11 @@ public final class MailStore: Sendable {
         try db.read { db in try Self.message(db, accountID, id) }
     }
 
-    static func message(_ db: Database, _ accountID: String, _ id: String) throws -> Message? {
-        guard let row = try Row.fetchOne(db, sql: "SELECT * FROM message WHERE account_id = ? AND id = ?",
+    static func message(_ db: Database, _ accountID: String, _ id: String, bodies: Bool = true) throws -> Message? {
+        // Bodies can be large; callers that look at headers only do not read them.
+        let columns = "id, thread_id, date, subject, snippet, message_id_header, reference_ids, list_id, "
+            + "list_unsubscribe, auto_submitted, precedence" + (bodies ? ", body_text, body_html" : "")
+        guard let row = try Row.fetchOne(db, sql: "SELECT \(columns) FROM message WHERE account_id = ? AND id = ?",
                                          arguments: [accountID, id]) else { return nil }
         var participants: [ParticipantRole: [Address]] = [:]
         for p in try Row.fetchAll(db, sql: """
@@ -265,8 +268,8 @@ public final class MailStore: Sendable {
                        subject: row["subject"], snippet: row["snippet"], labelIDs: labels,
                        participants: participants, messageIDHeader: row["message_id_header"],
                        references: row["reference_ids"], listID: row["list_id"],
-                       listUnsubscribe: row["list_unsubscribe"], bodyText: row["body_text"],
-                       bodyHTML: row["body_html"], attachments: attachments)
+                       listUnsubscribe: row["list_unsubscribe"], bodyText: bodies ? row["body_text"] : nil,
+                       bodyHTML: bodies ? row["body_html"] : nil, attachments: attachments)
         message.autoSubmitted = row["auto_submitted"]
         message.precedence = row["precedence"]
         return message
@@ -463,7 +466,7 @@ public final class MailStore: Sendable {
         }
     }
 
-    private static func accountIDs(_ db: Database, _ only: String?) throws -> [String] {
+    static func accountIDs(_ db: Database, _ only: String?) throws -> [String] {
         try only.map { [$0] } ?? String.fetchAll(db, sql: "SELECT id FROM account")
     }
 
@@ -572,7 +575,8 @@ public final class MailStore: Sendable {
     /// Queues label changes and returns exactly what changed, for undo.
     @discardableResult
     public func apply(_ accountID: String, messageIDs: [String], add: Set<String> = [],
-                      remove: Set<String> = []) throws -> [LabelChange] {
+                      remove: Set<String> = [], source: ChangeSource? = nil,
+                      batch: String = UUID().uuidString) throws -> [LabelChange] {
         try write { db in
             var changes: [LabelChange] = []
             for id in messageIDs {
@@ -586,17 +590,20 @@ public final class MailStore: Sendable {
                 try Self.queue(db, accountID, id, add: added, remove: removed)
                 changes.append(LabelChange(accountID: accountID, messageID: id, added: added, removed: removed))
             }
+            // The line is written with the change, so no sync comes between them.
+            if let source { try Self.record(db, changes, source: source, batch: batch) }
             return changes
         }
     }
 
     public func revert(_ changes: [LabelChange]) throws {
-        for c in changes {
-            try queue(c.accountID, messageIDs: [c.messageID], add: c.removed, remove: c.added)
+        try write { db in
+            for c in changes { try Self.queue(db, c.accountID, c.messageID, add: c.removed, remove: c.added) }
+            // An undo is the user's own word on where the thread belongs.
+            try Self.record(db, changes.map {
+                LabelChange(accountID: $0.accountID, messageID: $0.messageID, added: $0.removed, removed: $0.added)
+            }, source: .user)
         }
-        // An undo is the user's own word on where the thread belongs.
-        try log(changes.map { LabelChange(accountID: $0.accountID, messageID: $0.messageID, added: $0.removed,
-                                          removed: $0.added) }, source: .user)
     }
 
     /// Stores a message fetched outside the sync loop.

@@ -46,8 +46,7 @@ enum ThreadIndex {
                 AND u.label_id = 'UNREAD')
             ON CONFLICT(account_id, label_id) DO UPDATE SET total = total + excluded.total
             """)
-        let splits = try String.fetchAll(db, sql: "SELECT body FROM split ORDER BY position, id")
-            .map { try JSONDecoder().decode(Split.self, from: Data($0.utf8)) }
+        let splits = try splits(db)
         for (account, thread) in keys {
             try count.execute(arguments: [account, thread, -1])
             try remove.execute(arguments: [account, thread])
@@ -59,14 +58,21 @@ enum ThreadIndex {
         try db.execute(sql: "DELETE FROM thread_dirty")
     }
 
+    static func splits(_ db: Database) throws -> [Split] {
+        try String.fetchAll(db, sql: "SELECT body FROM split ORDER BY position, id")
+            .map { try JSONDecoder().decode(Split.self, from: Data($0.utf8)) }
+    }
+
     /// The first split that takes an inbox thread. The latest message of the thread decides.
-    private static func sort(_ db: Database, _ key: ThreadKey, into splits: [Split]) throws {
-        guard !splits.isEmpty, try Int.fetchOne(db, sql: """
+    static func sort(_ db: Database, _ key: ThreadKey, into splits: [Split]) throws {
+        var taken: String?
+        if !splits.isEmpty, try Int.fetchOne(db.cachedStatement(sql: """
             SELECT 1 FROM thread_label WHERE account_id = ? AND thread_id = ? AND label_id = 'INBOX'
-            """, arguments: [key.accountID, key.threadID]) != nil,
-            let facts = try MailStore.facts(db, key, deciding: nil),
-            let split = splits.first(where: { facts.test($0.conditions, any: $0.any) == .yes }) else { return }
-        try db.execute(sql: "UPDATE thread SET split = ? WHERE account_id = ? AND thread_id = ?",
-                       arguments: [split.id, key.accountID, key.threadID])
+            """), arguments: [key.accountID, key.threadID]) != nil {
+            let facts = try MailStore.facts(db, key, deciding: nil, needs: splits.flatMap(\.conditions))
+            taken = splits.first { facts?.test($0.conditions, any: $0.any) == .yes }?.id ?? Split.rest
+        }
+        try db.cachedStatement(sql: "UPDATE thread SET split = ? WHERE account_id = ? AND thread_id = ? AND split IS NOT ?")
+            .execute(arguments: [taken, key.accountID, key.threadID, taken])
     }
 }

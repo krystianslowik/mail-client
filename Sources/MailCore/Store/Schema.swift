@@ -264,7 +264,9 @@ enum Schema {
               body TEXT NOT NULL
             );
             CREATE INDEX change_log_thread ON change_log(account_id, thread_id);
-            ALTER TABLE thread ADD COLUMN split TEXT NOT NULL DEFAULT '';
+            -- NULL outside the inbox, so the index holds the inbox only; '' when no split takes the thread.
+            ALTER TABLE thread ADD COLUMN split TEXT;
+            CREATE INDEX thread_split ON thread(account_id, split, latest DESC) WHERE split IS NOT NULL;
             -- Set while a full sync replaces an expired history: mail newer than this goes to the rules.
             ALTER TABLE sync_state ADD COLUMN rules_since REAL;
             """)

@@ -133,6 +133,36 @@ struct RuleRunTests {
         #expect(try s.labels("m2").contains("INBOX"))
     }
 
+    @Test func aFolderSetBeforeThereWasALogIsKept() async throws {
+        let s = try await Setup()
+        try s.store.addLabel(me, MailLabel(id: "F", name: "Inne", isSystem: false, kind: .folder))
+        s.gmail.madeLabels["F"] = "Inne"
+        s.gmail.deliver(.init(id: "m1", thread: "t1", labels: ["F"]))
+        try await s.engine.sync()
+        try s.store.save(rule(.moveToFolder, value: "Umowy"))
+        s.deliver("m2", thread: "t1", from: "a@norwid.example")
+        try await s.engine.sync()
+        #expect(try s.labels("m2") == ["INBOX", "UNREAD"])
+    }
+
+    @Test func aReplyInAFiledThreadIsFiledToo() async throws {
+        let s = try await Setup()
+        try s.store.save(rule(.moveToFolder, value: "Umowy"))
+        s.deliver("m1", thread: "t1", from: "a@norwid.example")
+        try await s.engine.sync()
+        s.deliver("m2", thread: "t1", from: "a@norwid.example")
+        try await s.engine.sync()
+        #expect(try s.labels("m2") == ["Umowy", "UNREAD"])
+    }
+
+    @Test func labelsAreMadeOnlyForRulesThatMatch() async throws {
+        let s = try await Setup()
+        try s.store.save(rule(.addLabel, value: "VIP"))
+        s.deliver("m", thread: "t1")
+        try await s.engine.sync()
+        #expect(s.gmail.madeLabels.isEmpty)
+    }
+
     @Test func aLabelTakenOffInGmailStaysOff() async throws {
         let s = try await Setup()
         try s.store.save(rule(.addLabel, value: "VIP"))
