@@ -18,7 +18,7 @@ public enum LoginState: Equatable, Sendable {
 }
 
 public enum Overlay: Equatable, Sendable {
-    case commands, folders, labels, snooze, sendLater
+    case commands, folders, labels, snooze, sendLater, aiDraft
 }
 
 /// Work the model cannot do itself: network, timers, other apps.
@@ -55,6 +55,8 @@ public enum Effect: Equatable, Sendable {
     case askKey
     case copyAgentSetup
     case newAgentToken
+    case summarize(ThreadKey, language: String)
+    case writeDraft(draftID: String, thread: ThreadKey?, accountID: String, wish: String, language: String)
     case tryAI(Rule)
     case answerReview(ReviewItem, String)
 }
@@ -103,6 +105,9 @@ public final class MailModel {
     /// Set by the app: whether the server for agents is listening.
     public var agentServer = AgentServer.off
     public internal(set) var agentLog: [AgentEntry] = []
+    public internal(set) var summaries: [ThreadKey: Summary] = [:]
+    /// The draft the model is writing into.
+    public internal(set) var writingDraft: String?
     /// The picker of a time is asking for a typed one.
     public internal(set) var customTime = false
     /// When each snoozed thread returns.
@@ -714,7 +719,7 @@ public final class MailModel {
     // MARK: Overlay
 
     public func show(_ kind: Overlay) {
-        if kind != .commands && kind != .sendLater && targets.isEmpty { return }
+        if kind != .commands && kind != .sendLater && kind != .aiDraft && targets.isEmpty { return }
         overlay = kind
         overlayQuery = ""
         overlayIndex = 0
@@ -738,6 +743,7 @@ public final class MailModel {
         case .labels: text.labels
         case .snooze: customTime ? text.typeTime : text.snoozeUntil
         case .sendLater: customTime ? text.typeTime : text.sendLater
+        case .aiDraft: text.wishHint
         default: text.commands
         }
     }
@@ -784,6 +790,9 @@ public final class MailModel {
         for other in Language.allCases where other != language {
             list.append((OverlayRow(title: "Language / Język: \(other.name)"), { self.setLanguage(other) }))
         }
+        if canSummarize {
+            list.append((OverlayRow(title: text.summarize, shortcut: "S"), { self.summarize() }))
+        }
         return list
     }
 
@@ -796,6 +805,8 @@ public final class MailModel {
             return []
         case .snooze, .sendLater:
             return laterEntries
+        case .aiDraft:
+            return [(OverlayRow(title: raw.isEmpty ? text.proposeReply : text.write, shortcut: "↩"), { self.askForDraft(raw) })]
         case .commands:
             var list = commandList.filter { matches($0.0.title) }
             if !raw.isEmpty {
@@ -837,6 +848,10 @@ public final class MailModel {
         // While something is being written, mail keys do nothing.
         if composer != nil && overlay == nil {
             if command {
+                if key == .character("j") {
+                    showDraftWish()
+                    return true
+                }
                 guard key == .enter else { return false }
                 if shift { showSendLater() } else { send() }
                 return true
@@ -916,6 +931,7 @@ public final class MailModel {
         case .character("f"): forward()
         case .character("e"): archive()
         case .character("h"): showSnooze()
+        case .character("s"): summarize()
         case .character("v"): show(.folders)
         case .character("l"): show(.labels)
         case .character("x"): toggleMark()

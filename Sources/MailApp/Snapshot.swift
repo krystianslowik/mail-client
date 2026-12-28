@@ -128,6 +128,28 @@ enum Snapshot {
             model.choose(0)
             model.go(to: .scheduled)
         },
+        Scenario(name: "summary") { model in
+            model.setKey(true)
+            for var account in model.accounts {
+                account.ai = true
+                try? model.store.updateAccount(account)
+            }
+            model.reload()
+            model.summarize()
+            if let key = model.cursor {
+                model.summarized(key, "Prawnicy chcą skrócić wypowiedzenie z 90 do 30 dni.\nPodpis w czwartek rano.\nMarta czeka na odpowiedź do środy.")
+            }
+        },
+        Scenario(name: "ai-draft") { model in
+            model.setKey(true)
+            for var account in model.accounts {
+                account.ai = true
+                try? model.store.updateAccount(account)
+            }
+            model.reload()
+            model.reply()
+            model.showDraftWish()
+        },
         Scenario(name: "settings-agent", size: NSSize(width: 1280, height: 1500)) { model in
             DemoMail.review(model)
             for var account in model.accounts where account.id != "prywatne" {

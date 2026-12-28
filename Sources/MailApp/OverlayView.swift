@@ -69,6 +69,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         rowViews.forEach { $0.removeFromSuperview() }
         rowViews = []
         let rows = model.overlayRows
+        // The hint of a wish is its placeholder; a long one still fits the field.
         let visible = max(1, min(10, Int((bounds.height - 180) / 32)))
         let first = max(0, min(model.overlayIndex - visible + 1, rows.count - visible))
         let slice = Array(rows.enumerated()).dropFirst(first).prefix(visible)

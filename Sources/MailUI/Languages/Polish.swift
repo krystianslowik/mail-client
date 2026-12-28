@@ -160,7 +160,7 @@ struct Polish: Strings {
     let no = "Nie"
     let noneOfThem = "Żadne"
     let aiSection = "AI"
-    let aiInRules = "AI w regułach"
+    let aiInRules = "AI dla konta"
     let aiSends = "Treść maili trafia do Anthropic."
     let providerLabel = "Dostawca"
     let apiKeyLabel = "Klucz API"
@@ -220,6 +220,15 @@ struct Polish: Strings {
     func snoozedUntil(_ when: String) -> String { "Odłożono do: \(when)" }
     func scheduledFor(_ when: String) -> String { "Wyśle się: \(when)" }
     func movedToInbox(_ count: Int) -> String { "Przywrócono" }
+    let summarize = "Streść"
+    let summarizing = "Streszczam…"
+    let writeWithAI = "Napisz z AI"
+    let wishHint = "Co ma być w środku?"
+    let proposeReply = "Zaproponuj odpowiedź"
+    let write = "Napisz"
+    let modelWriting = "Piszę…"
+    let rulesModel = "Reguły"
+    let writeModelTitle = "Szkice i streszczenia"
     let rulesTitle = "Reguły"
     let splitsTitle = "Splity"
     let newSplit = "Nowy"

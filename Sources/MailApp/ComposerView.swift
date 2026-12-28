@@ -14,6 +14,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         var files: [Draft.File]
         var awaiting: Bool
         var problem: String?
+        var writes: Bool
         var quoted: Bool
         var language: Language
     }
@@ -108,7 +109,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         let next = Signature(id: composer.draft.id, account: composer.draft.accountID,
                              accounts: model.accounts.map(\.id), files: composer.draft.files,
                              awaiting: composer.draft.awaiting != nil,
-                             problem: composer.problem, quoted: !composer.draft.quote.isEmpty, language: model.language)
+                             problem: composer.problem, writes: model.canDraft, quoted: !composer.draft.quote.isEmpty, language: model.language)
         if next != signature {
             signature = next
             rebuild(composer)
@@ -167,6 +168,11 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         let close = Buttons.make(text.close, key: "Esc", kind: .quiet) { [model] in model.closeComposer() }
         let send = Buttons.make(text.send, key: "⌘↩", kind: .main) { [model] in model.send() }
         let later = Buttons.make(text.sendLater, kind: .quiet) { [model] in model.showSendLater() }
+        if model.canDraft {
+            let write = Buttons.make(text.writeWithAI, key: "⌘J", kind: .quiet) { [model] in model.showDraftWish() }
+            add(write, name: "ai")
+            controls.append(write)
+        }
         for (view, name) in [(attach, "attach"), (later, "later"), (discard, "discard"), (close, "close"), (send, "send")] {
             add(view, name: name)
             controls.append(view)
@@ -233,7 +239,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         var bottom = bounds.height - 48
         let buttons = Dictionary(named.map { ($0.name, $0.view) }, uniquingKeysWith: { a, _ in a })
         var x = side - 8
-        for name in ["attach", "later", "discard"] {
+        for name in ["attach", "ai", "later", "discard"] {
             guard let button = buttons[name] else { continue }
             button.frame.origin = NSPoint(x: x, y: bottom)
             x += button.frame.width + 6

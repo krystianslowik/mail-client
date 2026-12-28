@@ -160,7 +160,7 @@ struct English: Strings {
     let no = "No"
     let noneOfThem = "None"
     let aiSection = "AI"
-    let aiInRules = "AI in rules"
+    let aiInRules = "AI for this account"
     let aiSends = "Mail text goes to Anthropic."
     let providerLabel = "Provider"
     let apiKeyLabel = "API key"
@@ -220,6 +220,15 @@ struct English: Strings {
     func snoozedUntil(_ when: String) -> String { "Snoozed until \(when)" }
     func scheduledFor(_ when: String) -> String { "Will be sent \(when)" }
     func movedToInbox(_ count: Int) -> String { "Moved to inbox" }
+    let summarize = "Summarize"
+    let summarizing = "Summarizing…"
+    let writeWithAI = "Write with AI"
+    let wishHint = "What should it say?"
+    let proposeReply = "Propose a reply"
+    let write = "Write"
+    let modelWriting = "Writing…"
+    let rulesModel = "Rules"
+    let writeModelTitle = "Drafts and summaries"
     let rulesTitle = "Rules"
     let splitsTitle = "Splits"
     let newSplit = "New"

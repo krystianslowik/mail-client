@@ -18,6 +18,8 @@ public struct AIRunner: Sendable {
 
     public enum Stop: Error, Equatable {
         case limit
+        /// The account is closed to the model.
+        case closed
     }
 
     /// Asks every unanswered question of the rule about the message.
@@ -33,6 +35,20 @@ public struct AIRunner: Sendable {
             facts.answers[condition.question] = answer.value
         }
         return facts
+    }
+
+    /// A summary or a draft, asked for by hand: only for an account open to the model, within the limit.
+    public func write(_ task: AITask, thread: ThreadKey?, accountID: String, language: String) async throws -> String {
+        guard let account = try store.accounts().first(where: { $0.id == accountID }), account.ai else {
+            throw Stop.closed
+        }
+        let settings = try store.aiSettings()
+        guard try store.aiSpent() < settings.monthlyLimit else { throw Stop.limit }
+        let messages = try thread.map { try store.thread($0).filter { !$0.labelIDs.contains("DRAFT") } } ?? []
+        let written = try await client.write(task, thread: messages, owner: account.email, language: language,
+                                             settings: settings)
+        try store.spend(written, model: settings.writeModel)
+        return written.text
     }
 
     /// Returns true when something changed. Stops at the first failure and keeps the rest queued.

@@ -219,6 +219,15 @@ public protocol Strings: Sendable {
     func snoozedUntil(_ when: String) -> String
     func scheduledFor(_ when: String) -> String
     func movedToInbox(_ count: Int) -> String
+    var summarize: String { get }
+    var summarizing: String { get }
+    var writeWithAI: String { get }
+    var wishHint: String { get }
+    var proposeReply: String { get }
+    var write: String { get }
+    var modelWriting: String { get }
+    var rulesModel: String { get }
+    var writeModelTitle: String { get }
     var rulesTitle: String { get }
     var splitsTitle: String { get }
     var newSplit: String { get }

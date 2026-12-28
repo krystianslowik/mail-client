@@ -22,6 +22,10 @@ final class ThreadPaneView: NSView {
         var hasDraft: Bool
         var remoteImages: Bool
         var review: ReviewItem?
+        var scheduled: Draft?
+        var snoozed: Bool
+        var summary: Summary?
+        var summarizes: Bool
     }
 
     let model: MailModel
@@ -91,7 +95,8 @@ final class ThreadPaneView: NSView {
             marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset,
             language: model.language, reading: model.reading, views: chosenViews,
             writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages,
-            review: model.currentReview, scheduled: model.scheduled, snoozed: model.mailbox == .snoozed)
+            review: model.currentReview, scheduled: model.scheduled, snoozed: model.mailbox == .snoozed,
+            summary: model.summary, summarizes: model.canSummarize)
         let opening = composer.isHidden
         composer.update()
         // The message being answered stays in sight above the reply.
@@ -133,6 +138,10 @@ final class ThreadPaneView: NSView {
             toolbarLeft.append(Buttons.make(model.text.bringBack, symbol: "tray.and.arrow.down") { [model] in
                 model.bringBack()
             })
+        }
+        if model.canSummarize {
+            toolbarLeft.append(Buttons.make(model.text.summarize, key: narrow ? nil : "S", symbol: "text.alignleft",
+                                            kind: .quiet) { [model] in model.summarize() })
         }
         toolbarLeft.append(Buttons.make(model.text.snooze, key: narrow ? nil : "H", symbol: "clock") { [model] in
             model.showSnooze()
@@ -180,6 +189,7 @@ final class ThreadPaneView: NSView {
             if let problem = state.problem { column.add(note(problem), gap: 10) }
             if let review = state.review { column.add(reviewCard(review), gap: 16) }
             if let scheduled = state.scheduled { column.add(scheduledCard(scheduled), gap: 16) }
+            if let summary = state.summary { column.add(summaryCard(summary), gap: 16) }
             var gap: CGFloat = 20
             for item in state.items {
                 switch item {

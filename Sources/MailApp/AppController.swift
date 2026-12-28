@@ -280,6 +280,14 @@ final class AppController: NSObject, NSWindowDelegate {
             applyRule(rule, to: threads)
         case .askKey:
             askKey()
+        case .summarize(let key, let language):
+            write(.summary, thread: key, accountID: key.accountID, language: language) { [weak self] text, problem in
+                self?.model.summarized(key, text, problem: problem)
+            }
+        case .writeDraft(let draftID, let thread, let accountID, let wish, let language):
+            write(.draft(wish: wish), thread: thread, accountID: accountID, language: language) { [weak self] text, problem in
+                self?.model.wrote(draftID, text, problem: problem)
+            }
         case .copyAgentSetup:
             guard let token = agentToken() else { return }
             NSPasteboard.general.clearContents()
@@ -403,6 +411,20 @@ final class AppController: NSObject, NSWindowDelegate {
     }
 
     /// What stopped the model, in words.
+    private func write(_ task: AITask, thread: ThreadKey?, accountID: String, language: String,
+                       done: @escaping @MainActor (String?, String?) -> Void) {
+        guard !demo, let runner = aiRunner() else { return done(nil, model.text.keyMissing) }
+        Task { [weak self] in
+            do {
+                let text = try await runner.write(task, thread: thread, accountID: accountID, language: language)
+                done(text, nil)
+                self?.model.reload()
+            } catch {
+                done(nil, self?.explain(error))
+            }
+        }
+    }
+
     private func explain(_ error: Error) -> String {
         if error is AIRunner.Stop { return model.text.aiLimitReached }
         guard let error = error as? AIError else { return model.text.aiFailed(error.localizedDescription) }

@@ -63,6 +63,17 @@ extension MailStore {
         }
     }
 
+    func spend(_ written: AIText, model: String) throws {
+        let price = AIModel.named(model)
+        let cost = Int((Double(written.inputTokens) * price.input + Double(written.outputTokens) * price.output).rounded(.up))
+        try write { db in
+            try db.execute(sql: """
+                INSERT INTO ai_usage (month, microusd) VALUES (?, ?)
+                ON CONFLICT(month) DO UPDATE SET microusd = microusd + excluded.microusd
+                """, arguments: [Self.month(Date()), cost])
+        }
+    }
+
     static func verdict(_ db: Database, _ accountID: String, _ messageID: String, _ question: String,
                         _ model: String, _ answer: String) throws {
         try db.execute(sql: """

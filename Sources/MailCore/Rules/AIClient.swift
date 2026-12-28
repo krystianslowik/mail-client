@@ -22,7 +22,19 @@ public struct AISettings: Codable, Sendable, Equatable {
     public var effort = "low"
     /// Dollars a month; asking stops there.
     public var monthlyLimit = 20.0
+    /// Summaries and drafts: asked for by hand, so a stronger model.
+    public var writeModel = "claude-opus-5-6"
+    public var writeEffort = "medium"
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        model = try values.decodeIfPresent(String.self, forKey: .model) ?? model
+        effort = try values.decodeIfPresent(String.self, forKey: .effort) ?? effort
+        monthlyLimit = try values.decodeIfPresent(Double.self, forKey: .monthlyLimit) ?? monthlyLimit
+        writeModel = try values.decodeIfPresent(String.self, forKey: .writeModel) ?? writeModel
+        writeEffort = try values.decodeIfPresent(String.self, forKey: .writeEffort) ?? writeEffort
+    }
 }
 
 public enum AIError: Error, Equatable {
@@ -98,30 +110,36 @@ public struct AIClient: Sendable {
                 ],
             ],
         ]
+        let data = try await post(request, timeout: 60)
+        return try Self.parse(data, allowed: allowed)
+    }
+
+    func post(_ request: [String: Any], timeout: TimeInterval) async throws -> Data {
+        var request = request
         var headers = ["x-api-key": apiKey, "anthropic-version": "2026-10-21", "content-type": "application/json"]
         // A refusal by the larger models can be answered by another one. Haiku has no such fallback.
-        if !settings.model.hasPrefix("claude-haiku") {
+        if !((request["model"] as? String) ?? "").hasPrefix("claude-haiku") {
             request["fallbacks"] = "default"
             headers["anthropic-beta"] = "server-side-fallback-2026-07-01"
         }
         let response: HTTPResponse
         do {
-            response = try await transport.send(HTTPRequest(
-                method: "POST", url: URL(string: "https://api.anthropic.com/v1/messages")!, headers: headers,
-                body: try JSONSerialization.data(withJSONObject: request)))
+            var out = HTTPRequest(method: "POST", url: URL(string: "https://api.anthropic.com/v1/messages")!,
+                                  headers: headers, body: try JSONSerialization.data(withJSONObject: request))
+            out.timeout = timeout
+            response = try await transport.send(out)
         } catch {
             throw AIError.busy
         }
         switch response.status {
-        case 200: break
+        case 200: return response.body
         case 401, 403: throw AIError.key
         case 408, 409, 429, 500...: throw AIError.busy
         default: throw AIError.request("HTTP \(response.status): \(String(decoding: response.body.prefix(300), as: UTF8.self))")
         }
-        return try Self.parse(response.body, allowed: allowed)
     }
 
-    private struct Reply: Decodable {
+    struct Reply: Decodable {
         struct Block: Decodable { var type: String; var text: String? }
         struct Usage: Decodable { var input_tokens: Int; var output_tokens: Int }
         var stop_reason: String?

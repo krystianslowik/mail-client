@@ -202,7 +202,7 @@ extension MailModel {
         editDraft(draft.id)
     }
 
-    private func saved(_ draft: Draft) -> Draft? {
+    func saved(_ draft: Draft) -> Draft? {
         var draft = draft
         // The row can vanish under an open window (its Gmail copy was deleted elsewhere). It is then
         // a new draft, not a synced one.

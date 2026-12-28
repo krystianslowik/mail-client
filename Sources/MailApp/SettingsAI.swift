@@ -30,17 +30,23 @@ extension SettingsView {
             row(text.monthlyLimit, sub: text.spentThisMonth(spent), control: limit),
         ]), gap: 24)
 
-        let models = AIModel.all
-        let picker = popUp(models.map(\.name), selected: models.firstIndex { $0.id == settings.model } ?? 0,
-                           label: text.modelLabel) { [model] index in
-            model.updateAI { $0.model = models[index].id }
+        modelGroup(column, text.rulesModel, model: settings.model, effort: settings.effort) { [model] id, effort in
+            model.updateAI { $0.model = id; $0.effort = effort }
         }
-        let efforts = AIModel.efforts
-        let effort = Segmented.make(efforts, selected: efforts.firstIndex(of: settings.effort) ?? 0) { [model] index in
-            model.updateAI { $0.effort = efforts[index] }
+        modelGroup(column, text.writeModelTitle, model: settings.writeModel, effort: settings.writeEffort) { [model] id, effort in
+            model.updateAI { $0.writeModel = id; $0.writeEffort = effort }
         }
-        column.add(group([row(text.modelLabel, control: picker), row(text.effortLabel, control: effort)]), gap: 16)
         agentPart(column, accounts: model.accounts)
+    }
+
+    private func modelGroup(_ column: Column, _ title: String, model current: String, effort: String,
+                            change: @escaping (String, String) -> Void) {
+        let text = model.text, models = AIModel.all, efforts = AIModel.efforts
+        let picker = popUp(models.map(\.name), selected: models.firstIndex { $0.id == current } ?? 0,
+                           label: title) { change(models[$0].id, effort) }
+        let segments = Segmented.make(efforts, selected: efforts.firstIndex(of: effort) ?? 0) { change(current, efforts[$0]) }
+        column.add(Paragraph.make(title, size: 12, weight: .semibold, color: Theme.ink2), gap: 16)
+        column.add(group([row(text.modelLabel, control: picker), row(text.effortLabel, control: segments)]), gap: 8)
     }
 
     private func agentPart(_ column: Column, accounts: [Account]) {
