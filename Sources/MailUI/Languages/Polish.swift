@@ -204,6 +204,7 @@ struct Polish: Strings {
         case .list: "lista mailingowa"
         case .automated: "wysłane automatem"
         case .label: "etykieta"
+        case .ai: "AI potwierdza"
         case .internalOnly: "wszyscy z mojej firmy"
         }
     }

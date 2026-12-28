@@ -175,7 +175,11 @@ extension MailStore {
             SELECT l.name FROM thread_label t CROSS JOIN label l ON l.account_id = t.account_id AND l.id = t.label_id
             WHERE t.account_id = ? AND t.thread_id = ? AND l.is_system = 0
             """), arguments: [key.accountID, key.threadID])
-        return Facts(message: message, everyone: everyone, labels: labels, own: own)
+        var facts = Facts(message: message, everyone: everyone, labels: labels, own: own)
+        if needs?.contains(where: { $0.field == .ai }) ?? true {
+            facts.answers = try answers(db, key.accountID, message.id)
+        }
+        return facts
     }
 
     // MARK: Change log

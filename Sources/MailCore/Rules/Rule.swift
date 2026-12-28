@@ -88,8 +88,37 @@ public struct ChangeEntry: Sendable, Equatable {
 }
 
 /// What a dry run found.
+extension Rule {
+    /// Stands in an action's name for what the model chose.
+    public static let choice = "{ai}"
+
+    public var asksAI: Bool { conditions.contains { $0.field == .ai } }
+
+    /// The rule with the model's choice written into the names of its actions. An action that asks
+    /// for a choice there is none of is dropped.
+    func resolved(_ facts: Facts) -> Rule {
+        let chosen = conditions.lazy.compactMap { condition -> String? in
+            guard condition.field == .ai, let answer = facts.answers[condition.question],
+                  condition.options?.contains(answer) == true else { return nil }
+            return answer
+        }.first
+        var rule = self
+        rule.actions = actions.compactMap { action in
+            var action = action
+            if action.value.contains(Rule.choice) {
+                guard let chosen else { return nil }
+                action.value = action.value.replacingOccurrences(of: Rule.choice, with: chosen)
+            }
+            return action
+        }
+        return rule
+    }
+}
+
 public struct RuleTrial: Sendable, Equatable {
     public var checked = 0
     public var unknown = 0
     public var matches: [ThreadKey] = []
+    /// Threads a model's answer could still decide, newest first.
+    public var open: [ThreadKey] = []
 }

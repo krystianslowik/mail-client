@@ -270,6 +270,32 @@ enum Schema {
             CREATE INDEX thread_split ON thread(account_id, split, latest DESC) WHERE split IS NOT NULL;
             -- Set while a full sync replaces an expired history: mail newer than this goes to the rules.
             ALTER TABLE sync_state ADD COLUMN rules_since REAL;
+            -- A model may read the mail of an account only when its owner says so.
+            ALTER TABLE account ADD COLUMN ai INTEGER NOT NULL DEFAULT 0;
+            CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE ai_queue (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              message_id TEXT NOT NULL,
+              attempts INTEGER NOT NULL DEFAULT 0,
+              done INTEGER NOT NULL DEFAULT 0,
+              PRIMARY KEY (account_id, message_id)
+            ) WITHOUT ROWID;
+            CREATE TABLE ai_verdict (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              message_id TEXT NOT NULL,
+              question TEXT NOT NULL,
+              model TEXT NOT NULL,
+              answer TEXT NOT NULL,
+              PRIMARY KEY (account_id, message_id, question, model)
+            ) WITHOUT ROWID;
+            CREATE TABLE ai_review (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              thread_id TEXT NOT NULL,
+              message_id TEXT NOT NULL,
+              rule_id TEXT NOT NULL,
+              PRIMARY KEY (account_id, message_id, rule_id)
+            ) WITHOUT ROWID;
+            CREATE TABLE ai_usage (month TEXT PRIMARY KEY, microusd INTEGER NOT NULL);
             """)
         }
         return migrator

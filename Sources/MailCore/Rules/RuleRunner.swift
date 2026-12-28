@@ -15,7 +15,7 @@ public struct RuleRunner: Sendable {
 
     /// Makes the labels the rules name. Returns the rules that can run whole: one whose label Gmail
     /// refuses is left out, so that "label and archive" never archives without the label.
-    private func ready(_ accountID: String, _ rules: [Rule]) async throws -> [Rule] {
+    func ready(_ accountID: String, _ rules: [Rule]) async throws -> [Rule] {
         var known = try store.labels(accountID)
         var usable: [Rule] = []
         for rule in rules {
@@ -47,6 +47,8 @@ public struct RuleRunner: Sendable {
         for message in queued {
             // Labels are made only for rules this message really matches.
             let matching = try store.matching(rules, accountID: accountID, messageID: message)
+            // Before runRules marks the message done, so a quit in between asks again.
+            try store.queueQuestions(rules, accountID: accountID, messageID: message)
             let usable = try await ready(accountID, matching)
             if try store.runRules(usable, accountID: accountID, messageID: message) { changed = true }
         }
@@ -55,11 +57,18 @@ public struct RuleRunner: Sendable {
 
     /// Applies one rule to the mail that is already there, as one batch.
     public func apply(_ rule: Rule, to threads: [ThreadKey]) async throws -> [LabelChange] {
-        for account in Set(threads.map(\.accountID)) {
-            guard try await !ready(account, [rule]).isEmpty else { return [] }
+        // With a model's choice in a name, each thread gets its own.
+        var plans: [(key: ThreadKey, rule: Rule)] = []
+        for key in threads {
+            guard let facts = try store.facts(key) else { continue }
+            let resolved = rule.resolved(facts)
+            if !resolved.actions.isEmpty { plans.append((key, resolved)) }
+        }
+        for plan in plans {
+            guard try await !ready(plan.key.accountID, [plan.rule]).isEmpty else { return [] }
         }
         let batch = UUID().uuidString
-        return try threads.flatMap { try store.applyRule(rule, to: $0, batch: batch) }
+        return try plans.flatMap { try store.applyRule($0.rule, to: $0.key, batch: batch) }
     }
 }
 
@@ -81,7 +90,9 @@ extension MailStore {
                 result.checked += 1
                 switch facts.test(rule.conditions, any: rule.any) {
                 case .yes: result.matches.append(key)
-                case .unknown: result.unknown += 1
+                case .unknown:
+                    result.unknown += 1
+                    if rule.asksAI { result.open.append(key) }
                 case .no: break
                 }
             }
@@ -190,8 +201,25 @@ extension MailStore {
     func matching(_ rules: [Rule], accountID: String, messageID: String) throws -> [Rule] {
         try db.read { db in
             guard !rules.isEmpty, let facts = try Self.arrival(db, accountID, messageID) else { return [] }
-            return rules.filter { facts.facts.test($0.conditions, any: $0.any) == .yes }
+            return rules.filter { facts.facts.test($0.conditions, any: $0.any) == .yes }.map { $0.resolved(facts.facts) }
         }
+    }
+
+    /// Puts an arrived message in the model's queue when a model's answer could change what happens
+    /// to it, in an account that allows that.
+    func queueQuestions(_ rules: [Rule], accountID: String, messageID: String) throws {
+        guard rules.contains(where: \.asksAI) else { return }
+        try write { db in
+            guard try Bool.fetchOne(db, sql: "SELECT ai FROM account WHERE id = ?", arguments: [accountID]) == true,
+                  let facts = try Self.arrival(db, accountID, messageID)?.facts,
+                  rules.contains(where: { $0.asksAI && facts.test($0.conditions, any: $0.any) == .unknown }) else { return }
+            try db.execute(sql: "INSERT OR IGNORE INTO ai_queue (account_id, message_id) VALUES (?, ?)",
+                           arguments: [accountID, messageID])
+        }
+    }
+
+    func arrived(_ accountID: String, _ messageID: String) throws -> (key: ThreadKey, facts: Facts)? {
+        try db.read { db in try Self.arrival(db, accountID, messageID) }
     }
 
     /// Only mail that came in. One's own, drafts, spam and trash are left alone.
@@ -213,7 +241,7 @@ extension MailStore {
             try db.execute(sql: "UPDATE rule_queue SET done = 1 WHERE account_id = ? AND message_id = ? AND done = 0",
                            arguments: [accountID, messageID])
             guard db.changesCount == 1, let (key, facts) = try Self.arrival(db, accountID, messageID) else { return false }
-            let matching = rules.filter { facts.test($0.conditions, any: $0.any) == .yes }
+            let matching = rules.filter { facts.test($0.conditions, any: $0.any) == .yes }.map { $0.resolved(facts) }
             guard !matching.isEmpty else { return false }
             return try !Self.perform(db, key, matching, batch: UUID().uuidString).isEmpty
         }

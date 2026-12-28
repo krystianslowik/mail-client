@@ -112,6 +112,8 @@ public struct Account: Sendable, Equatable {
     public var color: Int?
     public var symbol: Int?
     public var signature = ""
+    /// Whether rules may send this account's mail to a model.
+    public var ai = false
 }
 
 public struct ThreadSummary: Sendable, Equatable {

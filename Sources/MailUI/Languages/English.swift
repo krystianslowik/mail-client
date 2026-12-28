@@ -204,6 +204,7 @@ struct English: Strings {
         case .list: "is a mailing list"
         case .automated: "is automated"
         case .label: "label"
+        case .ai: "AI says yes to"
         case .internalOnly: "everyone is internal"
         }
     }

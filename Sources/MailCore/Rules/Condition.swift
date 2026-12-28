@@ -11,27 +11,37 @@ public enum Match: Sendable, Equatable {
 /// One test of a thread, shared by rules, splits and the dry run.
 public struct Condition: Codable, Sendable, Equatable {
     public enum Field: String, CaseIterable, Sendable {
-        case from, fromDomain, to, toMe, subject, body, attachment, list, automated, label, internalOnly
+        case from, fromDomain, to, toMe, subject, body, attachment, list, automated, label, internalOnly, ai
     }
 
     /// A name rather than a `Field`, so that a kind from a newer version survives being read.
     public var kind: String
     public var value: String
+    /// For a question to a model: what it chooses from. None means yes or no.
+    public var options: [String]?
 
-    public init(_ field: Field, _ value: String = "") {
+    public init(_ field: Field, _ value: String = "", options: [String]? = nil) {
         kind = field.rawValue
         self.value = value
+        self.options = options
+    }
+
+    /// Under this an answer is kept.
+    public var question: String { Self.question(value, options ?? []) }
+
+    static func question(_ text: String, _ options: [String]) -> String {
+        ([text] + options).joined(separator: "\u{1F}")
     }
 
     public var field: Field? { Field(rawValue: kind) }
 
     /// Whether the body and attachments have to be loaded to answer.
-    var readsBody: Bool { field == .body || field == .attachment }
+    var readsBody: Bool { field == .body || field == .attachment || field == .ai }
 
     /// Fields that are tested as they are, without a value to type.
     public static func needsValue(_ field: Field) -> Bool {
         switch field {
-        case .from, .fromDomain, .to, .subject, .body, .label: true
+        case .from, .fromDomain, .to, .subject, .body, .label, .ai: true
         case .toMe, .attachment, .list, .automated, .internalOnly: false
         }
     }
@@ -47,6 +57,8 @@ public struct Facts: Sendable {
     public var labels: [String]
     /// The address of the account the thread is in.
     public var own: String
+    /// What a model or the owner has answered about the message, by question.
+    public var answers: [String: String] = [:]
 
     public init(message: Message, everyone: [Address], labels: [String], own: String) {
         self.message = message
@@ -108,6 +120,11 @@ public struct Facts: Sendable {
                 let name = Folding.fold(name)
                 return name == wanted || name.hasPrefix(wanted + "/")
             })
+        case .ai:
+            guard let answer = answers[condition.question] else { return .unknown }
+            let options = condition.options ?? []
+            if options.isEmpty { return answer == "yes" ? .yes : answer == "no" ? .no : .unknown }
+            return options.contains(answer) ? .yes : answer == "none" ? .no : .unknown
         case .internalOnly:
             let domain = Self.domain(own)
             guard !Self.publicDomains.contains(domain), !everyone.isEmpty else { return .no }
