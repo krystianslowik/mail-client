@@ -111,7 +111,7 @@ extension MailModel {
     }
 
     /// `quiet` for typing: the field already shows the text, so nothing is repainted.
-    public func update(rule quiet: Bool = false, _ change: (inout Rule) -> Void) {
+    public func updateRule(quiet: Bool = false, _ change: (inout Rule) -> Void) {
         guard var rule = editingRule else { return }
         change(&rule)
         // A result for the old conditions would mislead.
@@ -119,7 +119,7 @@ extension MailModel {
         if !quiet { onChange() }
     }
 
-    public func update(split quiet: Bool = false, _ change: (inout Split) -> Void) {
+    public func updateSplit(quiet: Bool = false, _ change: (inout Split) -> Void) {
         guard var split = editingSplit else { return }
         change(&split)
         editor = .splits(split)

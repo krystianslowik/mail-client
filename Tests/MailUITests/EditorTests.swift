@@ -43,7 +43,7 @@ struct EditorTests {
         h.model.newRule()
         h.model.saveEditor()
         #expect(h.model.editorProblem != nil && h.model.rules.isEmpty)
-        h.model.update(rule: true) {
+        h.model.updateRule(quiet: true) {
             $0.name = "Norwid"
             $0.conditions = [Condition(.subject, "Norwid"), Condition(.body, "  ")]
             $0.actions = [RuleAction(.archive)]
@@ -61,14 +61,14 @@ struct EditorTests {
         let h = try Harness()
         h.model.showRules()
         h.model.newRule()
-        h.model.update(rule: true) {
+        h.model.updateRule(quiet: true) {
             $0.conditions = [Condition(.subject, "Norwid")]
             $0.actions = [RuleAction(.archive)]
         }
         h.model.tryRule()
         let matches = try #require(h.model.trial).matches
         #expect(!matches.isEmpty)
-        h.model.update(rule: true) { $0.name = "Norwid" }
+        h.model.updateRule(quiet: true) { $0.name = "Norwid" }
         #expect(h.model.trial == nil)
         h.model.tryRule()
         h.model.applyToOld()

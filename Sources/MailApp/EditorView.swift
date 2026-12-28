@@ -256,31 +256,31 @@ final class EditorView: NSView, FormHost {
         let accounts = popUp([text.everyAccount] + model.accounts.map(model.displayName),
                              selected: rule.accountIDs.first.flatMap { ids.firstIndex(of: $0) }.map { $0 + 1 } ?? 0,
                              label: text.accountsTitle) { [model] index in
-            model.update { $0.accountIDs = index == 0 ? [] : [ids[index - 1]] }
+            model.updateRule { $0.accountIDs = index == 0 ? [] : [ids[index - 1]] }
         }
         let name = field(rule.name, placeholder: text.nameLabel, label: text.nameLabel) { [model] value in
-            model.update(rule: true) { $0.name = value }
+            model.updateRule(quiet: true) { $0.name = value }
         } done: {}
         column.add(group([row(text.nameLabel, control: name), row(text.accountsTitle, control: accounts)]), gap: 8)
 
-        column.add(heading(text.ifLabel, any: rule.any) { [model] any in model.update { $0.any = any } }, gap: 16)
+        column.add(heading(text.ifLabel, any: rule.any) { [model] any in model.updateRule { $0.any = any } }, gap: 16)
         let conditions = rule.conditions.enumerated().map { index, condition in
             conditionRow(condition) { [model] field in
-                model.update { $0.conditions[index] = Condition(field, $0.conditions[index].value) }
+                model.updateRule { $0.conditions[index] = Condition(field, $0.conditions[index].value) }
             } typed: { [model] value in
-                model.update(rule: true) { if $0.conditions.indices.contains(index) { $0.conditions[index].value = value } }
+                model.updateRule(quiet: true) { if $0.conditions.indices.contains(index) { $0.conditions[index].value = value } }
             } remove: { [model] in
-                model.update { $0.conditions.remove(at: index) }
+                model.updateRule { $0.conditions.remove(at: index) }
             }
         }
         column.add(group(conditions + [addRow(text.addCondition) { [model] in
-            model.update { $0.conditions.append(Condition(.subject)) }
+            model.updateRule { $0.conditions.append(Condition(.subject)) }
         }]), gap: 8)
 
         column.add(heading(text.thenLabel), gap: 16)
         let steps = rule.actions.enumerated().map { index, action in actionRow(action, index: index) }
         column.add(group(steps + [addRow(text.addAction) { [model] in
-            model.update { $0.actions.append(RuleAction(.archive)) }
+            model.updateRule { $0.actions.append(RuleAction(.archive)) }
         }]), gap: 8)
 
         column.add(buttonRow([Buttons.make(text.tryRule) { [model] in model.tryRule() }]), gap: 16)
@@ -309,32 +309,32 @@ final class EditorView: NSView, FormHost {
     private func splitForm(_ split: Split, _ column: Column) {
         let text = model.text
         let name = field(split.name, placeholder: text.nameLabel, label: text.nameLabel) { [model] value in
-            model.update(split: true) { $0.name = value }
+            model.updateSplit(quiet: true) { $0.name = value }
         } done: {}
         let symbols = swatches(count: Split.symbols, selected: split.symbol, label: text.symbolTitle) { bounds, index, selected in
             if selected { Draw.box(bounds, radius: 8, fill: Theme.f1) }
             Draw.symbol(Self.symbol(index), in: bounds, size: 13, color: Theme.ink)
         } choose: { [model] index in
-            model.update { $0.symbol = index }
+            model.updateSplit { $0.symbol = index }
         }
         let pinned = Segmented.make([text.on, text.off], selected: split.pinned ? 0 : 1) { [model] index in
-            model.update { $0.pinned = index == 0 }
+            model.updateSplit { $0.pinned = index == 0 }
         }
         column.add(group([row(text.nameLabel, control: name), row(text.symbolTitle, control: symbols),
                           row(text.onTop, control: pinned)]), gap: 8)
 
-        column.add(heading(text.showWhen, any: split.any) { [model] any in model.update { $0.any = any } }, gap: 16)
+        column.add(heading(text.showWhen, any: split.any) { [model] any in model.updateSplit { $0.any = any } }, gap: 16)
         let conditions = split.conditions.enumerated().map { index, condition in
             conditionRow(condition) { [model] field in
-                model.update { $0.conditions[index] = Condition(field, $0.conditions[index].value) }
+                model.updateSplit { $0.conditions[index] = Condition(field, $0.conditions[index].value) }
             } typed: { [model] value in
-                model.update(split: true) { if $0.conditions.indices.contains(index) { $0.conditions[index].value = value } }
+                model.updateSplit(quiet: true) { if $0.conditions.indices.contains(index) { $0.conditions[index].value = value } }
             } remove: { [model] in
-                model.update { $0.conditions.remove(at: index) }
+                model.updateSplit { $0.conditions.remove(at: index) }
             }
         }
         column.add(group(conditions + [addRow(text.addCondition) { [model] in
-            model.update { $0.conditions.append(Condition(.subject)) }
+            model.updateSplit { $0.conditions.append(Condition(.subject)) }
         }]), gap: 8)
         column.add(Paragraph.make(text.splitNote, size: 12, color: Theme.ink2), gap: 12)
         if model.splits.contains(where: { $0.id == split.id }) { column.add(footer(text.deleteSplit), gap: 24) }
@@ -399,15 +399,15 @@ final class EditorView: NSView, FormHost {
         let picker = popUp(kinds.map(model.text.actionName),
                            selected: action.type.flatMap { kinds.firstIndex(of: $0) } ?? 0,
                            label: model.text.thenLabel) { [model] choice in
-            model.update { $0.actions[index] = RuleAction(kinds[choice], $0.actions[index].value) }
+            model.updateRule { $0.actions[index] = RuleAction(kinds[choice], $0.actions[index].value) }
         }
         var value: NSView?
         if action.type == .addLabel || action.type == .moveToFolder {
             value = combo(action.value, names: model.offered(action.type == .moveToFolder ? .folder : .label)) { [model] typed in
-                model.update(rule: true) { if $0.actions.indices.contains(index) { $0.actions[index].value = typed } }
+                model.updateRule(quiet: true) { if $0.actions.indices.contains(index) { $0.actions[index].value = typed } }
             }
         }
-        return pickRow(picker, value: value) { [model] in model.update { $0.actions.remove(at: index) } }
+        return pickRow(picker, value: value) { [model] in model.updateRule { $0.actions.remove(at: index) } }
     }
 
     private func combo(_ value: String, names: [String], changed: @escaping (String) -> Void) -> NSView {
