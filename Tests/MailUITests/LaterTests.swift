@@ -96,6 +96,34 @@ struct LaterTests {
         #expect(model.composer?.body == "później" && model.composer?.draft.state == .editing)
     }
 
+    @Test func leavingThePickerKeepsTheOldTime() throws {
+        model.compose()
+        model.edit(.to, "marta@example.com")
+        model.edit(.body, "później")
+        model.showSendLater()
+        press("2")
+        model.go(to: .scheduled)
+        model.open(model.threads[0].key)
+        let due = try #require(model.scheduled?.sendAt)
+        model.reschedule()
+        model.handle(.escape)
+        #expect(model.composer == nil && model.scheduled?.sendAt == due)
+        model.reschedule()
+        press("3")
+        #expect(model.scheduled?.state == .queued && model.scheduled?.sendAt != due && model.composer == nil)
+    }
+
+    @Test func oneThrownAwayMessageDoesNotDropTheSnooze() throws {
+        let thread = try #require(model.threads.first { $0.messageCount > 1 })
+        let first = try #require(try model.store.thread(thread.key).first)
+        _ = try model.store.apply(thread.accountID, messageIDs: [first.id], add: ["TRASH"], remove: ["INBOX"])
+        _ = try model.store.snooze([thread.key], until: Date().addingTimeInterval(3600))
+        #expect(try !model.store.wakeSnoozed(thread.accountID, now: Date()))
+        #expect(try model.store.snoozes().count == 1)
+        #expect(try model.store.wakeSnoozed(thread.accountID, now: Date().addingTimeInterval(7200)))
+        #expect(try model.store.message(thread.accountID, first.id)?.labelIDs.contains("INBOX") == false)
+    }
+
     @Test func nothingIsScheduledWithoutARecipient() {
         model.compose()
         model.edit(.body, "x")

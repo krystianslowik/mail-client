@@ -178,6 +178,15 @@ extension MailStore {
         }
     }
 
+    /// Another time for a waiting message. False when it is no longer waiting.
+    public func reschedule(_ id: String, at: Date) throws -> Bool {
+        try write { db in
+            try db.execute(sql: "UPDATE draft SET send_at = ? WHERE id = ? AND state = 'queued'",
+                           arguments: [at.timeIntervalSince1970, id])
+            return db.changesCount == 1
+        }
+    }
+
     /// False when it is too late.
     public func cancelSend(_ id: String) throws -> Bool {
         try write { db in

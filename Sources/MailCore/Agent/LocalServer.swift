@@ -11,6 +11,8 @@ public final class LocalServer: @unchecked Sendable {
 
     public let port: Int
     private let fd: Int32
+    private let lock = NSLock()
+    private var stopped = false
     private let service: @Sendable (Int) -> MCPService
     private let queue = DispatchQueue(label: "mail-client.agent", attributes: .concurrent)
     /// Bounds how many connections are served at once.
@@ -65,7 +67,12 @@ public final class LocalServer: @unchecked Sendable {
 
     deinit { stop() }
 
+    /// Safe to call twice: a number closed again may by then be someone else's descriptor.
     public func stop() {
+        lock.lock()
+        defer { lock.unlock() }
+        if stopped { return }
+        stopped = true
         // Wakes the accept call; closing alone does not on every system.
         shutdown(fd, Int32(SHUT_RDWR))
         close(fd)

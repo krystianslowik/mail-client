@@ -8,6 +8,8 @@ public enum AgentServer: Equatable, Sendable {
     case off, listening
     /// Another program holds the port.
     case portBusy
+    /// No token, for one because the Keychain was denied. Not tried again until a switch is moved.
+    case failed
 }
 
 extension MailModel {

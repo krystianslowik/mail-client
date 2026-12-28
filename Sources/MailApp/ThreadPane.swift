@@ -139,13 +139,6 @@ final class ThreadPaneView: NSView {
                 model.bringBack()
             })
         }
-        if model.canSummarize {
-            toolbarLeft.append(Buttons.make(model.text.summarize, key: narrow ? nil : "S", symbol: "text.alignleft",
-                                            kind: .quiet) { [model] in model.summarize() })
-        }
-        toolbarLeft.append(Buttons.make(model.text.snooze, key: narrow ? nil : "H", symbol: "clock") { [model] in
-            model.showSnooze()
-        })
         toolbarLeft.append(Buttons.make(model.text.folder, key: narrow ? nil : "V", symbol: "folder") { [model] in
             model.show(.folders)
         })
@@ -166,6 +159,13 @@ final class ThreadPaneView: NSView {
                 model.openInGmail()
             })
         }
+        if model.canSummarize {
+            toolbarRight.append(Buttons.make(model.text.summarize, key: narrow ? nil : "S", symbol: "text.alignleft",
+                                            kind: .quiet) { [model] in model.summarize() })
+        }
+        toolbarRight.append(Buttons.make(model.text.snooze, key: narrow ? nil : "H", symbol: "clock") { [model] in
+            model.showSnooze()
+        })
         (toolbarLeft + toolbarRight).forEach { toolbar.addSubview($0) }
     }
 

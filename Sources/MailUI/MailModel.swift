@@ -108,6 +108,8 @@ public final class MailModel {
     public internal(set) var summaries: [ThreadKey: Summary] = [:]
     /// The draft the model is writing into.
     public internal(set) var writingDraft: String?
+    /// The waiting message the picker gives another time.
+    var rescheduling: String?
     /// The picker of a time is asking for a typed one.
     public internal(set) var customTime = false
     /// When each snoozed thread returns.
@@ -607,11 +609,18 @@ public final class MailModel {
     public func archive() {
         let index = threads.firstIndex { $0.key == cursor } ?? 0
         let single = marked.isEmpty
-        perform({ self.text.archived($0) }) { keys in
-            // Done with it: it is not to return.
-            if mailbox == .snoozed { try store.unsnooze(keys) }
-            return try actions.archive(keys)
+        if mailbox == .snoozed {
+            // Done with it: it is not to return. It is already out of the inbox.
+            let keys = targets
+            attempt {
+                try store.unsnooze(keys)
+                remember(try actions.archive(keys))
+                toast = Toast(text: text.archived(keys.count), canUndo: false)
+                marked = []
+            }
+            return reload()
         }
+        perform({ self.text.archived($0) }) { try actions.archive($0) }
         // The next thread is already under the cursor; the other choices move from there.
         guard single else { return }
         switch afterArchive {
@@ -728,6 +737,7 @@ public final class MailModel {
 
     public func closeOverlay() {
         overlay = nil
+        rescheduling = nil
         onChange()
     }
 

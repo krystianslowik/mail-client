@@ -21,6 +21,7 @@ final class AppController: NSObject, NSWindowDelegate {
     private var asking: Set<String> = []
     private static let agentPort = 47113, agentTokenName = "mcp"
     private var agentServer: LocalServer?
+    private let agentBox = TokenBox("")
     private var engines: [String: SyncEngine] = [:]
     private var requestedBodies: Set<String> = []
     private var running: Set<String> = []
@@ -296,10 +297,8 @@ final class AppController: NSObject, NSWindowDelegate {
         case .newAgentToken:
             guard !demo else { return }
             do { try keys.delete(Self.agentTokenName) } catch { return model.reportProblem("\(error)") }
-            // The server holds the old one.
-            agentServer?.stop()
-            agentServer = nil
-            serveAgents()
+            // Without a new one the old must not keep working.
+            agentBox.value = agentToken() ?? ""
         case .tryAI(let rule):
             tryAI(rule)
         case .answerReview(let item, let value):
@@ -343,6 +342,8 @@ final class AppController: NSObject, NSWindowDelegate {
             try keys.save(token, for: Self.agentTokenName)
             return token
         } catch {
+            // The state first: reporting redraws, and a redraw starts the server.
+            model.setAgentServer(.failed)
             model.reportProblem("\(error)")
             return nil
         }
@@ -356,11 +357,12 @@ final class AppController: NSObject, NSWindowDelegate {
             agentServer = nil
             return model.setAgentServer(.off)
         }
-        guard agentServer == nil, model.agentServer != .portBusy, let token = agentToken() else { return }
-        let model = model
+        guard agentServer == nil, model.agentServer == .off, let token = agentToken() else { return }
+        agentBox.value = token
+        let model = model, box = agentBox
         do {
             agentServer = try LocalServer(port: Self.agentPort) { port in
-                MCPService(port: port, token: token, tools: MailModel.agentTools) { name, arguments in
+                MCPService(port: port, token: box.value, tools: MailModel.agentTools) { name, arguments in
                     await model.agentCall(name, arguments)
                 }
             }
@@ -538,8 +540,11 @@ final class AppController: NSObject, NSWindowDelegate {
                     self?.askModel(account.id)
                 } catch AuthError.reauthorizationRequired {
                     self?.model.setSyncProgress(account.id, nil)
+                    self?.model.reload()
                 } catch {
                     self?.model.setSyncProgress(account.id, nil)
+                    // What came back from a snooze came back without the network.
+                    self?.model.reload()
                     if let self { model.reportProblem(model.text.syncFailed(account.email, error.localizedDescription)) }
                 }
             }

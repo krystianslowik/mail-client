@@ -65,6 +65,7 @@ extension SettingsView {
         case .off: text.serverOff
         case .listening: text.serverOn
         case .portBusy: text.serverPortBusy
+        case .failed: text.serverOff
         }
         var server = [row(text.serverLabel, key: state)]
         if model.agentServer == .listening {

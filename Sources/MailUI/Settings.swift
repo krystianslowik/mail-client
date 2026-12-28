@@ -25,7 +25,10 @@ extension MailModel {
     /// Typed fields save without repainting; `quiet` false repaints for a picked colour or symbol.
     public func update(account id: String, quiet: Bool = false, _ change: (inout Account) -> Void) {
         guard var account = accounts.first(where: { $0.id == id }) else { return }
+        let agent = account.agent
         change(&account)
+        // A moved switch is a reason to try the server again.
+        if account.agent != agent { agentServer = .off }
         attempt { try store.updateAccount(account) }
         if quiet {
             accounts = (try? store.accounts()) ?? accounts

@@ -71,7 +71,14 @@ extension MailModel {
     private func answer(_ kind: ReplyKind) {
         guard let thread = current, marked.isEmpty,
               let message = messages.last(where: { !$0.labelIDs.contains("DRAFT") }) else { return }
-        if kind != .forward, let existing = localDraft(of: thread.key) { return editDraft(existing.id) }
+        if kind != .forward, let existing = localDraft(of: thread.key) {
+            // A scheduled answer is changed from its card, not by pressing reply.
+            if existing.state == .queued {
+                toast = Toast(text: text.scheduledFor(due(existing.sendAt ?? now())), canUndo: false)
+                return onChange()
+            }
+            return editDraft(existing.id)
+        }
         // Quoting or forwarding a message that is only headers so far would lose its text and files.
         guard message.bodyText != nil || message.bodyHTML != nil else {
             toast = Toast(text: text.loadingBody, canUndo: false)
@@ -188,7 +195,9 @@ extension MailModel {
     }
 
     /// The draft of the thread on screen, if it is waiting to be finished.
-    public var currentDraft: Draft? { current.flatMap { localDraft(of: $0.key) } }
+    public var currentDraft: Draft? {
+        current.flatMap { localDraft(of: $0.key) }.flatMap { $0.state == .queued ? nil : $0 }
+    }
 
     /// A draft written elsewhere, shown in the thread.
     public func editRemoteDraft(_ messageID: String) {

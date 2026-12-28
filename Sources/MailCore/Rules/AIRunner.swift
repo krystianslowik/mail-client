@@ -47,7 +47,9 @@ public struct AIRunner: Sendable {
         let messages = try thread.map { try store.thread($0).filter { !$0.labelIDs.contains("DRAFT") } } ?? []
         let written = try await client.write(task, thread: messages, owner: account.email, language: language,
                                              settings: settings)
+        // Paid for, whole or not.
         try store.spend(written, model: settings.writeModel)
+        if let problem = written.problem { throw AIError.request(problem) }
         return written.text
     }
 

@@ -40,30 +40,43 @@ extension MailStore {
         }
     }
 
-    /// Brings back, unread, what is due. A thread that returned by itself (a reply arrived) or was
-    /// thrown away is only forgotten.
+    /// Brings back, unread, what is due. A thread that returned by itself (a reply arrived) or has
+    /// nothing left outside the bin is only forgotten.
     @discardableResult
     public func wakeSnoozed(_ accountID: String, now: Date) throws -> Bool {
         try write { db in
-            try db.execute(sql: """
-                DELETE FROM snooze WHERE account_id = ? AND EXISTS (SELECT 1 FROM thread_label l
-                  WHERE l.account_id = snooze.account_id AND l.thread_id = snooze.thread_id
-                    AND l.label_id IN ('INBOX', 'TRASH', 'SPAM'))
-                """, arguments: [accountID])
-            let due = try String.fetchAll(db, sql: "SELECT thread_id FROM snooze WHERE account_id = ? AND wake_at <= ?",
-                                          arguments: [accountID, now.timeIntervalSince1970])
             var changed = false
-            for thread in due {
-                let messages = try Self.threadMessages(db, ThreadKey(accountID, thread))
-                let batch = UUID().uuidString
-                var changes = try Self.change(db, accountID, messages, add: ["INBOX"], remove: [], source: nil, batch: batch)
-                changes += try Self.change(db, accountID, Array(messages.suffix(1)), add: ["UNREAD"], remove: [],
-                                           source: nil, batch: batch)
-                changed = changed || !changes.isEmpty
+            for row in try Row.fetchAll(db, sql: "SELECT thread_id, wake_at FROM snooze WHERE account_id = ?",
+                                        arguments: [accountID]) {
+                let thread: String = row["thread_id"], due: Double = row["wake_at"]
+                let live = try Self.liveMessages(db, ThreadKey(accountID, thread))
+                let back = live.contains { $0.labels.contains("INBOX") }
+                if !back && !live.isEmpty && due > now.timeIntervalSince1970 { continue }
+                if !back {
+                    let batch = UUID().uuidString
+                    var changes = try Self.change(db, accountID, live.map(\.id), add: ["INBOX"], remove: [],
+                                                  source: nil, batch: batch)
+                    // The last one received: one's own answer is not news.
+                    if let last = live.last(where: { !$0.labels.contains("SENT") }) ?? live.last {
+                        changes += try Self.change(db, accountID, [last.id], add: ["UNREAD"], remove: [],
+                                                   source: nil, batch: batch)
+                    }
+                    changed = changed || !changes.isEmpty
+                }
                 try db.execute(sql: "DELETE FROM snooze WHERE account_id = ? AND thread_id = ?",
                                arguments: [accountID, thread])
             }
             return changed
+        }
+    }
+
+    /// Messages that are neither thrown away nor being written, oldest first.
+    private static func liveMessages(_ db: Database, _ key: ThreadKey) throws -> [(id: String, labels: Set<String>)] {
+        try threadMessages(db, key).compactMap { id in
+            let labels = try String.fetchSet(db, sql: """
+                SELECT label_id FROM effective_label WHERE account_id = ? AND message_id = ?
+                """, arguments: [key.accountID, id])
+            return labels.isDisjoint(with: ["TRASH", "SPAM", "DRAFT"]) ? (id, labels) : nil
         }
     }
 

@@ -50,11 +50,12 @@ struct AIWriterTests {
     }
 
     @Test func aCutAnswerIsNoAnswer() async throws {
-        let (_, writer, runner) = try setup(ai: true)
+        let (store, writer, runner) = try setup(ai: true)
         writer.reply = ("max_tokens", "Cze")
         await #expect(throws: AIError.request("max_tokens")) {
             try await runner.write(.draft(wish: ""), thread: nil, accountID: "me", language: "English")
         }
+        #expect(try store.aiSpent() > 0)
     }
 
     @Test func oldSettingsStillLoad() throws {

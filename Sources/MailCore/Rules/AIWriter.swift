@@ -5,6 +5,8 @@ public struct AIText: Sendable, Equatable {
     public var text: String
     public var inputTokens: Int
     public var outputTokens: Int
+    /// Why the answer is not a whole one; nil when it is.
+    public var problem: String?
 }
 
 public enum AITask: Sendable, Equatable {
@@ -64,9 +66,8 @@ extension AIClient {
         let text = reply.content.filter { $0.type == "text" }.compactMap(\.text).joined()
             .trimmingCharacters(in: .whitespacesAndNewlines)
         // A refusal or a cut answer must not pass for a whole one.
-        guard reply.stop_reason == "end_turn", !text.isEmpty else {
-            throw AIError.request(reply.stop_reason ?? "empty")
-        }
-        return AIText(text: text, inputTokens: reply.usage.input_tokens, outputTokens: reply.usage.output_tokens)
+        let whole = reply.stop_reason == "end_turn" && !text.isEmpty
+        return AIText(text: text, inputTokens: reply.usage.input_tokens, outputTokens: reply.usage.output_tokens,
+                      problem: whole ? nil : reply.stop_reason ?? "empty")
     }
 }

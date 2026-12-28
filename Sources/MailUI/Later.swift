@@ -76,20 +76,26 @@ extension MailModel {
     }
 
     public func showSnooze() {
+        rescheduling = nil
         customTime = false
         show(.snooze)
     }
 
     public func showSendLater() {
         guard composer != nil, readyToSend() else { return }
+        rescheduling = nil
         customTime = false
         show(.sendLater)
     }
 
     var laterEntries: [(OverlayRow, () -> Void)] {
-        let kind = overlay
+        let kind = overlay, waiting = rescheduling
         func act(_ date: Date) -> () -> Void {
-            { kind == .snooze ? self.snooze(until: date) : self.send(at: date) }
+            {
+                if kind == .snooze { self.snooze(until: date) }
+                else if let waiting { self.reschedule(waiting, to: date) }
+                else { self.send(at: date) }
+            }
         }
         if customTime {
             guard let date = Later.parse(overlayQuery, now: now()) else { return [] }
@@ -108,7 +114,17 @@ extension MailModel {
     public func snooze(until date: Date) {
         let index = threads.firstIndex { $0.key == cursor } ?? 0
         let single = marked.isEmpty
-        perform({ _ in self.text.snoozedUntil(self.due(date)) }) { try store.snooze($0, until: date) }
+        let keys = targets.filter { !$0.threadID.hasPrefix("draft:") }
+        guard !keys.isEmpty else { return }
+        attempt {
+            let changes = try store.snooze(keys, until: date)
+            // Nothing to move when it was already away; undo must not reach for an older action.
+            remember(changes)
+            toast = Toast(text: text.snoozedUntil(due(date)), canUndo: !changes.isEmpty)
+            marked = []
+            onEffect(.sync)
+        }
+        reload()
         if single, mailbox != .snoozed, afterArchive == .list, index >= 0 { back() }
     }
 
@@ -138,9 +154,22 @@ extension MailModel {
         editDraft(scheduled.id)
     }
 
+    /// The message keeps waiting while the new time is picked, and keeps its old one if none is.
     public func reschedule() {
-        editScheduled()
-        showSendLater()
+        guard let scheduled else { return }
+        customTime = false
+        show(.sendLater)
+        rescheduling = scheduled.id
+    }
+
+    private func reschedule(_ id: String, to date: Date) {
+        rescheduling = nil
+        attempt {
+            guard try store.reschedule(id, at: date) else { return }
+            toast = Toast(text: text.scheduledFor(due(date)), canUndo: false)
+            onEffect(.sendDue(date))
+        }
+        reload()
     }
 
     public func sendScheduledNow() {
