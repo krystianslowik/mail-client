@@ -10,6 +10,7 @@ final class RootView: NSView {
     let list: ThreadListView
     let pane: ThreadPaneView
     let settings: SettingsView
+    let firstRun: FirstRunView
     private let separator = Canvas.drawing { bounds in
         Theme.line.setFill()
         bounds.fill()
@@ -41,6 +42,7 @@ final class RootView: NSView {
         list = ThreadListView(model: model)
         pane = ThreadPaneView(model: model)
         settings = SettingsView(model: model)
+        firstRun = FirstRunView(model: model)
         overlay = OverlayView(model: model)
         newMessage = ComposerView(model: model, inline: false)
         super.init(frame: .zero)
@@ -50,7 +52,7 @@ final class RootView: NSView {
         }
         for view in [card, scrim, drawer, sidebar] as [NSView] { addSubview(view) }
         scrim.action = { [model] in model.toggleSidebar() }
-        for view in [list, separator, pane, settings] { card.addSubview(view) }
+        for view in [list, separator, pane, settings, firstRun] { card.addSubview(view) }
         // Hidden until there is something to say: an empty view would still take clicks.
         toast.isHidden = true
         addSubview(toast)
@@ -81,6 +83,7 @@ final class RootView: NSView {
         list.update()
         pane.update()
         settings.update()
+        firstRun.update()
         newMessage.update()
         overlay.update()
         updateToast()
@@ -157,6 +160,14 @@ final class RootView: NSView {
             settings.showsTabs = !layout.column
             settings.leadingInset = layout.column ? 0 : 66
             settings.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        }
+        firstRun.isHidden = !model.firstRun
+        if model.firstRun {
+            list.isHidden = true
+            pane.isHidden = true
+            separator.isHidden = true
+            firstRun.frame = NSRect(x: 0, y: 0, width: width, height: height)
+            firstRun.needsLayout = true
         }
         overlay.frame = bounds
         let writing = model.composer?.inline == false

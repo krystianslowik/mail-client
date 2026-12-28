@@ -74,6 +74,13 @@ enum Snapshot {
             model.edit(.to, "marta@example.com")
             model.send()
         },
+        Scenario(name: "first-run") { model in
+            model.accounts.map(\.id).forEach(model.accountRemoved)
+        },
+        Scenario(name: "first-run-failed", dark: true, size: NSSize(width: 760, height: 520)) { model in
+            model.accounts.map(\.id).forEach(model.accountRemoved)
+            model.setLogin(.failed("access_denied"))
+        },
         Scenario(name: "newsletter-text") {
             $0.reading = .text
             $0.open(ThreadKey("prywatne", "t6"), byUser: false)
@@ -158,6 +165,7 @@ enum Snapshot {
             if !root.pane.isHidden { controls += root.pane.toolbarControls }
             if !root.pane.isHidden && !root.pane.composer.isHidden { controls += root.pane.composer.controls }
             if !root.settings.isHidden { controls += root.settings.headerControls }
+            if !root.firstRun.isHidden { controls += root.firstRun.controls }
         }
         check(controls, in: frameView, name: name, describe: describe)
         // Last: it rebuilds the toolbar, which the checks above measure.

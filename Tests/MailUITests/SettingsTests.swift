@@ -65,3 +65,19 @@ struct SettingsTests {
         #expect(h.cursor == "t2")
     }
 }
+
+@MainActor
+struct FirstRunTests {
+    @Test func enterSignsInUntilThereIsAnAccount() throws {
+        let h = try Harness()
+        #expect(!h.model.firstRun)
+        h.model.accounts.map(\.id).forEach(h.model.accountRemoved)
+        #expect(h.model.firstRun)
+        h.model.handle(.enter)
+        h.press("c")
+        #expect(h.effects.contains(.addAccount) && h.model.composer == nil)
+        h.model.setLogin(.waiting)
+        h.model.handle(.escape)
+        #expect(h.model.login == .idle && h.effects.contains(.cancelLogin))
+    }
+}

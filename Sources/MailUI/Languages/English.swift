@@ -145,6 +145,15 @@ struct English: Strings {
     let rebuildButton = "Download…"
     func removeQuestion(_ account: String) -> String { "Remove \(account)?" }
 
+    let addGmail = "Add a Gmail account"
+    let loginInBrowser = "Sign-in opens in your browser."
+    let signInGoogle = "Sign in with Google"
+    let waitingBrowser = "Waiting for the browser"
+    let finishInBrowser = "Finish signing in there."
+    let openAgain = "Open again"
+    let tryAgain = "Try again"
+    let copyDetails = "Copy details"
+
     let bodyFailed = "Could not download the message. Check the connection."
     let demoTitle = "Demo mode"
     let demoText = "Run without --demo to add an account."

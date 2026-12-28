@@ -24,6 +24,7 @@ final class AppController: NSObject, NSWindowDelegate {
     private var syncTask: Task<Void, Never>?
     private var monitor: Any?
     private var timer: Task<Void, Never>?
+    private var loginTask: Task<Void, Never>?
 
     var onLanguage: () -> Void = {}
     private let notifier = Notifier()
@@ -204,6 +205,11 @@ final class AppController: NSObject, NSWindowDelegate {
             model.accountRemoved(id)
         case .rebuild:
             perform(.sync)
+        case .cancelLogin:
+            loginTask?.cancel()
+        case .copy(let text):
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
         case .revealData:
             if !demo, let url = try? AppPaths().database { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         case .savePreferences:
@@ -345,29 +351,44 @@ final class AppController: NSObject, NSWindowDelegate {
         let oauth: OAuth
         do { oauth = try self.oauth() } catch {
             let path = (try? AppPaths().config.path) ?? "~/.config/mail-client/config.json"
-            return alert(model.text.oauthMissing, model.text.createFile(path))
+            return loginFailed(model.text.oauthMissing + ". " + model.text.createFile(path))
         }
         let done = model.text.loginDone
-        Task { [weak self] in
+        // A second click starts over, with a new listener and a new browser tab.
+        loginTask?.cancel()
+        model.setLogin(.waiting)
+        loginTask = Task { [weak self] in
             guard let self else { return }
             do {
                 let listener = try LoopbackListener()
                 let attempt = oauth.authorizationRequest(redirectURI: listener.redirectURI)
                 NSWorkspace.shared.open(attempt.url)
-                let query = try await Task.detached { try listener.waitForRedirect(done: done) }.value
+                let waiting = Task.detached { try listener.waitForRedirect(done: done) }
+                let query = try await withTaskCancellationHandler { try await waiting.value } onCancel: { waiting.cancel() }
                 let granted = try await oauth.exchange(redirect: query, for: attempt)
                 let profile = try await GmailClient(transport: transport, tokens: OneToken(token: granted.access)).profile()
                 let id = profile.emailAddress.lowercased()
-                guard let refresh = granted.refresh else { return }
+                guard let refresh = granted.refresh, !Task.isCancelled else { return }
                 try tokens.save(refresh, for: id)
                 try model.store.addAccount(id: id, email: profile.emailAddress)
                 engines[id] = nil
+                model.setLogin(.idle)
                 model.reload()
                 NSApp.activate(ignoringOtherApps: true)
+                if model.notifications { notifier.ask() }
                 perform(.sync)
             } catch {
-                alert(model.text.loginFailed, "\(error)")
+                if !Task.isCancelled { loginFailed("\(error)") }
             }
+        }
+    }
+
+    private func loginFailed(_ reason: String) {
+        model.setLogin(.failed(reason))
+        // With accounts there is no first-run screen to say it on.
+        if !model.accounts.isEmpty || model.settings != nil {
+            alert(model.text.loginFailed, reason)
+            model.setLogin(.idle)
         }
     }
 

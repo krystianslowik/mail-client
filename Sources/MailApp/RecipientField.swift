@@ -15,6 +15,7 @@ final class RecipientField: NSView, NSTextFieldDelegate {
     /// The number of lines may have changed.
     var resized: () -> Void = {}
     var removeLabel = ""
+    private var wasEmpty = true
 
     override var isFlipped: Bool { true }
 
@@ -69,7 +70,13 @@ final class RecipientField: NSView, NSTextFieldDelegate {
 
     private func apply() {
         if input.stringValue != recipients.typed { input.stringValue = recipients.typed }
-        if pills.count != recipients.pills.count { rebuild() }
+        if pills.count != recipients.pills.count {
+            rebuild()
+        } else if recipients.typed.isEmpty != wasEmpty {
+            needsLayout = true
+            resized()
+        }
+        wasEmpty = recipients.typed.isEmpty
         changed(recipients.value)
     }
 
@@ -116,8 +123,8 @@ final class RecipientField: NSView, NSTextFieldDelegate {
             pill.frame = NSRect(x: x, y: y, width: wanted, height: Self.pill)
             x += wanted + Self.gap
         }
-        // The input keeps room to type in, on a new line if need be.
-        if x > 0 && width - x < 140 {
+        // Once something is typed the input gets room, on a new line if need be.
+        if x > 0 && width - x < (recipients.typed.isEmpty ? 24 : 160) {
             x = 0
             y += Self.pill + Self.gap
         }

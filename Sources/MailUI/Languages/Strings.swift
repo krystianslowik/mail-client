@@ -144,6 +144,15 @@ public protocol Strings: Sendable {
     var rebuildButton: String { get }
     func removeQuestion(_ account: String) -> String
 
+    var addGmail: String { get }
+    var loginInBrowser: String { get }
+    var signInGoogle: String { get }
+    var waitingBrowser: String { get }
+    var finishInBrowser: String { get }
+    var openAgain: String { get }
+    var tryAgain: String { get }
+    var copyDetails: String { get }
+
     var bodyFailed: String { get }
     var demoTitle: String { get }
     var demoText: String { get }

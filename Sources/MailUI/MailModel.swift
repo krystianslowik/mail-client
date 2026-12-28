@@ -11,6 +11,12 @@ public enum SettingsSection: CaseIterable, Sendable {
     case general, accounts, labels, reading, writing, data, shortcuts
 }
 
+/// Signing in, as far as the window shows it.
+public enum LoginState: Equatable, Sendable {
+    case idle, waiting
+    case failed(String)
+}
+
 public enum Overlay: Equatable, Sendable {
     case commands, folders, labels
 }
@@ -32,6 +38,8 @@ public enum Effect: Equatable, Sendable {
     case revealData
     case savePreferences
     /// Sync again at this time: a message waits to be sent.
+    case cancelLogin
+    case copy(String)
     case sendDue(Date)
     /// Download an attachment, then open it or put it in Downloads.
     case openAttachment(accountID: String, messageID: String, Attachment, save: Bool)
@@ -86,6 +94,7 @@ public final class MailModel {
     public private(set) var totalUnread = 0
     /// Set by the app: the size of the database on disk.
     public var databaseSize: Int64 = 0
+    public private(set) var login = LoginState.idle
     /// Stored mail being written, in the accounts on screen.
     private(set) var drafts: [Draft] = []
     var pendingSend: String?
@@ -277,6 +286,19 @@ public final class MailModel {
     }
 
     public func signIn() { onEffect(.addAccount) }
+
+    public func setLogin(_ state: LoginState) {
+        login = state
+        onChange()
+    }
+
+    public func cancelLogin() {
+        onEffect(.cancelLogin)
+        setLogin(.idle)
+    }
+
+    /// The whole window is the way in until there is an account.
+    public var firstRun: Bool { accounts.isEmpty && settings == nil }
 
     private func show() {
         settings = nil
@@ -711,6 +733,12 @@ public final class MailModel {
                 return true
             }
             return !typing
+        }
+        if firstRun && overlay == nil && !command {
+            if key == .enter && login != .waiting { signIn() }
+            else if key == .escape && login != .idle { cancelLogin() }
+            else { return false }
+            return true
         }
         if command {
             switch key {

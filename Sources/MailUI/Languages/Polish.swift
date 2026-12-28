@@ -145,6 +145,15 @@ struct Polish: Strings {
     let rebuildButton = "Pobierz…"
     func removeQuestion(_ account: String) -> String { "Usunąć \(account)?" }
 
+    let addGmail = "Dodaj konto Gmail"
+    let loginInBrowser = "Logowanie otworzy się w przeglądarce."
+    let signInGoogle = "Zaloguj przez Google"
+    let waitingBrowser = "Czekam na przeglądarkę"
+    let finishInBrowser = "Dokończ logowanie w przeglądarce."
+    let openAgain = "Otwórz ponownie"
+    let tryAgain = "Spróbuj ponownie"
+    let copyDetails = "Skopiuj szczegóły"
+
     let bodyFailed = "Nie mogę pobrać treści. Sprawdź połączenie."
     let demoTitle = "Tryb demo"
     let demoText = "Uruchom bez --demo, żeby dodać konto."

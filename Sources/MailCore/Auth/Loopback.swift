@@ -44,6 +44,7 @@ public final class LoopbackListener: @unchecked Sendable {
     public func waitForRedirect(done: String, timeout: TimeInterval = 300) throws -> [String: String] {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
+            try Task.checkCancellation()
             var ready = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
             if poll(&ready, 1, 500) <= 0 { continue }
             let client = accept(descriptor, nil, nil)
