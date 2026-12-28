@@ -56,19 +56,21 @@ enum Bench {
         draw(controller)
         try await Task.sleep(for: .seconds(8))
         reportWebKit("10 s after leaving it")
-        // The HTML threads sit below the first page.
-        for _ in 0..<10 { model.showMore() }
+        // Their own label, so triage above cannot archive them away.
+        model.go(to: .named("listy"))
         model.open(ThreadKey("a", "letters"), byUser: false)
         print("bench letters thread: \(model.current == nil ? "NOT OPENED" : "opened, \(model.threadItems.count) items")")
         draw(controller)
         try await settle("memory with 10 unread HTML messages in one thread")
         reportWebKit("with 10 unread HTML messages")
-        model.open(ThreadKey("a", "h0"), byUser: false)
         time("next HTML thread (J), main thread", 15) { model.move(1) }
+        model.go(to: .inbox)
         model.open(ThreadKey("a", "long"), byUser: false)
         draw(controller)
         time("show 50 more", 10) { model.showMore() }
         try await settle("memory with 550 rows in the list")
+        time("database alone, 550 rows", 10) { _ = try? model.store.threads(.inbox, limit: 550) }
+        time("archive (E), 550 rows loaded", 10) { model.archive() }
     }
 
     private static func draw(_ controller: AppController) {
@@ -122,7 +124,7 @@ enum Bench {
             try store.addAccount(id: account, email: "\(account)@example.com")
             try store.saveLabels(account, (1...20).map {
                 MailLabel(id: "L\($0)", name: "temat-\($0)", isSystem: false, kind: .label)
-            })
+            } + [MailLabel(id: "H", name: "listy", isSystem: false, kind: .label)])
             var messages = (0..<10_000).map { number in
                 Message(id: "m\(number)", threadID: "t\(number / 2)", date: now.addingTimeInterval(Double(number - 20_000)),
                         subject: "Temat numer \(number)", snippet: "Skrót wiadomości \(number)",
@@ -145,11 +147,11 @@ enum Bench {
                 // 20 single HTML threads and one thread of 10 unread HTML messages, near the top.
                 messages += (0..<20).map { number in
                     Message(id: "h\(number)", threadID: "h\(number)", date: now.addingTimeInterval(Double(-10_010 - number)),
-                            subject: "HTML \(number)", snippet: "n", labelIDs: ["INBOX"], bodyHTML: html)
+                            subject: "HTML \(number)", snippet: "n", labelIDs: ["H"], bodyHTML: html)
                 }
                 messages += (0..<10).map { number in
                     Message(id: "letter\(number)", threadID: "letters", date: now.addingTimeInterval(Double(-10_040 - number)),
-                            subject: "Listy", snippet: "n", labelIDs: ["INBOX", "UNREAD"], bodyHTML: html)
+                            subject: "Listy", snippet: "n", labelIDs: ["H", "UNREAD"], bodyHTML: html)
                 }
             }
             let sync = try store.beginFullSync(account, startHistoryID: "1")
