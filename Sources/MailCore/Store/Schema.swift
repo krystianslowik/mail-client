@@ -309,8 +309,20 @@ enum Schema {
               account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
               thread_id TEXT NOT NULL,
               wake_at REAL NOT NULL,
+              worker_job TEXT,
               PRIMARY KEY (account_id, thread_id)
             ) WITHOUT ROWID;
+            -- A job the worker has, and this Mac does not send or wake behind its back.
+            ALTER TABLE draft ADD COLUMN worker_job TEXT;
+            ALTER TABLE account ADD COLUMN worker INTEGER NOT NULL DEFAULT 0;
+            CREATE TABLE worker_cancel (account_id TEXT NOT NULL, job_id TEXT NOT NULL, PRIMARY KEY (account_id, job_id));
+            CREATE TRIGGER draft_dropped AFTER DELETE ON draft WHEN old.worker_job IS NOT NULL BEGIN
+              INSERT OR IGNORE INTO worker_cancel (account_id, job_id) VALUES (old.account_id, old.worker_job);
+            END;
+            -- Whatever ends a snooze here, the worker must hear of it.
+            CREATE TRIGGER snooze_dropped AFTER DELETE ON snooze WHEN old.worker_job IS NOT NULL BEGIN
+              INSERT OR IGNORE INTO worker_cancel (account_id, job_id) VALUES (old.account_id, old.worker_job);
+            END;
             """)
         }
         return migrator

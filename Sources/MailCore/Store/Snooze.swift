@@ -9,7 +9,10 @@ extension MailStore {
             try keys.flatMap { key -> [LabelChange] in
                 let messages = try Self.threadMessages(db, key)
                 guard !messages.isEmpty else { return [] }
-                try db.execute(sql: "INSERT OR REPLACE INTO snooze (account_id, thread_id, wake_at) VALUES (?, ?, ?)",
+                // A new time is a new job: the old one is cancelled by the delete.
+                try db.execute(sql: "DELETE FROM snooze WHERE account_id = ? AND thread_id = ?",
+                               arguments: [key.accountID, key.threadID])
+                try db.execute(sql: "INSERT INTO snooze (account_id, thread_id, wake_at) VALUES (?, ?, ?)",
                                arguments: [key.accountID, key.threadID, until.timeIntervalSince1970])
                 return try Self.change(db, key.accountID, messages, add: [], remove: ["INBOX"], source: .user, batch: batch)
             }

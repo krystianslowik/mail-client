@@ -116,6 +116,8 @@ public struct Account: Sendable, Equatable {
     public var ai = false
     /// Whether an agent on this Mac may read this account and write drafts in it.
     public var agent = false
+    /// Whether the worker does this account's snoozes and later sends while the Mac is off.
+    public var worker = false
 }
 
 public struct ThreadSummary: Sendable, Equatable {

@@ -20,8 +20,10 @@ public actor SyncEngine {
     public init(accountID: String, store: MailStore, client: GmailClient, pageSize: Int = 100,
                 progress: @escaping @Sendable (Progress) -> Void = { _ in },
                 now: @escaping @Sendable () -> Date = Date.init,
+                worker: @escaping @Sendable () -> WorkerClient? = { nil },
                 arrived: @escaping @Sendable ([Message]) -> Void = { _ in }) {
         self.arrived = arrived
+        self.worker = worker
         self.now = now
         self.progress = progress
         self.accountID = accountID
@@ -30,6 +32,7 @@ public actor SyncEngine {
         self.pageSize = pageSize
     }
 
+    private let worker: @Sendable () -> WorkerClient?
     private var running: Task<Void, any Error>?
     private var again = false
 
@@ -118,12 +121,15 @@ public actor SyncEngine {
     }
 
     private func once() async throws {
+        // First what the worker already did, so that nothing is done twice.
+        await handOver()
         // Before the network: what is due comes back even offline.
         try store.wakeSnoozed(accountID, now: now())
         do {
             try store.saveLabels(accountID, try await client.labels())
             try await push()
             try await Outbox(accountID: accountID, store: store, client: client, now: now).run()
+            await handOver()
             let fresh = try await pull()
             try await applyRules(then: fresh)
             try store.setNeedsLogin(accountID, false)
@@ -131,6 +137,14 @@ public actor SyncEngine {
             try store.setNeedsLogin(accountID, true)
             throw AuthError.reauthorizationRequired
         }
+    }
+
+    /// The worker being away must not stop the mail; what it holds simply stays held.
+    private func handOver() async {
+        guard let worker = worker(), let account = try? store.accounts().first(where: { $0.id == accountID }) else { return }
+        var handover = Handover(accountID: accountID, email: account.email, store: store, worker: worker)
+        handover.now = now
+        try? await handover.run(enabled: account.worker)
     }
 
     /// The next sync does not see this mail as new, so it is announced even when a rule or upload fails.

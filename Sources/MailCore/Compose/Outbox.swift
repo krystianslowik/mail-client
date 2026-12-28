@@ -18,10 +18,17 @@ struct Outbox {
         for id in try store.unresolvedSends(accountID, before: now().addingTimeInterval(-Self.patience)) {
             try await resolve(id)
         }
-        for draft in try store.drafts(accountID: accountID) where draft.state == .queued {
+        for draft in try store.drafts(accountID: accountID) where draft.state == .queued && draft.workerJob == nil {
             // A message days past its time is no longer what was meant: the owner decides again.
             if let due = draft.sendAt, due < now().addingTimeInterval(-Self.stale) {
                 try store.setSendState(draft.id, .failed, error: "missed")
+                continue
+            }
+            // Waiting for later: Gmail needs the copy before the worker can be given it.
+            if let due = draft.sendAt, due > now().addingTimeInterval(Handover.soon), draft.version > draft.syncedVersion {
+                do { try await upload(draft) } catch GmailError.badRequest(let reason) {
+                    try store.setSendState(draft.id, .failed, error: reason)
+                }
                 continue
             }
             try await send(draft.id)

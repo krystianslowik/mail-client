@@ -4,6 +4,7 @@ import PackageDescription
 var products: [Product] = [
     .library(name: "MailCore", targets: ["MailCore"]),
     .executable(name: "mailctl", targets: ["mailctl"]),
+    .executable(name: "mailworker", targets: ["mailworker"]),
 ]
 var targets: [Target] = [
     .target(name: "MailCore", dependencies: [
@@ -11,6 +12,7 @@ var targets: [Target] = [
         .product(name: "Crypto", package: "swift-crypto"),
     ]),
     .executableTarget(name: "mailctl", dependencies: ["MailCore"]),
+    .executableTarget(name: "mailworker", dependencies: ["MailCore"]),
     .target(name: "MailUI", dependencies: ["MailCore"]),
     .testTarget(name: "MailCoreTests", dependencies: ["MailCore"]),
     .testTarget(name: "MailUITests", dependencies: ["MailUI", "MailCore"]),

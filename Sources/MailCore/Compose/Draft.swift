@@ -36,6 +36,8 @@ public struct Draft: Sendable, Equatable, Identifiable {
     public var gmailMessageID: String?
     public var state: State = .editing
     public var sendAt: Date?
+    /// Set while the worker has the sending of it.
+    public var workerJob: String?
     public var error: String?
     /// Grows with every change of content. A writer that read an older one is refused.
     public var version: Int = 1

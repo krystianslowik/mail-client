@@ -35,6 +35,7 @@ extension MailStore {
         draft.state = Draft.State(rawValue: row["state"]) ?? .editing
         draft.sendAt = (row["send_at"] as Double?).map(Date.init(timeIntervalSince1970:))
         draft.error = row["error"]
+        draft.workerJob = row["worker_job"]
         draft.version = row["version"]
         draft.syncedVersion = row["synced_version"]
         draft.updated = Date(timeIntervalSince1970: row["updated"])
@@ -181,7 +182,7 @@ extension MailStore {
     /// Another time for a waiting message. False when it is no longer waiting.
     public func reschedule(_ id: String, at: Date) throws -> Bool {
         try write { db in
-            try db.execute(sql: "UPDATE draft SET send_at = ? WHERE id = ? AND state = 'queued'",
+            try db.execute(sql: "UPDATE draft SET send_at = ? WHERE id = ? AND state = 'queued' AND worker_job IS NULL",
                            arguments: [at.timeIntervalSince1970, id])
             return db.changesCount == 1
         }
@@ -190,7 +191,7 @@ extension MailStore {
     /// False when it is too late.
     public func cancelSend(_ id: String) throws -> Bool {
         try write { db in
-            try db.execute(sql: "UPDATE draft SET state = 'editing', send_at = NULL WHERE id = ? AND state = 'queued'",
+            try db.execute(sql: "UPDATE draft SET state = 'editing', send_at = NULL WHERE id = ? AND state = 'queued' AND worker_job IS NULL",
                            arguments: [id])
             return db.changesCount == 1
         }
@@ -200,7 +201,7 @@ extension MailStore {
     func claimSend(_ id: String, now: Date) throws -> Bool {
         try write { db in
             try db.execute(sql: """
-                UPDATE draft SET state = 'sending', claimed_at = ? WHERE id = ? AND state = 'queued' AND send_at <= ?
+                UPDATE draft SET state = 'sending', claimed_at = ? WHERE id = ? AND state = 'queued' AND send_at <= ? AND worker_job IS NULL
                 """, arguments: [now.timeIntervalSince1970, id, now.timeIntervalSince1970])
             return db.changesCount == 1
         }

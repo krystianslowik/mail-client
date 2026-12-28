@@ -13,15 +13,29 @@ public final class LocalServer: @unchecked Sendable {
     private let fd: Int32
     private let lock = NSLock()
     private var stopped = false
-    private let service: @Sendable (Int) -> MCPService
+    public typealias Handler = @Sendable (_ method: String, _ path: String, _ headers: [String: String],
+                                          _ body: Data) async -> HTTPResponse
+    private let handler: @Sendable (Int) -> Handler
     private let queue = DispatchQueue(label: "mail-client.agent", attributes: .concurrent)
     /// Bounds how many connections are served at once.
     private let slots = DispatchSemaphore(value: 8)
 
     static let headerLimit = 16_384, bodyLimit = 2_000_000
 
-    /// `port` 0 takes a free one.
-    public init(port: Int, service: @escaping @Sendable (_ port: Int) -> MCPService) throws {
+    /// The agent's server, on this Mac only. `port` 0 takes a free one.
+    public convenience init(port: Int, service: @escaping @Sendable (_ port: Int) -> MCPService) throws {
+        try self.init(port: port, host: "127.0.0.1") { port in
+            { method, path, headers, body in
+                await service(port).respond(method: method, path: path, headers: headers, body: body)
+            }
+        }
+    }
+
+    public convenience init(port: Int, host: String, handle: @escaping Handler) throws {
+        try self.init(port: port, host: host) { _ in handle }
+    }
+
+    private init(port: Int, host: String, handler: @escaping @Sendable (Int) -> Handler) throws {
         #if canImport(Glibc)
         let socket = Glibc.socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
         #else
@@ -33,7 +47,7 @@ public final class LocalServer: @unchecked Sendable {
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = in_port_t(UInt16(port).bigEndian)
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        address.sin_addr.s_addr = inet_addr(host)
         var length = socklen_t(MemoryLayout<sockaddr_in>.size)
         let ready = withUnsafeMutablePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
@@ -46,7 +60,7 @@ public final class LocalServer: @unchecked Sendable {
         }
         fd = socket
         self.port = Int(UInt16(bigEndian: address.sin_port))
-        self.service = service
+        self.handler = handler
         let thread = Thread { [weak self] in
             while true {
                 let client = accept(socket, nil, nil)
@@ -91,10 +105,9 @@ public final class LocalServer: @unchecked Sendable {
             finish(client, HTTPResponse(status: 400))
             return
         }
-        let service = service(port)
+        let handle = handler(port)
         Task {
-            let response = await service.respond(method: request.method, path: request.path,
-                                                 headers: request.headers, body: request.body)
+            let response = await handle(request.method, request.path, request.headers, request.body)
             self.queue.async { self.finish(client, response) }
         }
     }

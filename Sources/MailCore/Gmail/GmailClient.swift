@@ -122,6 +122,27 @@ public struct GmailClient: Sendable {
         _ = try await perform("POST", base + "/drafts/send", try JSONEncoder().encode(["id": id]), repeatable: false)
     }
 
+    /// The message a draft holds now; it changes with every edit. Nil when the draft is gone.
+    func draftMessageID(_ id: String) async throws -> String? {
+        struct Held: Decodable { var message: DraftRef.Ref }
+        do {
+            let held: Held = try await get("/drafts/\(id)", [("format", "minimal")])
+            return held.message.id
+        } catch GmailError.notFound {
+            return nil
+        }
+    }
+
+    /// The labels of each message of a thread, oldest first.
+    func threadLabels(_ id: String) async throws -> [(id: String, labels: Set<String>)] {
+        struct Reply: Decodable {
+            struct Item: Decodable { var id: String; var labelIds: [String]? }
+            var messages: [Item]?
+        }
+        let reply: Reply = try await get("/threads/\(id)", [("format", "minimal")])
+        return (reply.messages ?? []).map { ($0.id, Set($0.labelIds ?? [])) }
+    }
+
     func draftExists(_ id: String) async throws -> Bool {
         do {
             _ = try await perform("GET", base + "/drafts/\(id)?format=minimal", nil)

@@ -154,6 +154,11 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
             ]
             if start + pageSize < records.count { result["nextPageToken"] = String(start + pageSize) }
             return json(result)
+        case _ where path.hasPrefix("/threads/"):
+            let thread = String(path.dropFirst("/threads/".count))
+            let messages = mail.values.filter { $0.thread == thread }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+            guard !messages.isEmpty else { return json([:], 404) }
+            return json(["messages": messages.map { ["id": $0.id, "labelIds": Array($0.labels)] }])
         default:
             let segments = path.split(separator: "/").map(String.init)
             guard segments.count >= 2, var m = mail[segments[1]] else { return json([:], 404) }

@@ -49,7 +49,7 @@ public struct MCPService: Sendable {
         if let origin = headers["origin"], !hosts.contains(where: { origin.lowercased() == "http://\($0)" }) {
             return HTTPResponse(status: 403)
         }
-        guard Self.same(headers["authorization"] ?? "", "Bearer \(token)"), !token.isEmpty else {
+        guard Secret.same(headers["authorization"] ?? "", "Bearer \(token)"), !token.isEmpty else {
             return HTTPResponse(status: 401)
         }
         guard path == Self.path else { return HTTPResponse(status: 404) }
@@ -88,12 +88,6 @@ public struct MCPService: Sendable {
         default:
             return reply(id: id, error: (-32601, "Method not found"))
         }
-    }
-
-    private static func same(_ a: String, _ b: String) -> Bool {
-        let a = Array(a.utf8), b = Array(b.utf8)
-        guard a.count == b.count else { return false }
-        return zip(a, b).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
     }
 
     private func reply(id: Any, result: [String: Any]) -> HTTPResponse { send(["jsonrpc": "2.0", "id": id, "result": result]) }
