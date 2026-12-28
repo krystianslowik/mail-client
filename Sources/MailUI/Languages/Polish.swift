@@ -190,6 +190,16 @@ struct Polish: Strings {
     func notSure(_ rule: String) -> String { "„\(rule)” nie jest pewna" }
     func spentThisMonth(_ dollars: String) -> String { "W tym miesiącu: \(dollars) USD" }
     func aiFailed(_ detail: String) -> String { "AI: \(detail)" }
+    let agentEdited = "Agent zmienił treść. Przeczytaj przed wysłaniem."
+    let agentTitle = "Agent (MCP)"
+    let agentNote = "Agent na tym Macu czyta pocztę i pisze szkice. Nie może wysyłać."
+    let serverLabel = "Serwer"
+    let serverOn = "Działa"
+    let serverOff = "Wyłączony"
+    let serverPortBusy = "Port zajęty przez inny program"
+    let copySetup = "Kopiuj komendę"
+    let newToken = "Nowy token"
+    let activityLabel = "Ostatnie działania"
     let rulesTitle = "Reguły"
     let splitsTitle = "Splity"
     let newSplit = "Nowy"

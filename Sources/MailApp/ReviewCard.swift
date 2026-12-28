@@ -4,7 +4,7 @@ import MailUI
 
 extension ThreadPaneView {
     /// The question a rule's model could not answer, with the answers to give.
-    func reviewCard(_ item: ReviewItem) -> NSView {
+    func reviewCard(_ item: ReviewItem) -> any Sizing {
         let model = model
         let title = Paragraph.make(model.text.notSure(item.ruleName), size: 13, weight: .semibold)
         let question = Paragraph.make(item.question, size: 13, color: Theme.ink2)

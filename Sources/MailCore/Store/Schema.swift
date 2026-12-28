@@ -273,6 +273,15 @@ enum Schema {
             -- A model may read the mail of an account only when its owner says so.
             ALTER TABLE account ADD COLUMN ai INTEGER NOT NULL DEFAULT 0;
             CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            -- An agent on this Mac may read and draft in an account only when its owner says so.
+            ALTER TABLE account ADD COLUMN agent INTEGER NOT NULL DEFAULT 0;
+            CREATE TABLE agent_log (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              date REAL NOT NULL,
+              tool TEXT NOT NULL,
+              account_id TEXT NOT NULL,
+              target TEXT NOT NULL
+            );
             CREATE TABLE ai_queue (
               account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
               message_id TEXT NOT NULL,

@@ -109,6 +109,18 @@ enum Snapshot {
                 $0.actions = [RuleAction(.addLabel, "engagements-fde/{ai}")]
             }
         },
+        Scenario(name: "settings-agent", size: NSSize(width: 1280, height: 1500)) { model in
+            DemoMail.review(model)
+            for var account in model.accounts where account.id != "prywatne" {
+                account.agent = true
+                try? model.store.updateAccount(account)
+            }
+            try? model.store.logAgent("get_thread", accountID: "praca", target: "t1")
+            try? model.store.logAgent("create_draft", accountID: "praca", target: "d1")
+            model.reload()
+            model.setAgentServer(.listening)
+            model.showSettings(.ai)
+        },
         Scenario(name: "settings-ai") { model in
             DemoMail.review(model)
             model.showSettings(.ai)

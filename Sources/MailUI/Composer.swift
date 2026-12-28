@@ -52,7 +52,7 @@ extension MailModel {
         scope ?? accounts.first { $0.id == defaultSender }?.id ?? accounts.first?.id
     }
 
-    private func signature(_ accountID: String) -> String {
+    func signature(_ accountID: String) -> String {
         let text = accounts.first { $0.id == accountID }?.signature ?? ""
         return text.isEmpty ? "" : "\n\n" + text
     }
@@ -78,6 +78,22 @@ extension MailModel {
             onEffect(.loadBodies(accountID: thread.accountID, messageIDs: [message.id]))
             return onChange()
         }
+        let account = thread.accountID
+        let draft = replyDraft(kind, to: message, thread: thread.key)
+        var composer = Composer(draft, inline: kind != .forward)
+        composer.seed = composer.body
+        if kind == .forward, !message.attachments.isEmpty {
+            // The draft must exist before its attachments can be added.
+            guard let saved = saved(composer.content) else { return }
+            attempt { try store.setAwaiting(saved.id, message.id) }
+            composer.draft = (try? store.draft(saved.id)) ?? saved
+            onEffect(.copyAttachments(draftID: saved.id, accountID: account, messageID: message.id))
+        }
+        open(composer: composer)
+    }
+
+    /// The draft that answers or passes on a message.
+    func replyDraft(_ kind: ReplyKind, to message: Message, thread: ThreadKey) -> Draft {
         let account = thread.accountID
         func own(_ address: Address) -> Bool { isOwn(address, account) }
         let from = message.participants[.from] ?? []
@@ -117,16 +133,20 @@ extension MailModel {
                     + body.split(separator: "\n", omittingEmptySubsequences: false).map { "> " + $0 }.joined(separator: "\n")
             }
         }
-        var composer = Composer(draft, inline: kind != .forward)
-        composer.seed = composer.body
-        if kind == .forward, !message.attachments.isEmpty {
-            // The draft must exist before its attachments can be added.
-            guard let saved = saved(composer.content) else { return }
-            attempt { try store.setAwaiting(saved.id, message.id) }
-            composer.draft = (try? store.draft(saved.id)) ?? saved
-            onEffect(.copyAttachments(draftID: saved.id, accountID: account, messageID: message.id))
+        return draft
+    }
+
+    /// An agent wrote this draft. An open window shows the new text at once, and says so: what is
+    /// sent is what is on screen.
+    func agentWrote(_ draft: Draft) {
+        if let open = composer, open.draft.id == draft.id {
+            var next = Composer(draft, inline: open.inline)
+            next.seed = open.seed
+            next.problem = text.agentEdited
+            composer = next
         }
-        open(composer: composer)
+        onEffect(.sync)
+        reload()
     }
 
     private func open(composer next: Composer) {

@@ -53,6 +53,8 @@ public enum Effect: Equatable, Sendable {
     case applyRule(Rule, [ThreadKey])
     /// Ask the user for the model provider's key.
     case askKey
+    case copyAgentSetup
+    case newAgentToken
     case tryAI(Rule)
     case answerReview(ReviewItem, String)
 }
@@ -98,6 +100,9 @@ public final class MailModel {
     public internal(set) var aiSpent = 0.0
     /// Set by the app: whether a key is in the Keychain.
     public var hasKey = false
+    /// Set by the app: whether the server for agents is listening.
+    public var agentServer = AgentServer.off
+    public internal(set) var agentLog: [AgentEntry] = []
     /// The rule a dry run is waiting on the model for.
     var asking: Rule?
     /// Runs slow store work. The app moves it off the main thread.
@@ -195,6 +200,7 @@ public final class MailModel {
             reviews = try store.reviews(accountID: scope)
             aiSettings = try store.aiSettings()
             aiSpent = try store.aiSpent()
+            agentLog = try store.agentLog(limit: 8)
             // With splits, the inbox is shown as one of them.
             switch mailbox {
             case .inbox where !splits.isEmpty: mailbox = .split(homeSplit)

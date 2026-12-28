@@ -51,7 +51,7 @@ public final class MailStore: Sendable {
         try db.read { db in
             try Row.fetchAll(db, sql: "SELECT * FROM account ORDER BY slot").map {
                 Account(id: $0["id"], email: $0["email"], needsLogin: $0["needs_login"], slot: $0["slot"],
-                        name: $0["name"], color: $0["color"], symbol: $0["symbol"], signature: $0["signature"], ai: $0["ai"])
+                        name: $0["name"], color: $0["color"], symbol: $0["symbol"], signature: $0["signature"], ai: $0["ai"], agent: $0["agent"])
             }
         }
     }
@@ -59,8 +59,8 @@ public final class MailStore: Sendable {
     /// Saves what the owner can choose about an account.
     public func updateAccount(_ account: Account) throws {
         try write { db in
-            try db.execute(sql: "UPDATE account SET name = ?, color = ?, symbol = ?, signature = ?, ai = ? WHERE id = ?",
-                           arguments: [account.name, account.color, account.symbol, account.signature, account.ai, account.id])
+            try db.execute(sql: "UPDATE account SET name = ?, color = ?, symbol = ?, signature = ?, ai = ?, agent = ? WHERE id = ?",
+                           arguments: [account.name, account.color, account.symbol, account.signature, account.ai, account.agent, account.id])
         }
     }
 

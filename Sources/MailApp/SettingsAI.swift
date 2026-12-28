@@ -40,5 +40,44 @@ extension SettingsView {
             model.updateAI { $0.effort = efforts[index] }
         }
         column.add(group([row(text.modelLabel, control: picker), row(text.effortLabel, control: effort)]), gap: 16)
+        agentPart(column, accounts: model.accounts)
+    }
+
+    private func agentPart(_ column: Column, accounts: [Account]) {
+        let text = model.text
+        column.add(Paragraph.make(text.agentTitle, size: 12, weight: .semibold, color: Theme.ink2), gap: 32)
+        let rows = accounts.map { account in
+            let toggle = Segmented.make([text.on, text.off], selected: account.agent ? 0 : 1) { [model] index in
+                model.update(account: account.id) { $0.agent = index == 0 }
+            }
+            return row(model.displayName(account), sub: account.email, control: toggle)
+        }
+        if !rows.isEmpty { column.add(group(rows), gap: 8) }
+        column.add(Paragraph.make(text.agentNote, size: 12, color: Theme.ink2), gap: 8)
+
+        let state = switch model.agentServer {
+        case .off: text.serverOff
+        case .listening: text.serverOn
+        case .portBusy: text.serverPortBusy
+        }
+        var server = [row(text.serverLabel, key: state)]
+        if model.agentServer == .listening {
+            let buttons = buttonRow([
+                Buttons.make(text.copySetup) { [model] in model.copyAgentSetup() },
+                Buttons.make(text.newToken, kind: .quiet) { [model] in model.newAgentToken() },
+            ])
+            let holder = Fixed.drawing(48) { _ in }
+            buttons.frame = NSRect(x: 12, y: 10, width: 400, height: 28)
+            holder.addSubview(buttons)
+            server.append(holder)
+        }
+        column.add(group(server), gap: 16)
+
+        if model.agentLog.isEmpty { return }
+        column.add(Paragraph.make(text.activityLabel, size: 12, weight: .semibold, color: Theme.ink2), gap: 16)
+        column.add(group(model.agentLog.map { entry in
+            row([entry.tool, entry.accountID].filter { !$0.isEmpty }.joined(separator: " · "),
+                key: entry.date.formatted(date: .omitted, time: .shortened))
+        }), gap: 8)
     }
 }

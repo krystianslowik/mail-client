@@ -189,6 +189,16 @@ public protocol Strings: Sendable {
     func notSure(_ rule: String) -> String
     func spentThisMonth(_ dollars: String) -> String
     func aiFailed(_ detail: String) -> String
+    var agentEdited: String { get }
+    var agentTitle: String { get }
+    var agentNote: String { get }
+    var serverLabel: String { get }
+    var serverOn: String { get }
+    var serverOff: String { get }
+    var serverPortBusy: String { get }
+    var copySetup: String { get }
+    var newToken: String { get }
+    var activityLabel: String { get }
     var rulesTitle: String { get }
     var splitsTitle: String { get }
     var newSplit: String { get }

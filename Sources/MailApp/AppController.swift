@@ -19,6 +19,8 @@ final class AppController: NSObject, NSWindowDelegate {
     private let keys = KeychainTokenStore(service: "dev.slowik.mail-client.ai")
     private static let keyName = "anthropic"
     private var asking: Set<String> = []
+    private static let agentPort = 47113, agentTokenName = "mcp"
+    private var agentServer: LocalServer?
     private var engines: [String: SyncEngine] = [:]
     private var requestedBodies: Set<String> = []
     private var running: Set<String> = []
@@ -125,6 +127,7 @@ final class AppController: NSObject, NSWindowDelegate {
             }
         }
         root.update()
+        serveAgents()
         if !demo { NSApp.dockTile.badgeLabel = model.totalUnread > 0 ? "\(model.totalUnread)" : nil }
         let focus = window.firstResponder as? NSView
         let inSettings = focus?.isDescendant(of: root.settings) == true || focus?.isDescendant(of: root.editor) == true
@@ -277,6 +280,18 @@ final class AppController: NSObject, NSWindowDelegate {
             applyRule(rule, to: threads)
         case .askKey:
             askKey()
+        case .copyAgentSetup:
+            guard let token = agentToken() else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString("claude mcp add --transport http mail-client "
+                + "http://127.0.0.1:\(Self.agentPort)\(MCPService.path) --header \"Authorization: Bearer \(token)\"", forType: .string)
+        case .newAgentToken:
+            guard !demo else { return }
+            do { try keys.delete(Self.agentTokenName) } catch { return model.reportProblem("\(error)") }
+            // The server holds the old one.
+            agentServer?.stop()
+            agentServer = nil
+            serveAgents()
         case .tryAI(let rule):
             tryAI(rule)
         case .answerReview(let item, let value):
@@ -305,6 +320,45 @@ final class AppController: NSObject, NSWindowDelegate {
             } catch {
                 if let self { model.reportProblem(model.text.labelFailed(rule.name, error.localizedDescription)) }
             }
+        }
+    }
+
+    // MARK: Agents
+
+    /// The token of the server, made the first time it is needed.
+    private func agentToken() -> String? {
+        guard !demo else { return "demo" }
+        do {
+            if let token = try keys.refreshToken(Self.agentTokenName) { return token }
+            var random = SystemRandomNumberGenerator()
+            let token = (0..<4).map { _ in String(format: "%016llx", random.next() as UInt64) }.joined()
+            try keys.save(token, for: Self.agentTokenName)
+            return token
+        } catch {
+            model.reportProblem("\(error)")
+            return nil
+        }
+    }
+
+    /// Listens only while some account is open to agents.
+    private func serveAgents() {
+        guard !demo else { return }
+        guard model.accounts.contains(where: \.agent) else {
+            agentServer?.stop()
+            agentServer = nil
+            return model.setAgentServer(.off)
+        }
+        guard agentServer == nil, model.agentServer != .portBusy, let token = agentToken() else { return }
+        let model = model
+        do {
+            agentServer = try LocalServer(port: Self.agentPort) { port in
+                MCPService(port: port, token: token, tools: MailModel.agentTools) { name, arguments in
+                    await model.agentCall(name, arguments)
+                }
+            }
+            model.setAgentServer(.listening)
+        } catch {
+            model.setAgentServer(.portBusy)
         }
     }
 

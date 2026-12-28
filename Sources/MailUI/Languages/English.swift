@@ -190,6 +190,16 @@ struct English: Strings {
     func notSure(_ rule: String) -> String { "“\(rule)” is not sure" }
     func spentThisMonth(_ dollars: String) -> String { "This month: \(dollars) USD" }
     func aiFailed(_ detail: String) -> String { "AI: \(detail)" }
+    let agentEdited = "Changed by the agent. Read it before sending."
+    let agentTitle = "Agent (MCP)"
+    let agentNote = "An agent on this Mac can read mail and write drafts. It cannot send."
+    let serverLabel = "Server"
+    let serverOn = "Running"
+    let serverOff = "Off"
+    let serverPortBusy = "Port is taken by another app"
+    let copySetup = "Copy setup command"
+    let newToken = "New token"
+    let activityLabel = "Recent activity"
     let rulesTitle = "Rules"
     let splitsTitle = "Splits"
     let newSplit = "New"

@@ -114,6 +114,8 @@ public struct Account: Sendable, Equatable {
     public var signature = ""
     /// Whether rules may send this account's mail to a model.
     public var ai = false
+    /// Whether an agent on this Mac may read this account and write drafts in it.
+    public var agent = false
 }
 
 public struct ThreadSummary: Sendable, Equatable {
