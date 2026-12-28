@@ -12,6 +12,7 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
         var body = "treść"
         var recent = true
         var bodyInAttachment = false
+        var date = 1_700_000_000
     }
 
     private let lock = NSLock()
@@ -33,6 +34,8 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
     var drafts: [String: String] = [:]
     /// Raw messages that went out, in order.
     var sent: [String] = []
+    /// Labels made through the API, id to name.
+    var madeLabels: [String: String] = [:]
     private var raws: [String: String] = [:]
     private var counter = 0
 
@@ -118,8 +121,16 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
         if path.hasPrefix("/drafts") { return draft(request, path) }
         switch path {
         case "/profile": return json(["emailAddress": "me@example.com", "historyId": String(historyID)])
-        case "/labels": return json(["labels": [["id": "INBOX", "name": "INBOX", "type": "system"],
-                                               ["id": "Label_1", "name": "engagements-fde/Acme", "type": "user"]]])
+        case "/labels":
+            if request.method == "POST" {
+                let body = try! JSONSerialization.jsonObject(with: request.body!) as! [String: Any]
+                let id = "Label_\(madeLabels.count + 2)"
+                madeLabels[id] = (body["name"] as! String)
+                return json(["id": id, "name": madeLabels[id]!, "type": "user"])
+            }
+            return json(["labels": [["id": "INBOX", "name": "INBOX", "type": "system"],
+                                    ["id": "Label_1", "name": "engagements-fde/Acme", "type": "user"]]
+                                   + madeLabels.map { ["id": $0.key, "name": $0.value, "type": "user"] }])
         case "/messages":
             var ids = mail.keys.sorted()
             if let q = query["q"], q.hasPrefix("rfc822msgid:") {
@@ -155,7 +166,7 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
                 return json(["id": m.id, "labelIds": Array(m.labels)])
             }
             var result: [String: Any] = ["id": m.id, "threadId": m.thread, "labelIds": Array(m.labels),
-                                         "snippet": String(m.body.prefix(40)), "internalDate": "1700000000000"]
+                                         "snippet": String(m.body.prefix(40)), "internalDate": String(m.date * 1000)]
             if query["format"] != "minimal" {
                 var payload: [String: Any] = ["mimeType": "text/plain",
                     "headers": [["name": "Subject", "value": m.subject], ["name": "From", "value": m.from]]]

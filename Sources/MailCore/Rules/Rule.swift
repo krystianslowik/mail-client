@@ -1,0 +1,88 @@
+import Foundation
+
+/// What a rule may do. Nothing here sends, forwards or deletes mail.
+public struct RuleAction: Codable, Sendable, Equatable {
+    public enum Kind: String, CaseIterable, Sendable {
+        case addLabel, moveToFolder, archive, markRead
+    }
+
+    public var kind: String
+    /// The label or folder name.
+    public var value: String
+
+    public init(_ kind: Kind, _ value: String = "") {
+        self.kind = kind.rawValue
+        self.value = value
+    }
+
+    public var type: Kind? { Kind(rawValue: kind) }
+}
+
+public struct Rule: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var name: String
+    public var enabled: Bool
+    /// Empty means every account.
+    public var accountIDs: [String]
+    public var any: Bool
+    public var conditions: [Condition]
+    public var actions: [RuleAction]
+
+    public init(id: String = UUID().uuidString, name: String, enabled: Bool = true, accountIDs: [String] = [],
+                any: Bool = false, conditions: [Condition] = [], actions: [RuleAction] = []) {
+        self.id = id
+        self.name = name
+        self.enabled = enabled
+        self.accountIDs = accountIDs
+        self.any = any
+        self.conditions = conditions
+        self.actions = actions
+    }
+
+    public func applies(to accountID: String) -> Bool { accountIDs.isEmpty || accountIDs.contains(accountID) }
+}
+
+/// A saved view of the inbox. It moves nothing.
+public struct Split: Codable, Sendable, Equatable, Identifiable {
+    public var id: String
+    public var name: String
+    public var any: Bool
+    public var conditions: [Condition]
+
+    public init(id: String = UUID().uuidString, name: String, any: Bool = true, conditions: [Condition] = []) {
+        self.id = id
+        self.name = name
+        self.any = any
+        self.conditions = conditions
+    }
+
+    /// The id of the threads no split takes.
+    public static let rest = ""
+}
+
+/// Where a change to a thread came from.
+public enum ChangeSource: String, Codable, Sendable {
+    case user, gmail, rule
+}
+
+/// One line of "why is this here".
+public struct ChangeEntry: Sendable, Equatable {
+    public var date: Date
+    public var accountID: String
+    public var threadID: String
+    public var source: ChangeSource
+    public var ruleID: String?
+    public var ruleName: String?
+    public var added: [String]
+    public var removed: [String]
+    public var because: [Condition]
+    /// Changes made together, so they can be undone together.
+    public var batch: String
+}
+
+/// What a dry run found.
+public struct RuleTrial: Sendable, Equatable {
+    public var checked = 0
+    public var unknown = 0
+    public var matches: [ThreadKey] = []
+}

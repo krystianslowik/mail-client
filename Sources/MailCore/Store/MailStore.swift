@@ -124,7 +124,14 @@ public final class MailStore: Sendable {
     public func savePage(_ accountID: String, messages: [Message], generation: Int,
                          nextPhase: SyncState.Phase, nextPageToken: String?) throws {
         try inBatches(messages) { db, slice in
-            for message in slice { try Self.upsert(db, accountID, message, generation) }
+            let since = try Double.fetchOne(db, sql: "SELECT rules_since FROM sync_state WHERE account_id = ?",
+                                            arguments: [accountID])
+            for message in slice {
+                if let since, message.date.timeIntervalSince1970 > since {
+                    try Self.enqueue(db, accountID, message.id)
+                }
+                try Self.upsert(db, accountID, message, generation)
+            }
         }
         try write { db in
             try db.execute(sql: "UPDATE sync_state SET full_phase = ?, full_page_token = ? WHERE account_id = ?",
@@ -139,22 +146,33 @@ public final class MailStore: Sendable {
                            arguments: [accountID, sync.generation])
             try db.execute(sql: """
                 UPDATE sync_state SET history_id = ?, full_start_history_id = NULL, full_phase = NULL,
-                  full_page_token = NULL WHERE account_id = ?
+                  full_page_token = NULL, rules_since = NULL WHERE account_id = ?
                 """, arguments: [sync.startHistoryID, accountID])
         }
     }
 
     /// The changes of one incremental sync, then the new cursor. Every change states a final
     /// value, so replaying them after an interruption is harmless.
+    /// `arrived` are the messages that history reports as added; they are queued for the rules.
     public func applyChanges(_ accountID: String, upserts: [Message], labels: [String: Set<String>],
-                             deleted: Set<String>, historyID: String) throws {
+                             deleted: Set<String>, historyID: String, arrived: Set<String> = []) throws {
         try inBatches(upserts) { db, slice in
             let generation = try Int.fetchOne(db, sql: "SELECT generation FROM sync_state WHERE account_id = ?",
                                               arguments: [accountID]) ?? 0
             for message in slice { try Self.upsert(db, accountID, message, generation) }
         }
+        let batch = UUID().uuidString
         try inBatches(Array(labels)) { db, slice in
-            for (id, labelIDs) in slice { try Self.setLabels(db, accountID, id, labelIDs) }
+            var changes: [LabelChange] = []
+            for (id, labelIDs) in slice {
+                // Compared as shown, so the echo of one's own change is not one.
+                let before = try Self.effective(db, accountID, id)
+                try Self.setLabels(db, accountID, id, labelIDs)
+                let after = try Self.effective(db, accountID, id)
+                changes.append(LabelChange(accountID: accountID, messageID: id, added: after.subtracting(before),
+                                           removed: before.subtracting(after)))
+            }
+            try Self.record(db, changes, source: .gmail, batch: batch)
         }
         try inBatches(Array(deleted)) { db, slice in
             for id in slice {
@@ -162,8 +180,30 @@ public final class MailStore: Sendable {
             }
         }
         try write { db in
+            for id in arrived.subtracting(deleted) { try Self.enqueue(db, accountID, id) }
             try db.execute(sql: "UPDATE sync_state SET history_id = ? WHERE account_id = ?",
                            arguments: [historyID, accountID])
+        }
+    }
+
+    private static func effective(_ db: Database, _ accountID: String, _ id: String) throws -> Set<String> {
+        try String.fetchSet(db, sql: "SELECT label_id FROM effective_label WHERE account_id = ? AND message_id = ?",
+                            arguments: [accountID, id])
+    }
+
+    private static func enqueue(_ db: Database, _ accountID: String, _ id: String) throws {
+        try db.execute(sql: "INSERT OR IGNORE INTO rule_queue (account_id, message_id) VALUES (?, ?)",
+                       arguments: [accountID, id])
+    }
+
+    /// Before a full sync that replaces an expired history: what is newer than everything here is
+    /// new mail, not old mail fetched again.
+    func markArrivalsSince(_ accountID: String) throws {
+        try write { db in
+            try db.execute(sql: """
+                UPDATE sync_state SET rules_since = (SELECT MAX(latest) FROM thread WHERE account_id = ?1)
+                WHERE account_id = ?1
+                """, arguments: [accountID])
         }
     }
 
@@ -198,36 +238,38 @@ public final class MailStore: Sendable {
     }
 
     public func message(_ accountID: String, _ id: String) throws -> Message? {
-        try db.read { db in
-            guard let row = try Row.fetchOne(db, sql: "SELECT * FROM message WHERE account_id = ? AND id = ?",
-                                             arguments: [accountID, id]) else { return nil }
-            var participants: [ParticipantRole: [Address]] = [:]
-            for p in try Row.fetchAll(db, sql: """
-                SELECT * FROM participant WHERE account_id = ? AND message_id = ? ORDER BY role, position
-                """, arguments: [accountID, id]) {
-                guard let role = ParticipantRole(rawValue: p["role"]) else { continue }
-                participants[role, default: []].append(Address(name: p["name"], email: p["email"]))
-            }
-            let attachments = try Row.fetchAll(db, sql: """
-                SELECT * FROM attachment WHERE account_id = ? AND message_id = ? ORDER BY part_id
-                """, arguments: [accountID, id]).map {
-                Attachment(partID: $0["part_id"], filename: $0["filename"], mimeType: $0["mime_type"],
-                           size: $0["size"], attachmentID: $0["attachment_id"], contentID: $0["content_id"])
-            }
-            let labels = try String.fetchSet(db, sql: """
-                SELECT label_id FROM effective_label WHERE account_id = ? AND message_id = ?
-                """, arguments: [accountID, id])
-            let date: Double = row["date"]
-            var message = Message(id: row["id"], threadID: row["thread_id"], date: Date(timeIntervalSince1970: date),
-                           subject: row["subject"], snippet: row["snippet"], labelIDs: labels,
-                           participants: participants, messageIDHeader: row["message_id_header"],
-                           references: row["reference_ids"], listID: row["list_id"],
-                           listUnsubscribe: row["list_unsubscribe"], bodyText: row["body_text"],
-                           bodyHTML: row["body_html"], attachments: attachments)
-            message.autoSubmitted = row["auto_submitted"]
-            message.precedence = row["precedence"]
-            return message
+        try db.read { db in try Self.message(db, accountID, id) }
+    }
+
+    static func message(_ db: Database, _ accountID: String, _ id: String) throws -> Message? {
+        guard let row = try Row.fetchOne(db, sql: "SELECT * FROM message WHERE account_id = ? AND id = ?",
+                                         arguments: [accountID, id]) else { return nil }
+        var participants: [ParticipantRole: [Address]] = [:]
+        for p in try Row.fetchAll(db, sql: """
+            SELECT * FROM participant WHERE account_id = ? AND message_id = ? ORDER BY role, position
+            """, arguments: [accountID, id]) {
+            guard let role = ParticipantRole(rawValue: p["role"]) else { continue }
+            participants[role, default: []].append(Address(name: p["name"], email: p["email"]))
         }
+        let attachments = try Row.fetchAll(db, sql: """
+            SELECT * FROM attachment WHERE account_id = ? AND message_id = ? ORDER BY part_id
+            """, arguments: [accountID, id]).map {
+            Attachment(partID: $0["part_id"], filename: $0["filename"], mimeType: $0["mime_type"],
+                       size: $0["size"], attachmentID: $0["attachment_id"], contentID: $0["content_id"])
+        }
+        let labels = try String.fetchSet(db, sql: """
+            SELECT label_id FROM effective_label WHERE account_id = ? AND message_id = ?
+            """, arguments: [accountID, id])
+        let date: Double = row["date"]
+        var message = Message(id: row["id"], threadID: row["thread_id"], date: Date(timeIntervalSince1970: date),
+                       subject: row["subject"], snippet: row["snippet"], labelIDs: labels,
+                       participants: participants, messageIDHeader: row["message_id_header"],
+                       references: row["reference_ids"], listID: row["list_id"],
+                       listUnsubscribe: row["list_unsubscribe"], bodyText: row["body_text"],
+                       bodyHTML: row["body_html"], attachments: attachments)
+        message.autoSubmitted = row["auto_submitted"]
+        message.precedence = row["precedence"]
+        return message
     }
 
     private static func upsert(_ db: Database, _ accountID: String, _ m: Message, _ generation: Int) throws {
@@ -337,7 +379,7 @@ public final class MailStore: Sendable {
         }
     }
 
-    private static func queue(_ db: Database, _ accountID: String, _ id: String,
+    static func queue(_ db: Database, _ accountID: String, _ id: String,
                               add: Set<String>, remove: Set<String>) throws {
         for (label, present) in add.map({ ($0, true) }) + remove.map({ ($0, false) }) {
             // REPLACE assigns a new seq, so a change made during an upload is not acknowledged with it.
@@ -443,7 +485,7 @@ public final class MailStore: Sendable {
         return Array(found.sorted { $0.latest > $1.latest }.map(\.key).filter { seen.insert($0).inserted }.prefix(limit))
     }
 
-    private static func summaries(_ db: Database, _ keys: [ThreadKey]) throws -> [ThreadSummary] {
+    static func summaries(_ db: Database, _ keys: [ThreadKey]) throws -> [ThreadSummary] {
         let head = try db.cachedStatement(sql: """
             SELECT m.id, m.subject, m.snippet, t.latest, t.total FROM thread t
               CROSS JOIN message m ON m.account_id = t.account_id AND m.id = t.latest_id
@@ -552,6 +594,9 @@ public final class MailStore: Sendable {
         for c in changes {
             try queue(c.accountID, messageIDs: [c.messageID], add: c.removed, remove: c.added)
         }
+        // An undo is the user's own word on where the thread belongs.
+        try log(changes.map { LabelChange(accountID: $0.accountID, messageID: $0.messageID, added: $0.removed,
+                                          removed: $0.added) }, source: .user)
     }
 
     /// Stores a message fetched outside the sync loop.

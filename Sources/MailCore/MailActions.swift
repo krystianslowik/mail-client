@@ -6,9 +6,11 @@ public struct MailActions: Sendable {
     public init(store: MailStore) { self.store = store }
 
     private func apply(_ threads: [ThreadKey], add: Set<String> = [], remove: Set<String> = []) throws -> [LabelChange] {
-        try threads.flatMap {
+        let changes = try threads.flatMap {
             try store.apply($0.accountID, messageIDs: store.messageIDs($0), add: add, remove: remove)
         }
+        try store.log(changes, source: .user)
+        return changes
     }
 
     public func archive(_ threads: [ThreadKey]) throws -> [LabelChange] {

@@ -122,12 +122,27 @@ public actor SyncEngine {
             try store.saveLabels(accountID, try await client.labels())
             try await push()
             try await Outbox(accountID: accountID, store: store, client: client, now: now).run()
-            try await pull()
+            let fresh = try await pull()
+            try await applyRules()
+            announce(fresh)
             try store.setNeedsLogin(accountID, false)
         } catch AuthError.reauthorizationRequired {
             try store.setNeedsLogin(accountID, true)
             throw AuthError.reauthorizationRequired
         }
+    }
+
+    private func applyRules() async throws {
+        let client = client
+        let runner = RuleRunner(store: store) { _, name in try await client.createLabel(name) }
+        if try await runner.run(accountID) { try await push() }
+    }
+
+    /// Reports new mail that is still unread in the inbox after the rules have had their say.
+    private func announce(_ fresh: [Message]) {
+        let still = fresh.compactMap { try? store.message(accountID, $0.id) }
+            .filter { $0.labelIDs.isSuperset(of: ["INBOX", "UNREAD"]) }
+        if !still.isEmpty { arrived(still) }
     }
 
     /// Uploads queued label changes.
@@ -146,14 +161,15 @@ public actor SyncEngine {
         }
     }
 
-    private func pull() async throws {
+    /// Returns the new mail worth announcing.
+    private func pull() async throws -> [Message] {
         let state = try store.syncState(accountID)
         if let history = state.historyID, state.fullSync == nil {
             do {
-                try await incremental(since: history)
-                return
+                return try await incremental(since: history)
             } catch GmailError.historyExpired {
                 // The cursor expired. This is a normal path, not a failure.
+                try store.markArrivalsSince(accountID)
                 _ = try await start()
             }
         }
@@ -161,7 +177,8 @@ public actor SyncEngine {
         if fullSync == nil { fullSync = try await start() }
         try await full(fullSync!)
         // Replay what arrived while the listing ran.
-        if let history = try store.syncState(accountID).historyID { try await incremental(since: history) }
+        guard let history = try store.syncState(accountID).historyID else { return [] }
+        return try await incremental(since: history)
     }
 
     private func start() async throws -> SyncState.FullSync {
@@ -203,7 +220,7 @@ public actor SyncEngine {
         try store.finishFullSync(accountID, sync: sync)
     }
 
-    private func incremental(since: String) async throws {
+    private func incremental(since: String) async throws -> [Message] {
         var added: Set<String> = [], relabeled: Set<String> = [], deleted: Set<String> = []
         var token: String?
         var latest = since
@@ -225,14 +242,15 @@ public actor SyncEngine {
         var labels: [String: Set<String>] = [:]
         for raw in try await raw(Array(known), format: .minimal) { labels[raw.id] = Set(raw.labelIds ?? []) }
         let gone = known.subtracting(labels.keys)
-        try store.applyChanges(accountID, upserts: new, labels: labels, deleted: deleted.union(gone), historyID: latest)
+        try store.applyChanges(accountID, upserts: new, labels: labels, deleted: deleted.union(gone), historyID: latest,
+                               arrived: added)
         try store.dropStaleDrafts(accountID, deletedMessages: deleted.union(gone))
         // Only mail that is new, unread and in the inbox; never one's own, a draft or a backfill.
         let fresh = new.filter {
             added.contains($0.id) && $0.labelIDs.isSuperset(of: ["INBOX", "UNREAD"])
                 && $0.labelIDs.isDisjoint(with: ["SENT", "DRAFT", "SPAM", "TRASH"])
         }
-        if !fresh.isEmpty { arrived(fresh.sorted { $0.date < $1.date }) }
+        return fresh.sorted { $0.date < $1.date }
     }
 
     private func fetch(_ ids: [String], format: GmailClient.Format) async throws -> [Message] {

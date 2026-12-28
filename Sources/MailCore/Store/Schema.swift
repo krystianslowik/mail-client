@@ -241,6 +241,34 @@ enum Schema {
             // The message whose attachments a forward still waits for. Such a draft cannot be sent.
             try db.execute(sql: "ALTER TABLE draft ADD COLUMN awaiting TEXT")
         }
+        migrator.registerMigration("v8") { db in
+            try db.execute(sql: """
+            CREATE TABLE rule (id TEXT PRIMARY KEY, position INTEGER NOT NULL, body TEXT NOT NULL);
+            CREATE TABLE split (id TEXT PRIMARY KEY, position INTEGER NOT NULL, body TEXT NOT NULL);
+            -- Messages that arrived, for the rules. A row stays when done, so a replayed history does nothing.
+            CREATE TABLE rule_queue (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              message_id TEXT NOT NULL,
+              done INTEGER NOT NULL DEFAULT 0,
+              PRIMARY KEY (account_id, message_id)
+            ) WITHOUT ROWID;
+            CREATE INDEX rule_queue_open ON rule_queue(account_id) WHERE done = 0;
+            CREATE TABLE change_log (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              thread_id TEXT NOT NULL,
+              date REAL NOT NULL,
+              source TEXT NOT NULL,
+              rule_id TEXT,
+              batch TEXT NOT NULL,
+              body TEXT NOT NULL
+            );
+            CREATE INDEX change_log_thread ON change_log(account_id, thread_id);
+            ALTER TABLE thread ADD COLUMN split TEXT NOT NULL DEFAULT '';
+            -- Set while a full sync replaces an expired history: mail newer than this goes to the rules.
+            ALTER TABLE sync_state ADD COLUMN rules_since REAL;
+            """)
+        }
         return migrator
     }
 }
