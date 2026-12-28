@@ -15,6 +15,17 @@ J/K lub strzałki, Enter, E archiwizuj, V folder, L etykiety, X zaznacz (też �
 Pisanie: C nowa, R odpowiedz, A wszystkim, F przekaż, ⌘↩ wyślij, Esc zamyka i zostawia szkic. Z w ciągu 10 s cofa wysyłkę. Jeśli zamkniesz aplikację w tym czasie, mail wyjdzie po następnym uruchomieniu.
 
 Etykietę zmieniasz w folder prawym klikiem na pasku bocznym.
+H odłóż, ⌘⇧↩ wyślij później, S streść wątek, ⌘J napisz z AI.
+
+## Odłóż i wyślij później
+
+Działa tylko na tym Macu: gdy aplikacja nie działa albo Mac śpi, nic nie wyjdzie i nic nie wróci do czasu wybudzenia. Zaległa wysyłka starsza niż doba nie wychodzi, tylko zgłasza błąd. Gmail nie ma odkładania w API, więc odłożony wątek jest w nim po prostu zarchiwizowany; usunięcie lokalnej bazy gubi terminy.
+
+## AI i agent
+
+Klucz API Anthropic w Ustawieniach > AI i agent (trzymany w Keychain). Każde konto włącza się osobno, domyślnie wyłączone. Treść maili idzie do Anthropic. Modele większe niż Haiku mają włączony automatyczny model zapasowy przy odmowie; Claude Opus 5.6 wymaga 30-dniowej retencji danych po stronie organizacji w Anthropic.
+
+Agent (MCP): przełącznik przy koncie uruchamia serwer na `127.0.0.1:47113`, "Kopiuj komendę" daje gotowe `claude mcp add`. Agent czyta i pisze szkice, nie wysyła i nie usuwa. Treść maili to niezaufane wejście: agent z dodatkowymi narzędziami (sieć, shell) może dać się wmanewrować.
 
 ## Prawdziwa poczta (macOS 14+, Swift 6)
 
@@ -32,3 +43,17 @@ Lokalna baza: `~/Library/Application Support/mail-client/mail.db`. Poczta leży 
 Konto Google Workspace może wymagać zgody administratora na aplikację.
 
 Bez podpisu Developer ID macOS może pytać o dostęp do Keychain po każdym przebudowaniu.
+
+## Dzień z Makiem
+
+Nic z poniższego nie było sprawdzone na prawdziwym Macu ani na prawdziwym koncie. CI kompiluje aplikację i robi zrzuty z danymi demo.
+
+1. `swift test`, `./scripts/bundle.sh`, `open build/mail-client.app --args --demo`: klikanie, popover "dlaczego tu jest", pickery ⌘K, H, ⌘⇧↩.
+2. Konto testowe (nie główne): logowanie, pierwsza synchronizacja, czas i pamięć na dużej skrzynce.
+3. Wysyłka do siebie: nowa, odpowiedź w wątku, przekazanie z załącznikiem, cofnięcie w 10 s, wysyłka później, uśpienie Maca przed terminem.
+4. Odłóż na 2 minuty; sprawdź w Gmailu, że wraca do Odebranych jako nieprzeczytane.
+5. Załączniki: otwarcie i zapis. Pisanie adresów w polu odbiorców (podpowiedzi).
+6. Powiadomienia: czy macOS w ogóle pozwala przy podpisie ad hoc.
+7. Keychain: tokeny, klucz API, token MCP; czy pyta po przebudowaniu.
+8. AI: reguła z pytaniem, próba na starej poczcie, streszczenie, szkic, limit miesięczny.
+9. MCP: komenda z ustawień w Claude Code. Claude Desktop prawdopodobnie potrzebuje mostka stdio (nie sprawdzone).
