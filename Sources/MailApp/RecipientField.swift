@@ -4,9 +4,13 @@ import MailUI
 
 /// Pills for the finished addresses and a text input after them.
 final class RecipientField: NSView, NSTextFieldDelegate {
-    private static let pill: CGFloat = 30
+    // 12 pt text has a 15 pt line; times the golden ratio gives the pill's 24, the height of a
+    // segment cell too. Lines of pills and the row's edges are all 8 apart, so one line makes a 40 row.
+    private static let pill: CGFloat = 24
     private static let gap: CGFloat = 8
     private static let margin: CGFloat = 8
+    /// The pill's height over the golden ratio squared, rounded to an even number.
+    private static let padding: CGFloat = 10
 
     let input = NSTextField()
     private(set) var recipients = Recipients()
@@ -85,22 +89,24 @@ final class RecipientField: NSView, NSTextFieldDelegate {
         pills = recipients.pills.enumerated().map { index, address in
             // The address is always in sight, so a name cannot pose as someone else.
             let name = address.name, email = address.email
-            let nameWidth = name.isEmpty ? 0 : Draw.width(name, Theme.font(13)) + 8
-            let width = 14 + nameWidth + Draw.width(email, Theme.font(12)) + 34
+            let inset = Self.padding
+            let nameWidth = name.isEmpty ? 0 : Draw.width(name, Theme.font(12, .medium)) + 6
+            // Text, 4, a 16 wide cross, 4.
+            let width = inset + nameWidth + Draw.width(email, Theme.font(12)) + 24
             let pill = Canvas(label: "\(removeLabel): \(email)", action: { [weak self] in
                 self?.recipients.remove(index)
                 self?.apply()
             }) { bounds in
                 Draw.box(bounds, radius: bounds.height / 2, fill: Theme.f1)
                 if !name.isEmpty {
-                    Draw.text(name, in: NSRect(x: 14, y: 0, width: nameWidth, height: bounds.height),
-                              font: Theme.font(13), color: Theme.ink)
+                    Draw.text(name, in: NSRect(x: inset, y: 0, width: nameWidth, height: bounds.height),
+                              font: Theme.font(12, .medium), color: Theme.ink)
                 }
-                Draw.text(email, in: NSRect(x: 14 + nameWidth, y: 0, width: max(0, bounds.width - nameWidth - 40),
+                Draw.text(email, in: NSRect(x: inset + nameWidth, y: 0, width: max(0, bounds.width - inset - nameWidth - 24),
                                             height: bounds.height),
                           font: Theme.font(12), color: name.isEmpty ? Theme.ink : Theme.ink2)
-                Draw.symbol("xmark", in: NSRect(x: bounds.width - 24, y: 0, width: 12, height: bounds.height),
-                            size: 9, color: Theme.ink2)
+                Draw.symbol("xmark", in: NSRect(x: bounds.width - 20, y: 0, width: 16, height: bounds.height),
+                            size: 8, color: Theme.ink2)
             }
             pill.frame.size = NSSize(width: width, height: Self.pill)
             addSubview(pill)

@@ -37,7 +37,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     override var isFlipped: Bool { true }
 
     private static let side: CGFloat = 24
-    private static let rowHeight: CGFloat = 46
+    private static let rowHeight: CGFloat = 40
 
     init(model: MailModel, inline: Bool) {
         self.model = model
