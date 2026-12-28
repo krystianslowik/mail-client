@@ -125,10 +125,13 @@ enum Snapshot {
         }
         guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return }
         let before = controller.model.cursor
-        // The table tracks the mouse in its own loop, so the release has to be waiting already.
-        NSApp.postEvent(up, atStart: false)
-        controller.window.sendEvent(down)
-        print("snapshot main row click \(controller.model.cursor != before ? "moves the cursor" : "CLICK-FAIL")")
+        guard let frameView = controller.root.superview, let hit = frameView.hitTest(point) else { return }
+        // A table that takes the hit tracks the mouse in its own loop, so the release must be waiting.
+        if hit === table { NSApp.postEvent(up, atStart: false) }
+        hit.mouseDown(with: down)
+        if hit !== table { hit.mouseUp(with: up) }
+        let result = controller.model.cursor != before ? "moves the cursor" : "CLICK-FAIL"
+        print("snapshot main row click on \(type(of: hit)) \(result)")
     }
 
     private static func png(of controller: AppController, to url: URL) async throws {

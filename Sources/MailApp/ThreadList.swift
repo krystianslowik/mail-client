@@ -271,13 +271,19 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     }
 }
 
-/// One reused row: it draws what it is given and leaves clicks to the table.
+/// One reused row: it draws what it is given and reports its own clicks, like every other
+/// clickable view here. The table's action stays for hits the table keeps to itself.
 private final class RowView: NSView {
     var painter: ((NSRect) -> Void)?
     var press: () -> Void = {}
 
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) { painter?(bounds) }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { press() }
+    }
     override func accessibilityPerformPress() -> Bool {
         press()
         return true
