@@ -35,6 +35,7 @@ final class ThreadPaneView: NSView {
     let composer: ComposerView
     private var toolbarLeft: [NSView] = []
     private var toolbarRight: [NSView] = []
+    private var fittedWidth: CGFloat = 0
     private var signature: Signature?
     private var showImages: Set<String> = []
     /// Messages switched by hand to HTML (true) or text (false).
@@ -75,6 +76,11 @@ final class ThreadPaneView: NSView {
         let reply = composer.isHidden ? 0 : min(360, max(240, bounds.height * 0.46))
         scroller.frame = NSRect(x: 0, y: 56, width: bounds.width, height: max(0, bounds.height - 56 - reply))
         composer.frame = NSRect(x: 0, y: bounds.height - reply, width: bounds.width, height: reply)
+        // What fits depends on the width, which changes without the model changing.
+        if bounds.width != fittedWidth {
+            fittedWidth = bounds.width
+            updateToolbar(model.current)
+        }
         var x = leadingInset + 16
         for view in toolbarLeft {
             view.frame.origin = NSPoint(x: x, y: 14)
@@ -122,17 +128,24 @@ final class ThreadPaneView: NSView {
         needsLayout = true
     }
 
+    /// Key hints go first when the buttons do not fit side by side.
     private func updateToolbar(_ thread: ThreadSummary?) {
+        buildToolbar(thread, keys: !narrow)
+        let needed = (toolbarLeft + toolbarRight).reduce(leadingInset + 32) { $0 + $1.frame.width + 6 }
+        if !narrow && needed > bounds.width { buildToolbar(thread, keys: false) }
+    }
+
+    private func buildToolbar(_ thread: ThreadSummary?, keys: Bool) {
         (toolbarLeft + toolbarRight).forEach { $0.removeFromSuperview() }
         toolbarLeft = []
         toolbarRight = []
         guard thread != nil else { return }
         if compact && model.marked.isEmpty {
-            toolbarLeft.append(Buttons.make(model.text.list, key: narrow ? nil : "Esc", symbol: "chevron.left", kind: .quiet) { [model] in
+            toolbarLeft.append(Buttons.make(model.text.list, key: keys ? "Esc" : nil, symbol: "chevron.left", kind: .quiet) { [model] in
                 model.back()
             })
         }
-        toolbarLeft.append(Buttons.make(model.text.archive, key: narrow ? nil : "E", symbol: "archivebox") { [model] in
+        toolbarLeft.append(Buttons.make(model.text.archive, key: keys ? "E" : nil, symbol: "archivebox") { [model] in
             model.archive()
         })
         if model.mailbox == .snoozed {
@@ -140,10 +153,10 @@ final class ThreadPaneView: NSView {
                 model.bringBack()
             })
         }
-        toolbarLeft.append(Buttons.make(model.text.folder, key: narrow ? nil : "V", symbol: "folder") { [model] in
+        toolbarLeft.append(Buttons.make(model.text.folder, key: keys ? "V" : nil, symbol: "folder") { [model] in
             model.show(.folders)
         })
-        toolbarLeft.append(Buttons.make(model.text.labels, key: narrow ? nil : "L", symbol: "tag") { [model] in
+        toolbarLeft.append(Buttons.make(model.text.labels, key: keys ? "L" : nil, symbol: "tag") { [model] in
             model.show(.labels)
         })
         // A rare action: a small dimmed icon, not the heavy button of the window.
@@ -166,7 +179,7 @@ final class ThreadPaneView: NSView {
                 model.summarize()
             })
         }
-        toolbarRight.append(Buttons.make(model.text.snooze, key: narrow ? nil : "H", symbol: "clock") { [model] in
+        toolbarRight.append(Buttons.make(model.text.snooze, key: keys ? "H" : nil, symbol: "clock") { [model] in
             model.showSnooze()
         })
         (toolbarLeft + toolbarRight).forEach { toolbar.addSubview($0) }
