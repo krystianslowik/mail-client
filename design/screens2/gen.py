@@ -7,7 +7,7 @@ import gen_sidebar as g
 import gen_bc as b
 from gen_sidebar import ico, acct, L, D, TINT
 
-SECTIONS = ['Konta', 'Foldery i etykiety', 'Czytanie', 'Pisanie', 'AI i agent', 'Worker', 'Skróty', 'Dane lokalne']
+SECTIONS = ['Ogólne', 'Konta', 'Foldery i etykiety', 'Czytanie', 'Pisanie', 'AI i agent', 'Worker', 'Skróty', 'Dane lokalne']
 
 # --- controls -------------------------------------------------------------------
 def button(t, label, kind='normal', key=''):
@@ -166,10 +166,14 @@ def s_folders(dark):
                         item('prawne', ['praca'], 'Etykieta', 57), item('VIP', ['praca', 'prywatne'], 'Etykieta', 12)])
         + f'<div style="display:flex;gap:8px">{button(t, "Nowy folder")}{button(t, "Nowa etykieta")}</div>')
 
-def s_reading(dark, html_first=False):
+def s_general(dark):
+    t = D if dark else L
+    return settings(dark, 'Ogólne', 'Ogólne', group(t, '', [setting(t, 'Język', select(t, 'English'))]))
+
+def s_reading(dark):
     t = D if dark else L
     return settings(dark, 'Czytanie', 'Czytanie',
-        group(t, 'Treść', [setting(t, 'Otwieraj maile jako', seg(t, ['Tekst', 'HTML'], 'HTML' if html_first else 'Tekst'), 'HTML uruchamia WebKit'),
+        group(t, 'Treść', [setting(t, 'Otwieraj maile jako', seg(t, ['Auto', 'HTML', 'Tekst'], 'Auto'), 'Auto: zwykłe maile jako tekst'),
                            setting(t, 'Zdalne obrazki', seg(t, ['Blokuj', 'Pokazuj'], 'Blokuj'), 'Nadawca zobaczy otwarcie i adres IP')])
         + group(t, 'Lista', [setting(t, 'Oznacz jako przeczytane po', select(t, '1 sekundzie')),
                              setting(t, 'Po archiwizacji pokaż', seg(t, ['Następny', 'Poprzedni', 'Listę'], 'Następny'))]))
@@ -188,11 +192,15 @@ def s_ai(dark):
     def per(a, ai, mcp):
         return f'{acct(a, 24, 7)}<span style="flex:1">{a}</span><span style="width:120px;display:flex;justify-content:center">{switch(t, ai)}</span><span style="width:120px;display:flex;justify-content:center">{switch(t, mcp)}</span>'
     header = f'<span style="flex:1;font-size:12px;color:{t["ink2"]}">Konto</span>' + ''.join(f'<span style="width:120px;text-align:center;font-size:12px;color:{t["ink2"]}">{x}</span>' for x in ['AI w regułach', 'Agent (MCP)'])
+    def model(task, name, effort):
+        return group(t, task, [setting(t, 'Model', select(t, name)), setting(t, 'Effort', seg(t, ['low', 'medium', 'high', 'xhigh', 'max'], effort))])
     return settings(dark, 'AI i agent', 'AI i agent',
         group(t, '', [header, per('praca', True, False), per('prywatne', False, False), per('projekt', True, True)],
               'AI wysyła treść maili do dostawcy modelu. Agent czyta i pisze szkice, nie wysyła.')
-        + group(t, 'Model', [setting(t, 'Dostawca', select(t, 'Anthropic')), setting(t, 'Klucz API', f'{field(t, "w Keychain", 200, True)}{button(t, "Zmień")}')])
-        + group(t, 'Serwer MCP', [setting(t, 'Działa', f'{dot(t["main"])}<span>1 klient połączony</span>{button(t, "Dziennik", "quiet")}')]))
+        + group(t, 'Dostawca', [setting(t, 'Dostawca', select(t, 'Anthropic')), setting(t, 'Klucz API', f'{field(t, "w Keychain", 200, True)}{button(t, "Zmień")}'),
+                                setting(t, 'Limit miesięczny', field(t, '20 USD', 120))])
+        + model('Reguły', 'Claude Haiku 5.5', 'low') + model('Szkice i streszczenia', 'Claude Opus 5.6', 'medium')
+        + group(t, 'Serwer MCP', [setting(t, 'Działa', f'{dot(t["main"])}<span>1 klient</span>{button(t, "Dziennik", "quiet")}')]))
 
 def s_worker(dark):
     t = D if dark else L
@@ -466,6 +474,7 @@ SMALL = (760, 520)
 
 # name, title (with the stage that brings it), builder, dark too
 BOARDS = [
+    ('UOgolne', 'Ustawienia: Ogólne', s_general, False),
     ('UKonta', 'Ustawienia: Konta (dodanie i logowanie działa dziś)', s_accounts, True),
     ('UFoldery', 'Ustawienia: Foldery i etykiety (rodzaj działa dziś)', s_folders, False),
     ('UCzytanie', 'Ustawienia: Czytanie', s_reading, False),

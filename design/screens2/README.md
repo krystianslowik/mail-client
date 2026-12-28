@@ -1,6 +1,6 @@
 # Ustawienia i pozostałe ekrany
 
-Status: czeka na akceptację. Nic z tego nie jest jeszcze w aplikacji poza tym, co ma w tytule "działa dziś".
+Status: zaakceptowane. W aplikacji jest to, co ma w tytule "działa dziś"; reszta czeka na swój etap.
 
 `python3 gen.py && node shoot.js`. Siatka i pasek z `../sidebar` (B+C). Dane zmyślone.
 Nazwa pliku: U ustawienia, F pierwsze uruchomienie, R reguły, P pisanie, O odkładanie i wysyłka później,
@@ -19,6 +19,8 @@ I skrzynka, M okno 760x520, X najgorszy przypadek. `Dark` to tryb ciemny.
 - Teksty w aplikacji: jedno krótkie zdanie albo nic. Żadnych liczb i uzasadnień, których użytkownik nie potrzebuje.
 - Skróty: działają dziś J/K, Enter, Esc, E, V, L, X, O, Z, /, [, ⌘K, ⌘R, ⌘Z. H (etap 6) oraz C, R, A, F, ⌘↩, ⌘⇧↩ (etap 5) jeszcze nie. W aplikacji lista pokazuje tylko działające.
 
-## Do rozstrzygnięcia
+## Rozstrzygnięte
 
-- Domyślne otwieranie maili: tekst (mniej pamięci) czy HTML.
+- Maile: domyślnie Auto. HTML zawsze, gdy mail ma formatowanie; zwykły tekst rysowany natywnie.
+- Języki: angielski domyślny, kolejny język to jeden plik w `Sources/MailUI/Languages/`. Makiety są po polsku.
+- AI: osobno model i effort dla reguł i dla szkiców. Parametrów, których model nie przyjmuje, ekran nie pokazuje.
