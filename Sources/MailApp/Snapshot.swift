@@ -88,6 +88,10 @@ enum Snapshot {
         }
         print("snapshot \(name) window-buttons \(controller.windowButtons.map(describe)) card \(describe(root.list.superview!)) list \(Int(root.list.frame.width))")
         guard controller.model.overlay == nil, let frameView = root.superview else { return }
+        for scroll in scrollViews(in: root) where scroll.scrollerStyle != .overlay {
+            print("snapshot \(name) SCROLLER-FAIL legacy at \(describe(scroll))")
+        }
+        if name == "main" { click(controller) }
         var controls: [NSView] = controller.windowButtons
         if !root.sidebar.isHidden { controls += root.sidebar.headerButtons }
         // Under the drawer the card is covered on purpose.
@@ -103,6 +107,28 @@ enum Snapshot {
                 print("snapshot \(name) HIT-FAIL \(title) at \(describe(control)) got \(hit.map { String(describing: type(of: $0)) } ?? "nil")")
             }
         }
+    }
+
+    private static func scrollViews(in view: NSView) -> [NSScrollView] {
+        (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
+    }
+
+    /// Table rows are not controls, so a real click on the second one must move the cursor.
+    private static func click(_ controller: AppController) {
+        let table = controller.root.list.tableView
+        let rect = table.rect(ofRow: 1)
+        let point = table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+        func event(_ type: NSEvent.EventType) -> NSEvent? {
+            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+                               windowNumber: controller.window.windowNumber, context: nil,
+                               eventNumber: 0, clickCount: 1, pressure: 1)
+        }
+        guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return }
+        let before = controller.model.cursor
+        // The table tracks the mouse in its own loop, so the release has to be waiting already.
+        NSApp.postEvent(up, atStart: false)
+        controller.window.sendEvent(down)
+        print("snapshot main row click \(controller.model.cursor != before ? "moves the cursor" : "CLICK-FAIL")")
     }
 
     private static func png(of controller: AppController, to url: URL) async throws {

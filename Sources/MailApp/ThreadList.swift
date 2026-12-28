@@ -6,7 +6,7 @@ import MailUI
 final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     private let model: MailModel
     private let header = Canvas()
-    private let scroller = NSScrollView()
+    private let scroller = OverlayScrollView(frame: .zero)
     private let table = NSTableView()
     let searchField = NSTextField()
     private var headerButtons: [NSView] = []
@@ -120,6 +120,9 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
 
     private var rows: [Row] = []
 
+    /// For the snapshot run, which checks that a click reaches the table.
+    var tableView: NSTableView { table }
+
     private func setUpTable() {
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("thread"))
         column.resizingMask = .autoresizingMask
@@ -136,18 +139,9 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         table.action = #selector(clickedRow)
         table.setAccessibilityLabel("Wątki")
         scroller.documentView = table
-        scroller.drawsBackground = false
-        scroller.hasVerticalScroller = true
-        scroller.autohidesScrollers = true
         scroller.automaticallyAdjustsContentInsets = false
         scroller.contentInsets = NSEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
-        keepOverlay()
-        // AppKit switches back to wide scroll bars when the system setting changes.
-        NotificationCenter.default.addObserver(self, selector: #selector(keepOverlay),
-                                               name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
     }
-
-    @objc private func keepOverlay() { scroller.scrollerStyle = .overlay }
 
     /// Moving the cursor or marking repaints rows; only a different list reloads the table.
     private func updateRows() {

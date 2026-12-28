@@ -134,9 +134,13 @@ final class Column: NSView, Sizing {
     }
 }
 
-/// A vertical scroll view around a column.
-final class Scroller: NSScrollView {
-    let column = Column()
+/// Thin scroll bars whatever the system setting says. Setting the style once does not hold:
+/// AppKit writes it back when the preference or the pointing device changes.
+class OverlayScrollView: NSScrollView {
+    override var scrollerStyle: NSScroller.Style {
+        get { .overlay }
+        set { super.scrollerStyle = .overlay }
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -144,13 +148,19 @@ final class Scroller: NSScrollView {
         hasVerticalScroller = true
         autohidesScrollers = true
         scrollerStyle = .overlay
-        documentView = column
-        // AppKit switches back to wide scroll bars when the system setting changes.
-        NotificationCenter.default.addObserver(self, selector: #selector(keepOverlay),
-                                               name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
     }
 
-    @objc private func keepOverlay() { scrollerStyle = .overlay }
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+/// A vertical scroll view around a column.
+final class Scroller: OverlayScrollView {
+    let column = Column()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        documentView = column
+    }
 
     required init?(coder: NSCoder) { fatalError() }
 
