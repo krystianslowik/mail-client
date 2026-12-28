@@ -19,9 +19,9 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
 
     private let model: MailModel
     private let inline: Bool
-    private let toField = NSTextField()
-    private let ccField = NSTextField()
-    private let bccField = NSTextField()
+    private let toField = RecipientField()
+    private let ccField = RecipientField()
+    private let bccField = RecipientField()
     private let subjectField = NSTextField()
     private let textScroll = OverlayScrollView(frame: .zero)
     private let textView = NSTextView(frame: .zero)
@@ -31,30 +31,34 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     private(set) var controls: [NSView] = []
     /// Where the labelled rows start, and the rows themselves with their labels.
     private var rows: [(label: String, y: CGFloat)] = []
+    private var separators: [CGFloat] = []
 
     override var isFlipped: Bool { true }
 
     private static let side: CGFloat = 24
-    private static let rowHeight: CGFloat = 42
+    private static let rowHeight: CGFloat = 46
 
     init(model: MailModel, inline: Bool) {
         self.model = model
         self.inline = inline
         super.init(frame: .zero)
-        for field in [toField, ccField, bccField, subjectField] {
-            field.isBordered = false
-            field.drawsBackground = false
-            field.focusRingType = .none
-            field.font = Theme.font(13)
-            field.textColor = Theme.ink
-            field.usesSingleLineMode = true
-            field.cell?.isScrollable = true
-            field.delegate = self
+        subjectField.isBordered = false
+        subjectField.drawsBackground = false
+        subjectField.focusRingType = .none
+        subjectField.font = Theme.font(13)
+        subjectField.textColor = Theme.ink
+        subjectField.usesSingleLineMode = true
+        subjectField.cell?.isScrollable = true
+        subjectField.delegate = self
+        for (field, which) in [(toField, Composer.Field.to), (ccField, .cc), (bccField, .bcc)] {
+            field.changed = { [model] value in model.edit(which, value) }
+            field.resized = { [weak self] in self?.needsLayout = true }
             addSubview(field)
         }
-        toField.nextKeyView = ccField
-        ccField.nextKeyView = bccField
-        bccField.nextKeyView = subjectField
+        addSubview(subjectField)
+        toField.input.nextKeyView = ccField.input
+        ccField.input.nextKeyView = bccField.input
+        bccField.input.nextKeyView = subjectField
         subjectField.nextKeyView = textView
         textView.isRichText = false
         textView.allowsUndo = true
@@ -66,10 +70,6 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         textView.autoresizingMask = .width
         textView.textContainer?.widthTracksTextView = true
         textView.textContainer?.lineFragmentPadding = 0
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 4
-        textView.defaultParagraphStyle = paragraph
-        textView.typingAttributes = [.font: Theme.font(15), .foregroundColor: Theme.ink, .paragraphStyle: paragraph]
         textView.delegate = self
         textScroll.documentView = textView
         addSubview(textScroll)
@@ -79,9 +79,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     required init?(coder: NSCoder) { fatalError() }
 
     func controlTextDidChange(_ notification: Notification) {
-        guard let field = notification.object as? NSTextField else { return }
-        let which: Composer.Field = field === toField ? .to : field === ccField ? .cc : field === bccField ? .bcc : .subject
-        model.edit(which, field.stringValue)
+        model.edit(.subject, subjectField.stringValue)
     }
 
     func textDidChange(_ notification: Notification) {
@@ -99,14 +97,12 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         let new = shown != composer.draft.id
         shown = composer.draft.id
         // Typed text already matches the model, so only changes made elsewhere are written back.
-        for (field, value) in [(toField, composer.to), (ccField, composer.cc), (bccField, composer.bcc),
-                               (subjectField, composer.subject)] where field.stringValue != value {
-            field.stringValue = value
+        for (field, value) in [(toField, composer.to), (ccField, composer.cc), (bccField, composer.bcc)] {
+            field.removeLabel = model.text.removeFile
+            field.show(value)
         }
-        if textView.string != composer.body {
-            textView.textStorage?.setAttributedString(NSAttributedString(string: composer.body,
-                                                                         attributes: textView.typingAttributes))
-        }
+        if subjectField.stringValue != composer.subject { subjectField.stringValue = composer.subject }
+        if textView.string != composer.body { textView.string = composer.body }
         if new { textView.undoManager?.removeAllActions() }
         let next = Signature(id: composer.draft.id, account: composer.draft.accountID,
                              accounts: model.accounts.map(\.id), files: composer.draft.files,
@@ -117,7 +113,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         }
         needsLayout = true
         needsDisplay = true
-        if new { window?.makeFirstResponder(composer.to.isEmpty ? toField : textView) }
+        if new { window?.makeFirstResponder(composer.to.isEmpty ? toField.input : textView) }
     }
 
     private func rebuild(_ composer: Composer) {
@@ -125,7 +121,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         chrome = []
         controls = []
         let text = model.text
-        for (field, label) in [(toField, text.toLabel), (ccField, text.ccLabel), (bccField, text.bccLabel),
+        for (field, label) in [(toField.input, text.toLabel), (ccField.input, text.ccLabel), (bccField.input, text.bccLabel),
                                (subjectField, text.subjectLabel)] {
             field.setAccessibilityLabel(label)
         }
@@ -190,16 +186,21 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         let width = max(0, bounds.width - 2 * side)
         let text = model.text
         rows = []
+        separators = []
         var y: CGFloat = inline ? 12 : 60
-        func row(_ label: String, _ view: NSView?, height: CGFloat = ComposerView.rowHeight) {
+        func row(_ label: String, _ view: NSView) {
             rows.append((label, y))
-            if let view {
-                let inset: CGFloat = view is NSTextField ? (height - 18) / 2 : (height - view.frame.height) / 2
-                view.frame = NSRect(x: side + 64, y: y + inset,
-                                    width: view is NSTextField ? width - 64 : view.frame.width,
-                                    height: view is NSTextField ? 18 : view.frame.height)
+            var height = Self.rowHeight
+            if let recipients = view as? RecipientField {
+                height = recipients.height(for: width - 64)
+                view.frame = NSRect(x: side + 64, y: y, width: width - 64, height: height)
+            } else if view is NSTextField {
+                view.frame = NSRect(x: side + 64, y: y + (height - 18) / 2, width: width - 64, height: 18)
+            } else {
+                view.frame.origin = NSPoint(x: side + 64, y: y + (height - view.frame.height) / 2)
             }
             y += height
+            separators.append(y - 1)
         }
         let picker = named.first { $0.name == "from" }?.view
         if let picker { row(text.fromLabel, picker) }
@@ -248,7 +249,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
             bottom -= lines * 32 + 6
             for file in files { file.frame.origin.y += bottom }
         }
-        textScroll.frame = NSRect(x: side, y: y + 18, width: width, height: max(40, bottom - y - 28))
+        textScroll.frame = NSRect(x: side, y: y + 10, width: width, height: max(40, bottom - y - 18))
         textView.frame.size.width = textScroll.contentSize.width
         textView.minSize = NSSize(width: 0, height: textScroll.contentSize.height)
         needsDisplay = true
@@ -265,8 +266,10 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         for row in rows {
             Draw.text(row.label, in: NSRect(x: Self.side, y: row.y, width: 60, height: Self.rowHeight),
                       font: Theme.font(12), color: Theme.ink2)
-            Theme.line.setFill()
-            NSRect(x: Self.side, y: row.y + Self.rowHeight - 1, width: bounds.width - 2 * Self.side, height: 1).fill()
+        }
+        Theme.line.setFill()
+        for y in separators {
+            NSRect(x: Self.side, y: y, width: bounds.width - 2 * Self.side, height: 1).fill()
         }
     }
 

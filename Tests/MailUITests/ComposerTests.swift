@@ -111,3 +111,26 @@ struct ComposerTests {
         #expect(Address.list(from: list.map(\.written).joined(separator: ", ")) == list)
     }
 }
+
+struct RecipientsTests {
+    @Test func separatorMakesAPill() {
+        var field = Recipients()
+        field.type("ala@example")
+        #expect(field.pills.isEmpty)
+        field.type("ala@example.com,")
+        #expect(field.pills.map(\.email) == ["ala@example.com"] && field.typed == "")
+        field.type("zle,")
+        #expect(field.pills.count == 1 && field.typed == "zle,")
+        #expect(field.value == "ala@example.com, zle,")
+    }
+
+    @Test func commaInAQuotedNameDoesNotSplit() {
+        var field = Recipients()
+        field.type("\"Kowal,")
+        #expect(field.typed == "\"Kowal,")
+        field.type("\"Kowal, Jan\" <jan@example.com>")
+        field.finish()
+        #expect(field.pills.map(\.name) == ["Kowal, Jan"])
+        #expect(Recipients(field.value) == field)
+    }
+}

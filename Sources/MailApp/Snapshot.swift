@@ -49,6 +49,12 @@ enum Snapshot {
             model.edit(.body, "Cześć Marta,\n\nw załączniku wersja z 60 dniami wypowiedzenia.\n\nPozdrawiam")
             model.attach(filename: "umowa-v3.pdf", mimeType: "application/pdf", data: Data(count: 180_000))
         },
+        Scenario(name: "compose-recipients") { model in
+            model.compose()
+            model.edit(.to, "Marta Zielińska <marta@example.com>, \"Kowalski-Nowakowski, Aleksander\" <aleksander.kowalski@example.com>, ola@example.com")
+            model.edit(.cc, "Tomek <tomek@example.com>")
+            model.reload()
+        },
         Scenario(name: "compose-small", size: NSSize(width: 760, height: 520)) { model in
             model.compose()
             model.send()

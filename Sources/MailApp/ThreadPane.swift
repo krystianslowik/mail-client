@@ -65,7 +65,7 @@ final class ThreadPaneView: NSView {
         super.layout()
         toolbar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 56)
         // A reply takes the lower part; the thread stays readable above it.
-        let reply = composer.isHidden ? 0 : min(390, max(250, bounds.height * 0.48))
+        let reply = composer.isHidden ? 0 : min(360, max(240, bounds.height * 0.46))
         scroller.frame = NSRect(x: 0, y: 56, width: bounds.width, height: max(0, bounds.height - 56 - reply))
         composer.frame = NSRect(x: 0, y: bounds.height - reply, width: bounds.width, height: reply)
         var x = leadingInset + 16
