@@ -42,6 +42,8 @@ final class RootView: NSView {
         for view in [card, scrim, drawer, sidebar] as [NSView] { addSubview(view) }
         scrim.action = { [model] in model.toggleSidebar() }
         for view in [list, separator, pane, settings] { card.addSubview(view) }
+        // Hidden until there is something to say: an empty view would still take clicks.
+        toast.isHidden = true
         addSubview(toast)
         addSubview(overlay)
     }
@@ -142,7 +144,8 @@ final class RootView: NSView {
             settings.frame = NSRect(x: 0, y: 0, width: width, height: height)
         }
         overlay.frame = bounds
-        toast.frame = NSRect(x: 20, y: bounds.height - 68, width: 340, height: 48)
+        // Over the list, clear of the rail and its settings button.
+        toast.frame = NSRect(x: card.frame.minX + 12, y: bounds.height - 68, width: 340, height: 48)
     }
 
     private func updateToast() {
