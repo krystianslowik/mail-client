@@ -268,21 +268,24 @@ extension RuleRunner {
         return try !store.applyRule(resolved, to: key).isEmpty
     }
 
-    /// Takes the owner's answer to an open question.
+    /// Takes the owner's answer to an open question. Nothing is stored unless the actions could be
+    /// queued, so a failure leaves the question on screen.
     public func answer(_ item: ReviewItem, _ value: String) async throws -> Bool {
-        guard AIClient.allowed(item.options).contains(value) else { return false }
+        guard AIClient.allowed(item.options).contains(value), value != AIClient.unsure else { return false }
         let question = Condition.question(item.question, item.options)
-        try store.write { db in
-            try MailStore.verdict(db, item.key.accountID, item.messageID, question, "user", value)
-        }
-        var changed = false
         let all = try store.rules().filter { $0.enabled && $0.applies(to: item.key.accountID) }
+        var changed = false, open = false
         if let rule = all.first(where: { $0.id == item.ruleID }),
-           let arrived = try store.arrived(item.key.accountID, item.messageID),
-           arrived.facts.test(rule.conditions, any: rule.any) == .yes {
-            changed = try await apply(rule, among: all, arrived.facts, to: arrived.key)
+           var arrived = try store.arrived(item.key.accountID, item.messageID) {
+            arrived.facts.answers[question] = value
+            switch arrived.facts.test(rule.conditions, any: rule.any) {
+            case .yes: changed = try await apply(rule, among: all, arrived.facts, to: arrived.key)
+            // The rule has another question about this message.
+            case .unknown: open = true
+            case .no: break
+            }
         }
-        try store.removeReview(item)
+        try store.settle(item, question: question, value: value, open: open)
         return changed
     }
 }

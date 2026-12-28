@@ -183,4 +183,50 @@ struct AITests {
         let trial = try await s.runner.trial(rule, limit: 2)
         #expect(trial.matches.count == 2 && trial.checked == 2 && s.model.asked.count == 2)
     }
+
+    @Test func anAnswerThatCannotBeCarriedOutStaysAsked() async throws {
+        let s = try Setup(rule: hiring())
+        s.model.replies = [(200, "end_turn", "unsure")]
+        try await s.arrive("1")
+        _ = try await s.runner.run(me)
+        let item = try #require(try s.store.reviews().first)
+        let offline = RuleRunner(store: s.store) { _, _ in throw GmailError.http(503, "") }
+        await #expect(throws: GmailError.self) { try await offline.answer(item, "yes") }
+        #expect(try s.store.reviews() == [item])
+    }
+
+    @Test func eachQuestionOfARuleIsAsked() async throws {
+        var rule = hiring()
+        rule.conditions.append(Condition(.ai, "Czy jest CV?"))
+        let s = try Setup(rule: rule)
+        s.model.replies = [(200, "end_turn", "unsure"), (200, "end_turn", "unsure")]
+        try await s.arrive("1")
+        _ = try await s.runner.run(me)
+        let first = try #require(try s.store.reviews().first)
+        #expect(try await !s.rules.answer(first, "yes"))
+        let second = try #require(try s.store.reviews().first)
+        #expect(second.question == "Czy jest CV?")
+        #expect(try await s.rules.answer(second, "yes"))
+        #expect(try s.store.reviews().isEmpty && s.labels("1").contains("Rekrutacja"))
+    }
+
+    @Test func anotherModelDoesNotInheritAnswers() async throws {
+        let s = try Setup(rule: hiring())
+        try await s.arrive("1")
+        _ = try await s.runner.run(me)
+        #expect(try s.store.trial(hiring()).matches.count == 1)
+        var settings = AISettings()
+        settings.model = "claude-opus-5-6"
+        try s.store.save(settings)
+        #expect(try s.store.trial(hiring()).matches.isEmpty)
+    }
+
+    @Test func aDeletedRuleTakesItsQuestions() async throws {
+        let s = try Setup(rule: hiring())
+        s.model.replies = [(200, "end_turn", "unsure")]
+        try await s.arrive("1")
+        _ = try await s.runner.run(me)
+        try s.store.deleteRule("r")
+        #expect(try s.store.threads(.review).isEmpty)
+    }
 }

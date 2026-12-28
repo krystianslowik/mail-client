@@ -87,6 +87,8 @@ public struct Facts: Sendable {
         domain == parent || domain.hasSuffix("." + parent)
     }
 
+    var hasBody: Bool { message.bodyText != nil || message.bodyHTML != nil }
+
     public func test(_ condition: Condition) -> Match {
         guard let field = condition.field else { return .unknown }
         let wanted = Folding.fold(condition.value.trimmingCharacters(in: .whitespaces))

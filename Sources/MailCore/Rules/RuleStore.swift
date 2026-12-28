@@ -42,7 +42,10 @@ extension MailStore {
     }
 
     public func deleteRule(_ id: String) throws {
-        try write { db in try db.execute(sql: "DELETE FROM rule WHERE id = ?", arguments: [id]) }
+        try write { db in
+            try db.execute(sql: "DELETE FROM rule WHERE id = ?", arguments: [id])
+            try db.execute(sql: "DELETE FROM ai_review WHERE rule_id = ?", arguments: [id])
+        }
     }
 
     public func moveRule(_ id: String, by delta: Int) throws {

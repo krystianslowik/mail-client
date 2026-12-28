@@ -47,6 +47,12 @@ public struct AIRunner: Sendable {
             }
             var facts = arrived.facts
             let open = all.filter { $0.asksAI && facts.test($0.conditions, any: $0.any) == .unknown }
+            // A model asked about a mail whose text is not here would guess.
+            if !open.isEmpty && !facts.hasBody {
+                for rule in open { try store.addReview(arrived.key, messageID: messageID, ruleID: rule.id) }
+                try store.finishQuestions(accountID, messageID)
+                continue
+            }
             do {
                 for rule in open { facts = try await ask(rule, facts, accountID: accountID) }
             } catch let error as AIError where error != .key {
@@ -81,7 +87,7 @@ public struct AIRunner: Sendable {
         result.matches = local.matches
         result.checked = local.matches.count
         for key in local.open.filter({ enabled.contains($0.accountID) }).prefix(limit) {
-            guard var facts = try store.facts(key) else { continue }
+            guard var facts = try store.facts(key), facts.hasBody else { continue }
             facts = try await ask(rule, facts, accountID: key.accountID)
             result.checked += 1
             switch facts.test(rule.conditions, any: rule.any) {

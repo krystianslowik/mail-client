@@ -17,10 +17,13 @@ public struct ReviewItem: Sendable, Equatable {
 
 extension MailStore {
     public func aiSettings() throws -> AISettings {
-        try db.read { db in
-            guard let body = try String.fetchOne(db, sql: "SELECT value FROM setting WHERE key = 'ai'") else { return AISettings() }
-            return (try? JSONDecoder().decode(AISettings.self, from: Data(body.utf8))) ?? AISettings()
-        }
+        try db.read { db in try Self.settings(db) }
+    }
+
+    private static func settings(_ db: Database) throws -> AISettings {
+        guard let body = try String.fetchOne(db.cachedStatement(sql: "SELECT value FROM setting WHERE key = 'ai'"))
+        else { return AISettings() }
+        return (try? JSONDecoder().decode(AISettings.self, from: Data(body.utf8))) ?? AISettings()
     }
 
     public func save(_ settings: AISettings) throws {
@@ -68,12 +71,14 @@ extension MailStore {
             """, arguments: [accountID, messageID, question, model, answer])
     }
 
-    /// What is known about a message. The owner's own answer goes before a model's.
+    /// What is known about a message: what the chosen model said, and over that the owner's answers.
     static func answers(_ db: Database, _ accountID: String, _ messageID: String) throws -> [String: String] {
+        let model = try settings(db).model
         var result: [String: String] = [:]
         for row in try Row.fetchAll(db.cachedStatement(sql: """
-            SELECT question, answer FROM ai_verdict WHERE account_id = ? AND message_id = ? ORDER BY model = 'user'
-            """), arguments: [accountID, messageID]) {
+            SELECT question, answer FROM ai_verdict
+            WHERE account_id = ? AND message_id = ? AND model IN ('user', ?) ORDER BY model = 'user'
+            """), arguments: [accountID, messageID, model]) {
             result[row["question"]] = row["answer"]
         }
         return result
@@ -118,8 +123,11 @@ extension MailStore {
         }
     }
 
-    public func removeReview(_ item: ReviewItem) throws {
+    /// Keeps the owner's answer; the question leaves the review unless the rule still `open`.
+    func settle(_ item: ReviewItem, question: String, value: String, open: Bool) throws {
         try write { db in
+            try Self.verdict(db, item.key.accountID, item.messageID, question, "user", value)
+            if open { return }
             try db.execute(sql: "DELETE FROM ai_review WHERE account_id = ? AND message_id = ? AND rule_id = ?",
                            arguments: [item.key.accountID, item.messageID, item.ruleID])
         }
