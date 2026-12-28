@@ -13,6 +13,7 @@ final class SidebarView: NSView {
         var sections: [SidebarSection]
         var notice: LoginNotice?
         var language: Language
+        var settings: SettingsSection?
     }
 
     private typealias Grid = WindowLayout
@@ -21,6 +22,7 @@ final class SidebarView: NSView {
     private let titleView = Canvas()
     private var railViews: [NSView] = []
     private var noticeView: NSView?
+    private(set) var settingsButton: NSView?
     private var signature: Signature?
     private(set) var headerButtons: [NSView] = []
 
@@ -43,11 +45,44 @@ final class SidebarView: NSView {
 
     private func updateHeaderButtons() {
         headerButtons.forEach { $0.removeFromSuperview() }
-        headerButtons = [
-            Buttons.icon("magnifyingglass", label: model.text.commandsButton) { [model] in model.show(.commands) },
-            Buttons.icon("sidebar.left", label: model.text.sidebarButton) { [model] in model.toggleSidebar() },
-        ]
+        headerButtons = model.settings != nil
+            ? [Buttons.make("Esc", kind: .quiet) { [model] in model.closeSettings() }]
+            : [
+                Buttons.icon("magnifyingglass", label: model.text.commandsButton) { [model] in model.show(.commands) },
+                Buttons.icon("sidebar.left", label: model.text.sidebarButton) { [model] in model.toggleSidebar() },
+            ]
         headerButtons.forEach(addSubview)
+    }
+
+    /// At the foot of the rail.
+    private func updateSettingsButton(_ open: Bool) {
+        settingsButton?.removeFromSuperview()
+        let button = Canvas(label: model.text.settings, action: { [model] in
+            if model.settings == nil { model.showSettings() } else { model.closeSettings() }
+        }) { bounds in
+            if open { Draw.raised(bounds, radius: CGFloat(Grid.slotRadius)) }
+            Draw.symbol("gearshape", in: bounds, size: 15, color: open ? Theme.ink : Theme.ink2)
+        }
+        button.toolTip = "\(model.text.settings) (⌘,)"
+        addSubview(button)
+        settingsButton = button
+    }
+
+    private func updateSections(_ selected: SettingsSection?) {
+        let column = scroller.column
+        column.removeAll()
+        let pad = CGFloat(Grid.padding), gap = CGFloat(Grid.rowGap)
+        column.insets = NSEdgeInsets(top: 0, left: pad, bottom: 0, right: pad)
+        for (index, section) in SettingsSection.allCases.enumerated() {
+            let title = SettingsView.title(section, model.text)
+            let row = Fixed.make(CGFloat(Grid.row), label: title, action: { [model] in model.showSettings(section) }) { bounds in
+                if section == selected { Draw.raised(bounds, radius: CGFloat(Grid.rowRadius)) }
+                Draw.text(title, in: NSRect(x: pad, y: 0, width: bounds.width - 2 * pad, height: bounds.height),
+                          font: Theme.font(13, section == selected ? .semibold : .medium), color: Theme.ink)
+            }
+            column.add(row, gap: index == 0 ? 0 : gap)
+        }
+        scroller.relayout()
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -59,9 +94,14 @@ final class SidebarView: NSView {
         let panel = panel, pad = CGFloat(Grid.padding), slot = CGFloat(Grid.slot)
         // Centred on the same line as the list header and the window buttons.
         let headY = CGFloat(Grid.inset + Grid.header / 2) - 14
-        for (index, button) in headerButtons.enumerated() {
-            button.frame.origin = NSPoint(x: panel.maxX - 58 + CGFloat(index) * 30, y: headY)
+        var right = panel.maxX
+        for button in headerButtons.reversed() {
+            right -= button.frame.width
+            button.frame.origin = NSPoint(x: right, y: headY)
+            right -= 2
         }
+        settingsButton?.frame = NSRect(x: CGFloat(Grid.inset) + (CGFloat(Grid.rail) - slot) / 2,
+                                       y: panel.maxY - slot - 2, width: slot, height: slot)
 
         var y = panel.minY + pad
         for view in railViews {
@@ -81,14 +121,20 @@ final class SidebarView: NSView {
     func update() {
         let next = Signature(rail: model.rail, title: model.sidebarTitle, subtitle: model.sidebarSubtitle,
                              mailboxes: model.mailboxRows, sections: model.sidebarSections, notice: model.loginNotice,
-                             language: model.language)
+                             language: model.language, settings: model.settings)
         guard next != signature else { return }
         signature = next
         updateHeaderButtons()
         updateRail(next.rail)
-        updateTitle(next.title, next.subtitle)
-        updateRows(next)
-        updateNotice(next.notice)
+        updateTitle(next.settings == nil ? next.title : model.text.settings, next.settings == nil ? next.subtitle : "")
+        updateSettingsButton(next.settings != nil)
+        if next.settings != nil {
+            updateSections(next.settings)
+            updateNotice(nil)
+        } else {
+            updateRows(next)
+            updateNotice(next.notice)
+        }
         needsLayout = true
         needsDisplay = true
     }

@@ -7,8 +7,15 @@ class Canvas: NSView {
     var painter: ((NSRect) -> Void)? { didSet { needsDisplay = true } }
     var action: (() -> Void)?
     var contextMenu: (() -> NSMenu?)?
+    /// Places the children, for the few canvases that have any with a moving position.
+    var onLayout: ((NSRect) -> Void)? { didSet { needsLayout = true } }
 
     override var isFlipped: Bool { true }
+
+    override func layout() {
+        super.layout()
+        onLayout?(bounds)
+    }
 
     convenience init(label: String? = nil, action: (() -> Void)? = nil, painter: ((NSRect) -> Void)? = nil) {
         self.init(frame: .zero)
@@ -183,6 +190,30 @@ final class Scroller: OverlayScrollView {
     func reveal(_ view: NSView) {
         column.layoutSubtreeIfNeeded()
         column.scrollToVisible(view.frame.insetBy(dx: 0, dy: -10))
+    }
+}
+
+/// A row of choices, one of them raised.
+@MainActor
+enum Segmented {
+    static func make(_ titles: [String], selected: Int, choose: @escaping (Int) -> Void) -> Fixed {
+        let font = Theme.font(13, .semibold)
+        let widths = titles.map { Draw.width($0, font) + 24 }
+        let control = Fixed.drawing(28) { bounds in Draw.box(bounds, radius: 8, fill: Theme.f0) }
+        var x: CGFloat = 2
+        for (index, title) in titles.enumerated() {
+            let cell = Canvas(label: title, action: { choose(index) }) { bounds in
+                if index == selected { Draw.raised(bounds, radius: 6) }
+                Draw.text(title, in: bounds, font: Theme.font(13, index == selected ? .semibold : .regular),
+                          color: index == selected ? Theme.ink : Theme.ink2, align: .center)
+            }
+            cell.setAccessibilityValue(index == selected)
+            cell.frame = NSRect(x: x, y: 2, width: widths[index], height: 24)
+            control.addSubview(cell)
+            x += widths[index] + 2
+        }
+        control.frame.size = NSSize(width: x, height: 28)
+        return control
     }
 }
 

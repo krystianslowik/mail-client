@@ -93,11 +93,11 @@ final class AppController: NSObject, NSWindowDelegate {
     private func render() {
         root.update()
         if model.overlay == nil {
-            if model.search != nil, model.cursor == nil || model.search == "" {
+            if model.search != nil, model.settings == nil, model.cursor == nil || model.search == "" {
                 if window.firstResponder !== root.list.searchField.currentEditor() {
                     window.makeFirstResponder(root.list.searchField)
                 }
-            } else if model.search == nil, (window.firstResponder as? NSTextView)?.isEditable == true {
+            } else if model.search == nil || model.settings != nil, (window.firstResponder as? NSTextView)?.isEditable == true {
                 window.makeFirstResponder(nil)
             }
         }
@@ -289,6 +289,8 @@ final class AppController: NSObject, NSWindowDelegate {
     }
 
     @objc func refresh() { perform(.sync) }
+
+    @objc func showSettings() { model.showSettings() }
 
     private func alert(_ title: String, _ text: String) {
         let alert = NSAlert()

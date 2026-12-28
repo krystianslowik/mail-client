@@ -6,6 +6,11 @@ public enum Key: Equatable, Sendable {
     case up, down, enter, escape
 }
 
+/// Sections that have something working in them; the others arrive with their features.
+public enum SettingsSection: CaseIterable, Sendable {
+    case general, reading, shortcuts
+}
+
 public enum Overlay: Equatable, Sendable {
     case commands, folders, labels
 }
@@ -50,6 +55,8 @@ public final class MailModel {
     public var language: Language = .en
     public var text: any Strings { language.strings }
     public var reading: ReadingMode = .auto
+    /// Settings cover the list and the thread while this is set.
+    public private(set) var settings: SettingsSection?
     public let now: () -> Date
     public var onChange: () -> Void = {}
     public var onEffect: (Effect) -> Void = { _ in }
@@ -202,6 +209,7 @@ public final class MailModel {
     public func signIn() { onEffect(.addAccount) }
 
     private func show() {
+        settings = nil
         search = nil
         marked = []
         limit = 50
@@ -306,6 +314,32 @@ public final class MailModel {
         let middle = messages[1..<(messages.count - 2)]
         if middle.contains(where: { expanded[$0.id] == true }) { return all }
         return [all[0], .gap(middle.count)] + all.suffix(2)
+    }
+
+    // MARK: Settings
+
+    public func showSettings(_ section: SettingsSection = .general) {
+        settings = section
+        overlay = nil
+        onChange()
+    }
+
+    public func closeSettings() {
+        settings = nil
+        onChange()
+    }
+
+    public func setLanguage(_ value: Language) {
+        language = value
+        toast = nil
+        onEffect(.saveLanguage(value))
+        reload()
+    }
+
+    public func setReading(_ value: ReadingMode) {
+        reading = value
+        onEffect(.saveReading(value))
+        onChange()
     }
 
     // MARK: Search
@@ -492,6 +526,7 @@ public final class MailModel {
             (OverlayRow(title: text.openInGmail), { self.openInGmail() }),
             (OverlayRow(title: text.refresh, shortcut: "⌘R"), { self.onEffect(.sync) }),
             (OverlayRow(title: text.addAccount), { self.onEffect(.addAccount) }),
+            (OverlayRow(title: text.settings, shortcut: "⌘,"), { self.showSettings() }),
         ]
         let boxes: [(String, Mailbox)] = [(text.inbox, .inbox), (text.drafts, .drafts), (text.sent, .sent)]
             + (names(.folder) + names(.label)).map { ($0, .named($0)) }
@@ -503,19 +538,11 @@ public final class MailModel {
             list.append((OverlayRow(title: text.accountCommand(displayName(account))), { self.select(account: account.id) }))
         }
         for mode in ReadingMode.allCases where mode != reading {
-            list.append((OverlayRow(title: text.openMailAs(mode)), {
-                self.reading = mode
-                self.onEffect(.saveReading(mode))
-            }))
+            list.append((OverlayRow(title: text.openMailAs(mode)), { self.setReading(mode) }))
         }
         // Each in its own words, so the way back is readable.
         for other in Language.allCases where other != language {
-            list.append((OverlayRow(title: "Language / Język: \(other.name)"), {
-                self.language = other
-                self.toast = nil
-                self.onEffect(.saveLanguage(other))
-                self.reload()
-            }))
+            list.append((OverlayRow(title: "Language / Język: \(other.name)"), { self.setLanguage(other) }))
         }
         return list
     }
@@ -553,6 +580,8 @@ public final class MailModel {
         let entries = overlayEntries
         guard entries.indices.contains(index) else { return }
         overlay = nil
+        // A command acts on the mail, so the mail comes back into view.
+        settings = nil
         entries[index].1()
         onChange()
     }
@@ -567,7 +596,8 @@ public final class MailModel {
             case .character("k"):
                 if overlay == .commands { closeOverlay() } else { show(.commands) }
             case .character("r"): onEffect(.sync)
-            case .character("z") where !typing: undo()
+            case .character(","): showSettings()
+            case .character("z") where !typing && settings == nil: undo()
             default: return false
             }
             return true
@@ -585,6 +615,12 @@ public final class MailModel {
             default: return false
             }
             onChange()
+            return true
+        }
+        // Mail keys must not act on a list that is not on screen.
+        if settings != nil {
+            guard key == .character("[") else { return false }
+            toggleSidebar()
             return true
         }
         if typing {
@@ -613,6 +649,7 @@ public final class MailModel {
     private func escape() {
         if overlay != nil { closeOverlay() }
         else if drawerOpen { toggleSidebar() }
+        else if settings != nil { closeSettings() }
         else if !marked.isEmpty { clearMarks() }
         else if search != nil { closeSearch() }
         else if threadInFront { back() }

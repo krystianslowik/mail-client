@@ -46,6 +46,11 @@ enum Snapshot {
             $0.reading = .text
             $0.open(ThreadKey("prywatne", "t6"), byUser: false)
         },
+        Scenario(name: "settings") { $0.showSettings() },
+        Scenario(name: "settings-reading", dark: true) { $0.showSettings(.reading) },
+        Scenario(name: "settings-shortcuts") { $0.showSettings(.shortcuts) },
+        Scenario(name: "settings-small", size: NSSize(width: 760, height: 520)) { $0.showSettings(.reading) },
+        Scenario(name: "pl-settings", setup: { $0.showSettings(.reading) }, language: .pl),
         Scenario(name: "pl-main", language: .pl),
         Scenario(name: "pl-small", size: NSSize(width: 760, height: 520), language: .pl),
         Scenario(name: "pl-commands", setup: { $0.show(.commands) }, language: .pl),
@@ -101,11 +106,14 @@ enum Snapshot {
             print("snapshot \(name) SCROLLER-FAIL legacy at \(describe(scroll))")
         }
         var controls: [NSView] = controller.windowButtons
-        if !root.sidebar.isHidden { controls += root.sidebar.headerButtons }
+        if !root.sidebar.isHidden {
+            controls += root.sidebar.headerButtons + [root.sidebar.settingsButton].compactMap { $0 }
+        }
         // Under the drawer the card is covered on purpose.
         if !controller.model.drawerOpen {
             if !root.list.isHidden { controls += root.list.headerControls }
             if !root.pane.isHidden { controls += root.pane.toolbarControls }
+            if !root.settings.isHidden { controls += root.settings.headerControls }
         }
         for control in controls where !control.isHidden {
             let centre = control.convert(NSPoint(x: control.bounds.midX, y: control.bounds.midY), to: nil)
@@ -150,7 +158,7 @@ enum Snapshot {
         root.cacheDisplay(in: root.bounds, to: bitmap)
         // cacheDisplay leaves web views blank; draw their own snapshots on top.
         for view in root.pane.htmlViews.values {
-            guard let web = view.web, web.window != nil, controller.model.overlay == nil else { continue }
+            guard let web = view.web, web.window != nil, !web.isHiddenOrHasHiddenAncestor, controller.model.overlay == nil else { continue }
             let image = try await web.takeSnapshot(configuration: nil)
             let frame = web.convert(web.bounds, to: root)
             NSGraphicsContext.saveGraphicsState()

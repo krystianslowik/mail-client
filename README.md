@@ -10,7 +10,7 @@ Interfejs jest po angielsku. Język i sposób otwierania maili zmienia się w �
 
 ## Skróty
 
-J/K lub strzałki, Enter, E archiwizuj, V folder, L etykiety, X zaznacz (też ⌘klik), O rozwiń wątek, Z cofnij, / szukaj, ⌘K polecenia, [ pasek boczny, ⌘R odśwież, Esc.
+J/K lub strzałki, Enter, E archiwizuj, V folder, L etykiety, X zaznacz (też ⌘klik), O rozwiń wątek, Z cofnij, / szukaj, ⌘K polecenia, [ pasek boczny, ⌘R odśwież, ⌘, ustawienia, Esc.
 
 Etykietę zmieniasz w folder prawym klikiem na pasku bocznym.
 

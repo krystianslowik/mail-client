@@ -57,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return item
         }
         submenu("mail-client", [
+            item(text.settings + "…", #selector(AppController.showSettings), ",", target: controller),
             item(text.menuAddAccount, #selector(AppController.addAccount), "", target: controller),
             item(text.refresh, #selector(AppController.refresh), "r", target: controller),
             .separator(),

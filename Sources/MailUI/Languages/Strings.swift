@@ -2,6 +2,18 @@ import Foundation
 
 /// Every text the app shows. A language that misses one does not compile.
 public protocol Strings: Sendable {
+    var settings: String { get }
+    var general: String { get }
+    var reading: String { get }
+    var shortcuts: String { get }
+    var languageLabel: String { get }
+    var openMailAsLabel: String { get }
+    var textMode: String { get }
+    var autoHint: String { get }
+    var nextThread: String { get }
+    var previousThread: String { get }
+    var openThread: String { get }
+    var back: String { get }
     var inbox: String { get }
     var drafts: String { get }
     var sent: String { get }

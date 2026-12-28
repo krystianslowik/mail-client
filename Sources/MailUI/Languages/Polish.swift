@@ -1,6 +1,18 @@
 import Foundation
 
 struct Polish: Strings {
+    let settings = "Ustawienia"
+    let general = "Ogólne"
+    let reading = "Czytanie"
+    let shortcuts = "Skróty"
+    let languageLabel = "Język"
+    let openMailAsLabel = "Otwieraj maile jako"
+    let textMode = "Tekst"
+    let autoHint = "Auto: zwykłe maile jako tekst"
+    let nextThread = "Następny wątek"
+    let previousThread = "Poprzedni wątek"
+    let openThread = "Otwórz wątek"
+    let back = "Wstecz"
     let inbox = "Odebrane"
     let drafts = "Szkice"
     let sent = "Wysłane"

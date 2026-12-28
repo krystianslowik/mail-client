@@ -9,6 +9,7 @@ final class RootView: NSView {
     private let card = Canvas()
     let list: ThreadListView
     let pane: ThreadPaneView
+    let settings: SettingsView
     private let separator = Canvas.drawing { bounds in
         Theme.line.setFill()
         bounds.fill()
@@ -31,6 +32,7 @@ final class RootView: NSView {
         sidebar = SidebarView(model: model)
         list = ThreadListView(model: model)
         pane = ThreadPaneView(model: model)
+        settings = SettingsView(model: model)
         overlay = OverlayView(model: model)
         super.init(frame: .zero)
         card.painter = { bounds in
@@ -39,7 +41,7 @@ final class RootView: NSView {
         }
         for view in [card, scrim, drawer, sidebar] as [NSView] { addSubview(view) }
         scrim.action = { [model] in model.toggleSidebar() }
-        for view in [list, separator, pane] { card.addSubview(view) }
+        for view in [list, separator, pane, settings] { card.addSubview(view) }
         addSubview(toast)
         addSubview(overlay)
     }
@@ -62,6 +64,7 @@ final class RootView: NSView {
         sidebar.update()
         list.update()
         pane.update()
+        settings.update()
         overlay.update()
         updateToast()
         needsDisplay = true
@@ -72,6 +75,7 @@ final class RootView: NSView {
         layoutColumns()
         list.update()
         pane.update()
+        settings.update()
         overlay.frame = bounds
         onLayout()
     }
@@ -127,6 +131,15 @@ final class RootView: NSView {
             list.frame = NSRect(x: 0, y: 0, width: listWidth, height: height)
             separator.frame = NSRect(x: listWidth, y: 1, width: 1, height: height - 2)
             pane.frame = NSRect(x: listWidth + 1, y: 0, width: width - listWidth - 1, height: height)
+        }
+        settings.isHidden = model.settings == nil
+        if model.settings != nil {
+            list.isHidden = true
+            pane.isHidden = true
+            separator.isHidden = true
+            settings.showsTabs = !layout.column
+            settings.leadingInset = layout.column ? 0 : 66
+            settings.frame = NSRect(x: 0, y: 0, width: width, height: height)
         }
         overlay.frame = bounds
         toast.frame = NSRect(x: 20, y: bounds.height - 68, width: 340, height: 48)

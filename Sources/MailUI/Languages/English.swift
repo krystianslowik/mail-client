@@ -1,6 +1,18 @@
 import Foundation
 
 struct English: Strings {
+    let settings = "Settings"
+    let general = "General"
+    let reading = "Reading"
+    let shortcuts = "Shortcuts"
+    let languageLabel = "Language"
+    let openMailAsLabel = "Open mail as"
+    let textMode = "Text"
+    let autoHint = "Auto: unformatted mail as text"
+    let nextThread = "Next thread"
+    let previousThread = "Previous thread"
+    let openThread = "Open thread"
+    let back = "Back"
     let inbox = "Inbox"
     let drafts = "Drafts"
     let sent = "Sent"
