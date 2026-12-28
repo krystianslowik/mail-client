@@ -75,10 +75,10 @@ enum Snapshot {
             model.send()
         },
         Scenario(name: "first-run") { model in
-            model.accounts.map(\.id).forEach(model.accountRemoved)
+            for account in model.accounts { model.accountRemoved(account.id) }
         },
         Scenario(name: "first-run-failed", dark: true, size: NSSize(width: 760, height: 520)) { model in
-            model.accounts.map(\.id).forEach(model.accountRemoved)
+            for account in model.accounts { model.accountRemoved(account.id) }
             model.setLogin(.failed("access_denied"))
         },
         Scenario(name: "newsletter-text") {
