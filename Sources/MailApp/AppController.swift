@@ -587,16 +587,19 @@ final class AppController: NSObject, NSWindowDelegate {
         if let engine = engines[accountID] { return engine }
         // Read on each sync, so a changed address or secret counts at once.
         let settings = workerSettings, transport = transport, store = model.store
-        let engine = SyncEngine(accountID: accountID, store: store, client: try client(accountID), worker: {
+        let progress: @Sendable (SyncEngine.Progress) -> Void = { [weak self] progress in
+            Task { @MainActor in
+                if self?.running.contains(accountID) == true { self?.model.setSyncProgress(accountID, progress.processed) }
+            }
+        }
+        let worker: @Sendable () -> WorkerClient? = {
             settings.value.isEmpty ? nil
                 : (try? store.workerAddress()).flatMap {
                     WorkerClient(address: $0, secret: settings.value, transport: transport)
                 }
-        }) { [weak self] progress in
-            Task { @MainActor in
-                if self?.running.contains(accountID) == true { self?.model.setSyncProgress(accountID, progress.processed) }
-            }
-        } arrived: { [weak self] messages in
+        }
+        let engine = SyncEngine(accountID: accountID, store: store, client: try client(accountID),
+                                progress: progress, worker: worker) { [weak self] messages in
             Task { @MainActor in self?.announce(messages, accountID) }
         }
         engines[accountID] = engine
