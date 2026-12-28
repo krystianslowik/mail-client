@@ -160,8 +160,10 @@ final class ThreadPaneView: NSView {
             })
         }
         if model.canSummarize {
-            toolbarRight.append(Buttons.make(model.text.summarize, key: narrow ? nil : "S", symbol: "text.alignleft",
-                                            kind: .quiet) { [model] in model.summarize() })
+            // An icon: with a word it does not fit beside the other actions.
+            toolbarRight.append(Buttons.icon("text.alignleft", label: model.text.summarize) { [model] in
+                model.summarize()
+            })
         }
         toolbarRight.append(Buttons.make(model.text.snooze, key: narrow ? nil : "H", symbol: "clock") { [model] in
             model.showSnooze()
@@ -200,7 +202,7 @@ final class ThreadPaneView: NSView {
                 }
                 gap = 0
             }
-            if !state.writing { column.add(answerRow(hasDraft: state.hasDraft), gap: 4) }
+            if !state.writing && !state.items.isEmpty { column.add(answerRow(hasDraft: state.hasDraft), gap: 4) }
         } else {
             column.add(Paragraph.make(model.emptyText, size: 24, weight: .semibold), gap: 120)
             if let problem = state.problem { column.add(note(problem), gap: 10) }

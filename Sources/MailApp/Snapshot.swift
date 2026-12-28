@@ -135,6 +135,8 @@ enum Snapshot {
                 try? model.store.updateAccount(account)
             }
             model.reload()
+            // The demo has no runner, and its "no key" answer would take the card away.
+            model.onEffect = { _ in }
             model.summarize()
             if let key = model.cursor {
                 model.summarized(key, "Prawnicy chcą skrócić wypowiedzenie z 90 do 30 dni.\nPodpis w czwartek rano.\nMarta czeka na odpowiedź do środy.")

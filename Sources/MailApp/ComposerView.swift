@@ -163,13 +163,13 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
                 Draw.text(problem, in: bounds, font: Theme.font(12, .semibold), color: Theme.ink)
             }, name: "problem")
         }
-        let attach = Buttons.make(text.attach, symbol: "paperclip", kind: .quiet) { [weak self] in self?.pickFiles() }
-        let discard = Buttons.make(text.discard, kind: .quiet) { [model] in model.discardDraft() }
+        let attach = Buttons.icon("paperclip", label: text.attach) { [weak self] in self?.pickFiles() }
+        let discard = Buttons.icon("trash", label: text.discard) { [model] in model.discardDraft() }
         let close = Buttons.make(text.close, key: "Esc", kind: .quiet) { [model] in model.closeComposer() }
         let send = Buttons.make(text.send, key: "⌘↩", kind: .main) { [model] in model.send() }
         let later = Buttons.make(text.sendLater, kind: .quiet) { [model] in model.showSendLater() }
         if model.canDraft {
-            let write = Buttons.make(text.writeWithAI, key: "⌘J", kind: .quiet) { [model] in model.showDraftWish() }
+            let write = Buttons.make(text.writeWithAI, kind: .quiet) { [model] in model.showDraftWish() }
             add(write, name: "ai")
             controls.append(write)
         }

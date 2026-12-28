@@ -65,7 +65,8 @@ extension MailModel {
             if !name.isEmpty && !people.contains(name) { people.append(name) }
         }
         let count = messages.count > 1 ? "\(text.messages(messages.count)) · " : ""
-        return "\(count)\(people.joined(separator: ", ")) · \(text.account(displayName(account)))"
+        let names = people.isEmpty ? "" : "\(people.joined(separator: ", ")) · "
+        return "\(count)\(names)\(text.account(displayName(account)))"
     }
 
     public func time(_ date: Date, calendar: Calendar = .current) -> String {
