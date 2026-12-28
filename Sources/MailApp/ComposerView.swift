@@ -34,6 +34,9 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
 
     override var isFlipped: Bool { true }
 
+    private static let side: CGFloat = 24
+    private static let rowHeight: CGFloat = 42
+
     init(model: MailModel, inline: Bool) {
         self.model = model
         self.inline = inline
@@ -63,6 +66,10 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         textView.autoresizingMask = .width
         textView.textContainer?.widthTracksTextView = true
         textView.textContainer?.lineFragmentPadding = 0
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 4
+        textView.defaultParagraphStyle = paragraph
+        textView.typingAttributes = [.font: Theme.font(15), .foregroundColor: Theme.ink, .paragraphStyle: paragraph]
         textView.delegate = self
         textScroll.documentView = textView
         addSubview(textScroll)
@@ -96,7 +103,10 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
                                (subjectField, composer.subject)] where field.stringValue != value {
             field.stringValue = value
         }
-        if textView.string != composer.body { textView.string = composer.body }
+        if textView.string != composer.body {
+            textView.textStorage?.setAttributedString(NSAttributedString(string: composer.body,
+                                                                         attributes: textView.typingAttributes))
+        }
         if new { textView.undoManager?.removeAllActions() }
         let next = Signature(id: composer.draft.id, account: composer.draft.accountID,
                              accounts: model.accounts.map(\.id), files: composer.draft.files,
@@ -176,17 +186,17 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     override func layout() {
         super.layout()
         guard let composer = model.composer, composer.inline == inline else { return }
-        let side: CGFloat = 20
+        let side = Self.side
         let width = max(0, bounds.width - 2 * side)
         let text = model.text
         rows = []
-        var y: CGFloat = inline ? 8 : 48
-        func row(_ label: String, _ view: NSView?, height: CGFloat = 36) {
+        var y: CGFloat = inline ? 12 : 60
+        func row(_ label: String, _ view: NSView?, height: CGFloat = ComposerView.rowHeight) {
             rows.append((label, y))
             if let view {
                 let inset: CGFloat = view is NSTextField ? (height - 18) / 2 : (height - view.frame.height) / 2
-                view.frame = NSRect(x: side + 60, y: y + inset,
-                                    width: view is NSTextField ? width - 60 : view.frame.width,
+                view.frame = NSRect(x: side + 64, y: y + inset,
+                                    width: view is NSTextField ? width - 64 : view.frame.width,
                                     height: view is NSTextField ? 18 : view.frame.height)
             }
             y += height
@@ -204,7 +214,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         bccField.isHidden = inline
         subjectField.isHidden = inline
 
-        var bottom = bounds.height - 40
+        var bottom = bounds.height - 48
         let buttons = Dictionary(named.map { ($0.name, $0.view) }, uniquingKeysWith: { a, _ in a })
         var x = side - 8
         for name in ["attach", "discard"] {
@@ -232,13 +242,13 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
                     fileX = side
                     lines += 1
                 }
-                file.frame.origin = NSPoint(x: fileX, y: (lines - 1) * 28)
+                file.frame.origin = NSPoint(x: fileX, y: (lines - 1) * 32)
                 fileX += file.frame.width + 6
             }
-            bottom -= lines * 28 + 4
+            bottom -= lines * 32 + 6
             for file in files { file.frame.origin.y += bottom }
         }
-        textScroll.frame = NSRect(x: side, y: y + 10, width: width, height: max(40, bottom - y - 18))
+        textScroll.frame = NSRect(x: side, y: y + 18, width: width, height: max(40, bottom - y - 28))
         textView.frame.size.width = textScroll.contentSize.width
         textView.minSize = NSSize(width: 0, height: textScroll.contentSize.height)
         needsDisplay = true
@@ -249,13 +259,14 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
             Theme.line.setFill()
             NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
         } else {
-            Draw.text(model.text.newMessage, in: NSRect(x: 20, y: 12, width: bounds.width - 40, height: 24),
+            Draw.text(model.text.newMessage, in: NSRect(x: Self.side, y: 20, width: bounds.width - 2 * Self.side, height: 24),
                       font: Theme.font(15, .semibold), color: Theme.ink)
         }
         for row in rows {
-            Draw.text(row.label, in: NSRect(x: 20, y: row.y, width: 56, height: 36), font: Theme.font(12), color: Theme.ink2)
+            Draw.text(row.label, in: NSRect(x: Self.side, y: row.y, width: 60, height: Self.rowHeight),
+                      font: Theme.font(12), color: Theme.ink2)
             Theme.line.setFill()
-            NSRect(x: 20, y: row.y + 35, width: bounds.width - 40, height: 1).fill()
+            NSRect(x: Self.side, y: row.y + Self.rowHeight - 1, width: bounds.width - 2 * Self.side, height: 1).fill()
         }
     }
 

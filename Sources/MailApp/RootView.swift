@@ -163,7 +163,7 @@ final class RootView: NSView {
         newMessageScrim.isHidden = !writing
         newMessagePanel.isHidden = !writing
         newMessageScrim.frame = bounds
-        let panel = NSSize(width: min(640, bounds.width - 168), height: min(580, bounds.height - 32))
+        let panel = NSSize(width: min(640, bounds.width - 168), height: min(620, bounds.height - 32))
         newMessagePanel.frame = NSRect(x: (bounds.width - panel.width) / 2, y: (bounds.height - panel.height) / 2,
                                        width: panel.width, height: panel.height)
         newMessage.frame = newMessagePanel.bounds
