@@ -97,7 +97,7 @@ final class RecipientField: NSView, NSTextFieldDelegate {
                 self?.recipients.remove(index)
                 self?.apply()
             }) { bounds in
-                Draw.box(bounds, radius: bounds.height / 2, fill: Theme.f1)
+                Draw.box(bounds, radius: 7, fill: Theme.f1)
                 if !name.isEmpty {
                     Draw.text(name, in: NSRect(x: inset, y: 0, width: nameWidth, height: bounds.height),
                               font: Theme.font(12, .medium), color: Theme.ink)
