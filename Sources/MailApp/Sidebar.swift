@@ -142,8 +142,8 @@ final class SidebarView: NSView {
     private func updateRail(_ accounts: [RailAccount]) {
         railViews.forEach { $0.removeFromSuperview() }
         railViews = accounts.map { account in
-            let view = Canvas(label: model.text.accountNamed(account.name), action: { [model] in model.select(account: account.id) }) { bounds in
-                if account.selected && model.settings == nil { Draw.raised(bounds, radius: CGFloat(Grid.slotRadius)) }
+            let view = Canvas(label: model.text.accountNamed(account.name), action: { [model] in model.select(account: account.id) }) { [settingsOpen = model.settings != nil] bounds in
+                if account.selected && !settingsOpen { Draw.raised(bounds, radius: CGFloat(Grid.slotRadius)) }
                 let mark = bounds.insetBy(dx: 6, dy: 6)
                 Draw.box(mark, radius: CGFloat(Grid.slotRadius) - 6, fill: account.slot.map(Theme.tint) ?? Theme.ownTint)
                 Draw.symbol(Theme.symbol(account.slot), in: mark, size: 13, color: .white)
