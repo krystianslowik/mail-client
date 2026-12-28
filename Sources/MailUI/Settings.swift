@@ -1,0 +1,81 @@
+import Foundation
+import MailCore
+
+public enum AfterArchive: String, CaseIterable, Sendable {
+    case next, previous, list
+}
+
+/// A folder or label as the settings list it: one name, whatever accounts have it.
+public struct NamedLabel: Equatable, Sendable {
+    public var name: String
+    public var kind: LabelKind
+    public var accountIDs: [String]
+}
+
+extension MailModel {
+    public var shownAccount: Account? {
+        accounts.first { $0.id == settingsAccount } ?? accounts.first
+    }
+
+    public func showAccount(_ id: String) {
+        settingsAccount = id
+        onChange()
+    }
+
+    /// Typed fields save without repainting; `quiet` false repaints for a picked colour or symbol.
+    public func update(account id: String, quiet: Bool = false, _ change: (inout Account) -> Void) {
+        guard var account = accounts.first(where: { $0.id == id }) else { return }
+        change(&account)
+        attempt { try store.updateAccount(account) }
+        if quiet {
+            accounts = (try? store.accounts()) ?? accounts
+        } else {
+            reload()
+        }
+    }
+
+    public func removeAccount(_ id: String) {
+        closeComposer()
+        onEffect(.removeAccount(id))
+    }
+
+    /// Called once the account's tokens and engine are gone.
+    public func accountRemoved(_ id: String) {
+        attempt { try store.removeAccount(id) }
+        if settingsAccount == id { settingsAccount = nil }
+        if defaultSender == id { defaultSender = nil }
+        reload()
+    }
+
+    public var namedLabels: [NamedLabel] {
+        var result: [NamedLabel] = []
+        for account in accounts {
+            for label in (try? store.labels(account.id)) ?? [] where !label.isSystem {
+                if let index = result.firstIndex(where: { MailLabel.sameName($0.name, label.name) }) {
+                    result[index].accountIDs.append(account.id)
+                    if label.kind == .folder { result[index].kind = .folder }
+                } else {
+                    result.append(NamedLabel(name: label.name, kind: label.kind, accountIDs: [account.id]))
+                }
+            }
+        }
+        return result.sorted { (Folding.fold($0.name), $0.name) < (Folding.fold($1.name), $1.name) }
+    }
+
+    /// A new folder or label in every account that lacks it.
+    public func addName(_ name: String, _ kind: LabelKind) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !namedLabels.contains(where: { MailLabel.sameName($0.name, name) }) else { return }
+        onEffect(.createLabel(name: name, kind: kind, accountIDs: accounts.map(\.id), apply: false))
+    }
+
+    public func savePreferences() {
+        onEffect(.savePreferences)
+        onChange()
+    }
+
+    public func rebuild() {
+        attempt { for account in accounts { try store.restartSync(account.id) } }
+        onEffect(.rebuild)
+    }
+}

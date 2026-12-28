@@ -5,6 +5,7 @@ public struct RailAccount: Equatable, Sendable {
     /// nil is "all accounts".
     public var id: String?
     public var slot: Int?
+    public var symbol: Int?
     public var name: String
     public var selected: Bool
     public var needsLogin = false
@@ -47,7 +48,8 @@ extension MailModel {
 
     public var rail: [RailAccount] {
         [RailAccount(id: nil, slot: nil, name: text.all, selected: scope == nil)] + accounts.map {
-            RailAccount(id: $0.id, slot: $0.slot, name: displayName($0), selected: scope == $0.id,
+            RailAccount(id: $0.id, slot: $0.color ?? $0.slot, symbol: $0.symbol ?? $0.slot, name: displayName($0),
+                        selected: scope == $0.id,
                         needsLogin: $0.needsLogin)
         }
     }

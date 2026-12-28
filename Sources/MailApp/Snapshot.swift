@@ -74,6 +74,13 @@ enum Snapshot {
         },
         Scenario(name: "settings") { $0.showSettings() },
         Scenario(name: "settings-reading", dark: true) { $0.showSettings(.reading) },
+        Scenario(name: "settings-accounts") { $0.showSettings(.accounts) },
+        Scenario(name: "settings-labels") { $0.showSettings(.labels) },
+        Scenario(name: "settings-writing", dark: true) { model in
+            model.update(account: "praca") { $0.signature = "Pozdrawiam\nK." }
+            model.showSettings(.writing)
+        },
+        Scenario(name: "settings-data") { $0.showSettings(.data) },
         Scenario(name: "settings-shortcuts") { $0.showSettings(.shortcuts) },
         Scenario(name: "settings-small", size: NSSize(width: 760, height: 520)) { $0.showSettings(.reading) },
         Scenario(name: "pl-settings", setup: { $0.showSettings(.reading) }, language: .pl),

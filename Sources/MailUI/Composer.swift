@@ -14,6 +14,15 @@ public struct Composer: Equatable, Sendable {
     /// A reply sits under its thread; a new message is a window of its own.
     public var inline: Bool
     public var problem: String?
+    /// What the body held before anything was typed: the signature.
+    var seed = ""
+
+    /// Nothing was written beyond what the app put there.
+    var isBlank: Bool {
+        var content = content
+        if content.body == seed { content.body = "" }
+        return content.isBlank
+    }
 
     init(_ draft: Draft, inline: Bool) {
         self.draft = draft
@@ -39,11 +48,20 @@ public struct Composer: Equatable, Sendable {
 enum ReplyKind { case sender, all, forward }
 
 extension MailModel {
-    private var senderAccount: String? { scope ?? accounts.first?.id }
+    private var senderAccount: String? {
+        scope ?? accounts.first { $0.id == defaultSender }?.id ?? accounts.first?.id
+    }
+
+    private func signature(_ accountID: String) -> String {
+        let text = accounts.first { $0.id == accountID }?.signature ?? ""
+        return text.isEmpty ? "" : "\n\n" + text
+    }
 
     public func compose() {
         guard let account = senderAccount else { return }
-        open(composer: Composer(Draft(accountID: account), inline: false))
+        var composer = Composer(Draft(accountID: account, body: signature(account)), inline: false)
+        composer.seed = composer.body
+        open(composer: composer)
     }
 
     public func reply() { answer(.sender) }
@@ -76,7 +94,7 @@ extension MailModel {
         let date = self.text.fullDate(Calendar.current.component(.day, from: message.date),
                                       Calendar.current.component(.month, from: message.date),
                                       Calendar.current.component(.year, from: message.date))
-        var draft = Draft(accountID: account, to: to, cc: cc, subject: subject)
+        var draft = Draft(accountID: account, to: to, cc: cc, subject: subject, body: signature(account))
         if kind == .forward {
             let author = from.first?.written ?? ""
             let recipients = original.map(\.written).joined(separator: ", ")
@@ -88,10 +106,13 @@ extension MailModel {
             draft.references = [message.references, message.messageIDHeader]
                 .filter { !$0.isEmpty }.joined(separator: " ")
             let author = from.first.map { $0.name.isEmpty ? $0.email : $0.name } ?? ""
-            draft.quote = self.text.wrote(date: date, name: author) + "\n"
-                + body.split(separator: "\n", omittingEmptySubsequences: false).map { "> " + $0 }.joined(separator: "\n")
+            if quoteReplies {
+                draft.quote = self.text.wrote(date: date, name: author) + "\n"
+                    + body.split(separator: "\n", omittingEmptySubsequences: false).map { "> " + $0 }.joined(separator: "\n")
+            }
         }
         var composer = Composer(draft, inline: kind != .forward)
+        composer.seed = composer.body
         if kind == .forward, !message.attachments.isEmpty {
             // The draft must exist before its attachments can be added.
             guard let saved = saved(composer.content) else { return }
@@ -164,7 +185,7 @@ extension MailModel {
         next.problem = nil
         // Saved as it is typed; a blank new message is not worth a row.
         let content = next.content
-        if !content.isBlank || (try? store.draft(content.id)) != nil, let stored = saved(content) {
+        if !next.isBlank || (try? store.draft(content.id)) != nil, let stored = saved(content) {
             next.draft = stored
         }
         let repaint = composer?.problem != nil
@@ -175,6 +196,11 @@ extension MailModel {
     public func setSender(_ accountID: String) {
         guard var next = composer, next.draft.inReplyTo.isEmpty else { return }
         next.draft.accountID = accountID
+        // An untouched signature follows the sender.
+        if next.body == next.seed {
+            next.seed = signature(accountID)
+            next.body = next.seed
+        }
         if (try? store.draft(next.draft.id)) != nil, let stored = saved(next.content) { next.draft = stored }
         composer = next
         onChange()
@@ -218,7 +244,7 @@ extension MailModel {
         guard let current = composer else { return }
         composer = nil
         attempt {
-            if current.content.isBlank {
+            if current.isBlank {
                 try store.discardDraft(current.draft.id)
             } else if try store.draft(current.draft.id) != nil {
                 try store.saveDraft(current.content)

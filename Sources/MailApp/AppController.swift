@@ -98,9 +98,16 @@ final class AppController: NSObject, NSWindowDelegate {
     private var lastToast: Toast?
 
     private func render() {
+        if model.settings == .data, !demo, let url = try? AppPaths().database {
+            // The write-ahead log is part of what the mail takes.
+            model.databaseSize = [url.path, url.path + "-wal"].reduce(0) {
+                $0 + (((try? FileManager.default.attributesOfItem(atPath: $1))?[.size] as? Int64) ?? 0)
+            }
+        }
         root.update()
         if !demo { NSApp.dockTile.badgeLabel = model.totalUnread > 0 ? "\(model.totalUnread)" : nil }
-        if model.overlay == nil && model.composer == nil {
+        let inSettings = (window.firstResponder as? NSView)?.isDescendant(of: root.settings) == true
+        if model.overlay == nil && model.composer == nil && !inSettings {
             if model.search != nil, model.settings == nil, model.cursor == nil || model.search == "" {
                 if window.firstResponder !== root.list.searchField.currentEditor() {
                     window.makeFirstResponder(root.list.searchField)
@@ -187,8 +194,20 @@ final class AppController: NSObject, NSWindowDelegate {
             onLanguage()
         case .saveReading(let mode):
             if !demo { UserDefaults.standard.set(mode.rawValue, forKey: "reading") }
-        case .createLabel(let name, let kind, let accountIDs):
-            createLabel(name: name, kind: kind, accountIDs: accountIDs)
+        case .createLabel(let name, let kind, let accountIDs, let apply):
+            createLabel(name: name, kind: kind, accountIDs: accountIDs, apply: apply)
+        case .removeAccount(let id):
+            engines[id] = nil
+            if !demo {
+                do { try tokens.delete(id) } catch { return model.reportProblem("\(error)") }
+            }
+            model.accountRemoved(id)
+        case .rebuild:
+            perform(.sync)
+        case .revealData:
+            if !demo, let url = try? AppPaths().database { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        case .savePreferences:
+            if !demo { Preferences.save(model) }
         case .sendDue(let date):
             guard !demo else { return }
             Task { [weak self] in
@@ -303,7 +322,7 @@ final class AppController: NSObject, NSWindowDelegate {
         }
     }
 
-    private func createLabel(name: String, kind: LabelKind, accountIDs: [String]) {
+    private func createLabel(name: String, kind: LabelKind, accountIDs: [String], apply: Bool) {
         Task { [weak self] in
             guard let self else { return }
             do {
@@ -314,7 +333,7 @@ final class AppController: NSObject, NSWindowDelegate {
                     label.kind = kind
                     try model.store.addLabel(accountID, label)
                 }
-                model.apply(name: name, as: kind)
+                if apply { model.apply(name: name, as: kind) } else { model.reload() }
             } catch {
                 model.reportProblem(model.text.labelFailed(name, error.localizedDescription))
             }

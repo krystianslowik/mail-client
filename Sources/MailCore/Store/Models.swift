@@ -106,8 +106,12 @@ public struct Account: Sendable, Equatable {
     public var id: String
     public var email: String
     public var needsLogin: Bool
-    /// Order of adding. Picks the colour and the symbol.
+    /// Order of adding. Picks the colour and the symbol unless chosen.
     public var slot: Int
+    public var name = ""
+    public var color: Int?
+    public var symbol: Int?
+    public var signature = ""
 }
 
 public struct ThreadSummary: Sendable, Equatable {

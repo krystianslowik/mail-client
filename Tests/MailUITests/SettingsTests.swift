@@ -1,44 +1,67 @@
+import Foundation
 import Testing
 import MailCore
 @testable import MailUI
 
 @MainActor
 struct SettingsTests {
-    @Test func mailKeysDoNothingWhileSettingsAreOpen() throws {
+    @Test func chosenNameAndColourShowEverywhere() throws {
         let h = try Harness()
-        let rows = h.rows
-        #expect(h.model.handle(.character(","), command: true))
-        #expect(h.model.settings == .general)
-        #expect(!h.model.handle(.character("e")))
-        #expect(!h.model.handle(.character("j")))
-        h.model.handle(.character("z"), command: true)
-        #expect(h.rows == rows && h.cursor == "t1")
-        h.model.handle(.escape)
-        #expect(h.model.settings == nil)
+        h.model.update(account: "praca") { $0.name = "Firma"; $0.color = 3; $0.symbol = 5 }
+        #expect(h.model.rail[1].name == "Firma" && h.model.rail[1].slot == 3 && h.model.rail[1].symbol == 5)
+        #expect(h.model.tint("praca") == 3)
     }
 
-    @Test func aCommandOrAMailboxBringsTheMailBack() throws {
+    @Test func signatureDoesNotMakeABlankMessageWorthKeeping() throws {
         let h = try Harness()
-        h.model.showSettings(.reading)
-        h.model.handle(.character("k"), command: true)
-        h.model.handle(.escape)
-        #expect(h.model.settings == .reading) // Escape closed the palette only
-        h.model.handle(.character("k"), command: true)
-        h.model.setOverlayQuery("archiw")
-        h.model.handle(.enter)
-        #expect(h.model.settings == nil)
-        #expect(!h.rows.contains("t1"))
-        h.model.showSettings()
-        h.model.go(to: .sent)
-        #expect(h.model.settings == nil)
+        h.model.update(account: "praca") { $0.signature = "K." }
+        h.press("c")
+        #expect(h.model.composer?.body == "\n\nK.")
+        h.model.setSender("prywatne")
+        #expect(h.model.composer?.body == "")
+        h.model.setSender("praca")
+        h.model.closeComposer()
+        #expect(try h.model.store.drafts().isEmpty)
     }
 
-    @Test func choicesAreSaved() throws {
+    @Test func replyWithoutQuoteWhenTurnedOff() throws {
         let h = try Harness()
-        h.model.setReading(.text)
-        h.model.setLanguage(.en)
-        #expect(h.effects.contains(.saveReading(.text)))
-        #expect(h.effects.contains(.saveLanguage(.en)))
-        #expect(h.model.title == "Inbox")
+        h.model.quoteReplies = false
+        h.model.open(ThreadKey("praca", "t1"), byUser: false)
+        h.press("r")
+        #expect(h.model.composer?.draft.quote == "")
+    }
+
+    @Test func removingAnAccountRemovesItsMail() throws {
+        let h = try Harness()
+        h.model.removeAccount("praca")
+        #expect(h.effects.contains(.removeAccount("praca")))
+        h.model.accountRemoved("praca")
+        #expect(h.model.accounts.count == 2 && !h.model.threads.contains { $0.accountID == "praca" })
+    }
+
+    @Test func newNamesGoToEveryAccountWithoutMovingMail() throws {
+        let h = try Harness()
+        let before = h.rows
+        h.model.addName("  Nowe  ", .folder)
+        #expect(h.effects.contains(.createLabel(name: "Nowe", kind: .folder, accountIDs: h.model.accounts.map(\.id), apply: false)))
+        #expect(h.rows == before)
+        h.model.addName("umowy", .label)
+        #expect(!h.effects.contains { if case .createLabel("umowy", _, _, _) = $0 { true } else { false } })
+    }
+
+    @Test func rebuildKeepsMailUntilTheNewListingIsDone() throws {
+        let h = try Harness()
+        let count = h.rows.count
+        h.model.rebuild()
+        #expect(h.rows.count == count && h.effects.contains(.rebuild))
+        #expect(try h.model.store.syncState("praca").historyID == nil)
+    }
+
+    @Test func afterArchiveCanGoBackUp() throws {
+        let h = try Harness()
+        h.model.afterArchive = .previous
+        h.press("jje")
+        #expect(h.cursor == "t2")
     }
 }

@@ -8,13 +8,17 @@ final class SettingsView: NSView {
         var language: Language
         var reading: ReadingMode
         var tabs: Bool
-        var notifications: Bool
+        var choices: [String]
     }
 
-    private let model: MailModel
+    let model: MailModel
     private let header = Canvas()
     private let scroller = Scroller()
     private var signature: Signature?
+    private var scrolled: SettingsSection?
+    /// Targets of pop-up buttons and fields, which hold them weakly.
+    var actions: [ControlAction] = []
+    var signatureEditor: SignatureEditor?
     private(set) var headerControls: [NSView] = []
     /// Set by the root view: without the sidebar column the header carries the sections.
     var showsTabs = false
@@ -48,6 +52,10 @@ final class SettingsView: NSView {
         case .general: text.general
         case .reading: text.reading
         case .shortcuts: text.shortcuts
+        case .accounts: text.accountsTitle
+        case .labels: text.labelsTitle
+        case .writing: text.writing
+        case .data: text.dataTitle
         }
     }
 
@@ -56,13 +64,22 @@ final class SettingsView: NSView {
             signature = nil
             return
         }
-        let next = Signature(section: section, language: model.language, reading: model.reading, tabs: showsTabs,
-                             notifications: model.notifications)
+        let next = Signature(section: section, language: model.language, reading: model.reading, tabs: showsTabs, choices: choices(section))
         guard next != signature else { return }
         signature = next
         updateHeader(section)
         updateContent(section)
         needsLayout = true
+    }
+
+    /// Everything picked on the page. Typed text is left out, so typing does not rebuild it.
+    private func choices(_ section: SettingsSection) -> [String] {
+        var all = ["\(model.notifications)", "\(model.quoteReplies)", "\(model.remoteImages)", model.afterArchive.rawValue,
+                   "\(model.undoSeconds)", model.defaultSender ?? "", model.shownAccount?.id ?? ""]
+        all += model.accounts.map { "\($0.id)|\($0.needsLogin)|\($0.color ?? -1)|\($0.symbol ?? -1)" }
+        if section == .accounts { all.append(model.syncStatus ?? "") }
+        if section == .labels { all += model.namedLabels.map { "\($0.name)|\($0.kind.rawValue)|\($0.accountIDs.count)" } }
+        return all
     }
 
     private func updateHeader(_ section: SettingsSection) {
@@ -77,10 +94,10 @@ final class SettingsView: NSView {
         headerControls.forEach { $0.removeFromSuperview() }
         headerControls = []
         if showsTabs {
-            let tabs = Segmented.make(SettingsSection.allCases.map { Self.title($0, model.text) },
-                                      selected: SettingsSection.allCases.firstIndex(of: section) ?? 0) { [model] index in
-                model.showSettings(SettingsSection.allCases[index])
-            }
+            // Seven sections do not fit side by side in a narrow window.
+            let tabs = popUp(SettingsSection.allCases.map { Self.title($0, model.text) },
+                             selected: SettingsSection.allCases.firstIndex(of: section) ?? 0,
+                             label: model.text.settings) { [model] index in model.showSettings(SettingsSection.allCases[index]) }
             headerControls = [tabs, Buttons.make("Esc", kind: .quiet) { [model] in model.closeSettings() }]
         }
         headerControls.forEach(header.addSubview)
@@ -89,6 +106,7 @@ final class SettingsView: NSView {
     private func updateContent(_ section: SettingsSection) {
         let column = scroller.column, text = model.text
         column.removeAll()
+        actions = []
         column.maxContentWidth = 720
         column.insets = NSEdgeInsets(top: 24, left: 20, bottom: 40, right: 20)
         switch section {
@@ -104,7 +122,19 @@ final class SettingsView: NSView {
                                         selected: modes.firstIndex(of: model.reading) ?? 0) { [model] index in
                 model.setReading(modes[index])
             }
-            column.add(group([row(text.openMailAsLabel, sub: text.autoHint, control: picker)]))
+            let images = Segmented.make([text.block, text.show], selected: model.remoteImages ? 1 : 0) { [model] index in
+                model.remoteImages = index == 1
+                model.savePreferences()
+            }
+            let after = AfterArchive.allCases
+            let next = Segmented.make([text.nextChoice, text.previousChoice, text.listChoice],
+                                      selected: after.firstIndex(of: model.afterArchive) ?? 0) { [model] index in
+                model.afterArchive = after[index]
+                model.savePreferences()
+            }
+            column.add(group([row(text.openMailAsLabel, sub: text.autoHint, control: picker),
+                              row(text.remoteImagesLabel, sub: text.imagesWarning, control: images)]))
+            column.add(group([row(text.afterArchiveLabel, control: next)]), gap: 16)
         case .shortcuts:
             let keys: [(String, String)] = [
                 (text.nextThread, "J  ↓"), (text.previousThread, "K  ↑"), (text.openThread, "↩"), (text.back, "Esc"),
@@ -113,13 +143,18 @@ final class SettingsView: NSView {
                 (text.commands, "⌘K"), (text.refresh, "⌘R"), (text.settings, "⌘,"),
             ]
             column.add(group(keys.map { row($0.0, key: $0.1) }))
+        case .accounts: accountsPage(column)
+        case .labels: labelsPage(column)
+        case .writing: writingPage(column)
+        case .data: dataPage(column)
         }
         scroller.relayout()
-        scroller.scrollToTop()
+        if scrolled != section { scroller.scrollToTop() }
+        scrolled = section
     }
 
     /// Rows in one outlined box, with lines between them.
-    private func group(_ rows: [Fixed]) -> Fixed {
+    func group(_ rows: [Fixed]) -> Fixed {
         let heights = rows.map(\.fixedHeight)
         let box = Fixed.drawing(heights.reduce(0, +)) { bounds in
             Draw.box(bounds, radius: 12, fill: Theme.line)
@@ -144,7 +179,7 @@ final class SettingsView: NSView {
         return box
     }
 
-    private func row(_ label: String, sub: String = "", key: String = "", control: NSView? = nil) -> Fixed {
+    func row(_ label: String, sub: String = "", key: String = "", control: NSView? = nil) -> Fixed {
         let height: CGFloat = control == nil ? 40 : sub.isEmpty ? 48 : 60
         let row = Fixed.drawing(height) { bounds in
             let room = bounds.width - 24
@@ -168,18 +203,30 @@ final class SettingsView: NSView {
     }
 
     private func languagePopUp() -> NSView {
-        let popUp = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 200, height: 28), pullsDown: false)
-        popUp.addItems(withTitles: Language.allCases.map(\.name))
-        popUp.selectItem(at: Language.allCases.firstIndex(of: model.language) ?? 0)
-        popUp.target = self
-        popUp.action = #selector(chooseLanguage)
-        popUp.setAccessibilityLabel(model.text.languageLabel)
-        return popUp
+        popUp(Language.allCases.map(\.name), selected: Language.allCases.firstIndex(of: model.language) ?? 0,
+              label: model.text.languageLabel) { [model] index in model.setLanguage(Language.allCases[index]) }
     }
 
-    @objc private func chooseLanguage(_ popUp: NSPopUpButton) {
-        let index = popUp.indexOfSelectedItem
-        guard Language.allCases.indices.contains(index) else { return }
-        model.setLanguage(Language.allCases[index])
+    func popUp(_ titles: [String], selected: Int, label: String, choose: @escaping (Int) -> Void) -> NSPopUpButton {
+        let button = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 220, height: 28), pullsDown: false)
+        // Menu items by hand: `addItems` would merge two accounts with the same name.
+        for title in titles { button.menu?.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: "")) }
+        button.selectItem(at: selected)
+        let action = ControlAction { control in
+            if let popUp = control as? NSPopUpButton, popUp.indexOfSelectedItem >= 0 { choose(popUp.indexOfSelectedItem) }
+        }
+        button.target = action
+        button.action = #selector(ControlAction.run)
+        button.setAccessibilityLabel(label)
+        actions.append(action)
+        return button
     }
+}
+
+/// Target of a control, as a closure.
+@MainActor
+final class ControlAction: NSObject {
+    private let work: (NSControl) -> Void
+    init(_ work: @escaping (NSControl) -> Void) { self.work = work }
+    @objc func run(_ sender: NSControl) { work(sender) }
 }

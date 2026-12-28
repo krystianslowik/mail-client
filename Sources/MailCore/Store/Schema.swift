@@ -228,6 +228,15 @@ enum Schema {
             );
             """)
         }
+        migrator.registerMigration("v6") { db in
+            // How the owner wants an account shown and signed. Empty and NULL mean the default.
+            try db.execute(sql: """
+            ALTER TABLE account ADD COLUMN name TEXT NOT NULL DEFAULT '';
+            ALTER TABLE account ADD COLUMN color INTEGER;
+            ALTER TABLE account ADD COLUMN symbol INTEGER;
+            ALTER TABLE account ADD COLUMN signature TEXT NOT NULL DEFAULT '';
+            """)
+        }
         return migrator
     }
 }

@@ -50,8 +50,28 @@ public final class MailStore: Sendable {
     public func accounts() throws -> [Account] {
         try db.read { db in
             try Row.fetchAll(db, sql: "SELECT * FROM account ORDER BY slot").map {
-                Account(id: $0["id"], email: $0["email"], needsLogin: $0["needs_login"], slot: $0["slot"])
+                Account(id: $0["id"], email: $0["email"], needsLogin: $0["needs_login"], slot: $0["slot"],
+                        name: $0["name"], color: $0["color"], symbol: $0["symbol"], signature: $0["signature"])
             }
+        }
+    }
+
+    /// Saves what the owner can choose about an account.
+    public func updateAccount(_ account: Account) throws {
+        try write { db in
+            try db.execute(sql: "UPDATE account SET name = ?, color = ?, symbol = ?, signature = ? WHERE id = ?",
+                           arguments: [account.name, account.color, account.symbol, account.signature, account.id])
+        }
+    }
+
+    /// The next sync lists the whole mailbox again. Nothing is deleted before it has finished, so
+    /// queued changes and drafts stay.
+    public func restartSync(_ accountID: String) throws {
+        try write { db in
+            try db.execute(sql: """
+                UPDATE sync_state SET history_id = NULL, full_start_history_id = NULL, full_phase = NULL,
+                  full_page_token = NULL WHERE account_id = ?
+                """, arguments: [accountID])
         }
     }
 

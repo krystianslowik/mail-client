@@ -146,7 +146,7 @@ final class SidebarView: NSView {
                 if account.selected && !settingsOpen { Draw.raised(bounds, radius: CGFloat(Grid.slotRadius)) }
                 let mark = bounds.insetBy(dx: 6, dy: 6)
                 Draw.box(mark, radius: CGFloat(Grid.slotRadius) - 6, fill: account.slot.map(Theme.tint) ?? Theme.ownTint)
-                Draw.symbol(Theme.symbol(account.slot), in: mark, size: 13, color: .white)
+                Draw.symbol(Theme.symbol(account.symbol), in: mark, size: 13, color: .white)
                 if account.needsLogin {
                     Draw.box(NSRect(x: bounds.maxX - 10, y: 2, width: 8, height: 8), radius: 4, fill: Theme.main)
                 }

@@ -104,6 +104,46 @@ public protocol Strings: Sendable {
     var off: String { get }
     func newMessages(_ count: Int) -> String
 
+    var accountsTitle: String { get }
+    var labelsTitle: String { get }
+    var writing: String { get }
+    var dataTitle: String { get }
+    var synced: String { get }
+    var signedOutState: String { get }
+    var edit: String { get }
+    var nameOnRail: String { get }
+    var colorLabel: String { get }
+    var symbolLabel: String { get }
+    var removeFromMac: String { get }
+    var removeAccount: String { get }
+    var gmailUnchanged: String { get }
+    var removeConfirm: String { get }
+    var remove: String { get }
+    var folderHint: String { get }
+    var newFolder: String { get }
+    var newLabel: String { get }
+    var labelKind: String { get }
+    var create_: String { get }
+    var undoTime: String { get }
+    var defaultSender: String { get }
+    var currentAccount: String { get }
+    var signatureLabel: String { get }
+    var quoteSetting: String { get }
+    var remoteImagesLabel: String { get }
+    var block: String { get }
+    var show: String { get }
+    var imagesWarning: String { get }
+    var afterArchiveLabel: String { get }
+    var nextChoice: String { get }
+    var previousChoice: String { get }
+    var listChoice: String { get }
+    var databaseOnMac: String { get }
+    var fileVaultOnly: String { get }
+    var showInFinder: String { get }
+    var downloadAgain: String { get }
+    var rebuildButton: String { get }
+    func removeQuestion(_ account: String) -> String
+
     var bodyFailed: String { get }
     var demoTitle: String { get }
     var demoText: String { get }

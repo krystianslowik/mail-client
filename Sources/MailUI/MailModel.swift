@@ -8,7 +8,7 @@ public enum Key: Equatable, Sendable {
 
 /// Sections that have something working in them; the others arrive with their features.
 public enum SettingsSection: CaseIterable, Sendable {
-    case general, reading, shortcuts
+    case general, accounts, labels, reading, writing, data, shortcuts
 }
 
 public enum Overlay: Equatable, Sendable {
@@ -26,7 +26,11 @@ public enum Effect: Equatable, Sendable {
     case saveLanguage(Language)
     case saveReading(ReadingMode)
     /// Create the label in Gmail for these accounts, then call `apply(name:)`.
-    case createLabel(name: String, kind: LabelKind, accountIDs: [String])
+    case createLabel(name: String, kind: LabelKind, accountIDs: [String], apply: Bool = true)
+    case removeAccount(String)
+    case rebuild
+    case revealData
+    case savePreferences
     /// Sync again at this time: a message waits to be sent.
     case sendDue(Date)
     /// Download an attachment, then open it or put it in Downloads.
@@ -71,8 +75,17 @@ public final class MailModel {
     /// How long a sent message can still be taken back.
     public var undoSeconds = 10
     public var notifications = true
+    public var quoteReplies = true
+    public var remoteImages = false
+    public var afterArchive = AfterArchive.next
+    /// The account a new message leaves from, when the window shows all of them.
+    public var defaultSender: String?
+    /// Which account the settings are showing.
+    public internal(set) var settingsAccount: String?
     /// Unread inbox threads across all accounts, for the Dock.
     public private(set) var totalUnread = 0
+    /// Set by the app: the size of the database on disk.
+    public var databaseSize: Int64 = 0
     /// Stored mail being written, in the accounts on screen.
     private(set) var drafts: [Draft] = []
     var pendingSend: String?
@@ -82,7 +95,7 @@ public final class MailModel {
     public var onChange: () -> Void = {}
     public var onEffect: (Effect) -> Void = { _ in }
 
-    public private(set) var accounts: [Account] = []
+    public internal(set) var accounts: [Account] = []
     public private(set) var scope: String?
     public private(set) var mailbox: Mailbox = .inbox
     public private(set) var threads: [ThreadSummary] = []
@@ -474,7 +487,16 @@ public final class MailModel {
     }
 
     public func archive() {
+        let index = threads.firstIndex { $0.key == cursor } ?? 0
+        let single = marked.isEmpty
         perform({ self.text.archived($0) }) { try actions.archive($0) }
+        // The next thread is already under the cursor; the other choices move from there.
+        guard single else { return }
+        switch afterArchive {
+        case .next: break
+        case .previous: if index > 0, !threads.isEmpty { open(threads[min(index, threads.count) - 1].key, byUser: false) }
+        case .list: back()
+        }
     }
 
     public func undo() {

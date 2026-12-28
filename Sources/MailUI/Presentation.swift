@@ -4,13 +4,14 @@ import MailCore
 extension MailModel {
     /// The part before "@" when that is enough to tell the accounts apart.
     public func displayName(_ account: Account) -> String {
+        if !account.name.isEmpty { return account.name }
         let local = String(account.email.prefix { $0 != "@" })
         return accounts.filter { $0.email.hasPrefix(local + "@") }.count > 1 ? account.email : local
     }
 
     /// Colour and symbol index of an account.
     public func tint(_ accountID: String) -> Int {
-        accounts.first { $0.id == accountID }?.slot ?? 0
+        accounts.first { $0.id == accountID }.map { $0.color ?? $0.slot } ?? 0
     }
 
     public var title: String {

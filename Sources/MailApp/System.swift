@@ -79,3 +79,27 @@ enum Downloads {
         }
     }
 }
+
+/// The choices kept between runs. Demo and snapshot runs never touch them.
+@MainActor
+enum Preferences {
+    static func load(into model: MailModel) {
+        let defaults = UserDefaults.standard
+        model.reading = ReadingMode(rawValue: defaults.string(forKey: "reading") ?? "") ?? .auto
+        model.notifications = defaults.object(forKey: "notifications") as? Bool ?? true
+        model.quoteReplies = defaults.object(forKey: "quoteReplies") as? Bool ?? true
+        model.remoteImages = defaults.bool(forKey: "remoteImages")
+        model.undoSeconds = defaults.object(forKey: "undoSeconds") as? Int ?? 10
+        model.afterArchive = AfterArchive(rawValue: defaults.string(forKey: "afterArchive") ?? "") ?? .next
+        model.defaultSender = defaults.string(forKey: "defaultSender")
+    }
+
+    static func save(_ model: MailModel) {
+        let defaults = UserDefaults.standard
+        defaults.set(model.quoteReplies, forKey: "quoteReplies")
+        defaults.set(model.remoteImages, forKey: "remoteImages")
+        defaults.set(model.undoSeconds, forKey: "undoSeconds")
+        defaults.set(model.afterArchive.rawValue, forKey: "afterArchive")
+        defaults.set(model.defaultSender, forKey: "defaultSender")
+    }
+}

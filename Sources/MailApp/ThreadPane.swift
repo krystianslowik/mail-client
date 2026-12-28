@@ -19,6 +19,7 @@ final class ThreadPaneView: NSView {
         var views: [String: Bool]
         var writing: Bool
         var hasDraft: Bool
+        var remoteImages: Bool
     }
 
     private let model: MailModel
@@ -87,7 +88,7 @@ final class ThreadPaneView: NSView {
             folders: thread.map(model.folders) ?? [], labels: thread.map(model.labelNames) ?? [],
             marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset,
             language: model.language, reading: model.reading, views: chosenViews,
-            writing: model.composer != nil, hasDraft: model.currentDraft != nil)
+            writing: model.composer != nil, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages)
         let opening = composer.isHidden
         composer.update()
         // The message being answered stays in sight above the reply.
@@ -255,7 +256,7 @@ final class ThreadPaneView: NSView {
         body.insets = NSEdgeInsets(top: 2, left: isHTML ? 0 : 44, bottom: 20, right: 0)
         switch content {
         case .html(let html):
-            let images = showImages.contains(message.id)
+            let images = model.remoteImages || showImages.contains(message.id)
             let cacheKey = "\(message.id)|\(images)"
             let view = htmlViews[cacheKey] ?? HTMLView(html: html, images: images)
             view.onHeight = { [weak self] in
