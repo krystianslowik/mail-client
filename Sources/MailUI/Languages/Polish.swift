@@ -154,6 +154,9 @@ struct Polish: Strings {
     let tryAgain = "Spróbuj ponownie"
     let copyDetails = "Skopiuj szczegóły"
 
+    let filesPending = "Załączniki jeszcze się pobierają"
+    let awaitedFiles = "Pobieram załączniki…"
+
     let bodyFailed = "Nie mogę pobrać treści. Sprawdź połączenie."
     let demoTitle = "Tryb demo"
     let demoText = "Uruchom bez --demo, żeby dodać konto."

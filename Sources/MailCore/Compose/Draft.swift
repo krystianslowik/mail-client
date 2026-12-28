@@ -41,6 +41,8 @@ public struct Draft: Sendable, Equatable, Identifiable {
     public var version: Int = 1
     public var syncedVersion: Int = 0
     public var files: [File] = []
+    /// Set while a forward's attachments are not here yet.
+    public var awaiting: String?
     public var updated = Date()
 
     public init(id: String = UUID().uuidString, accountID: String, threadID: String? = nil, to: [Address] = [],

@@ -74,10 +74,11 @@ public actor SyncEngine {
     /// Puts the attachments of a message into a draft, as a forward does.
     public func copyAttachments(of messageID: String, to draftID: String) async throws {
         guard let message = try store.message(accountID, messageID) else { throw GmailError.notFound }
+        var files: [(filename: String, mimeType: String, data: Data)] = []
         for part in message.attachments {
-            try store.attach(draftID, filename: part.filename, mimeType: part.mimeType,
-                             data: try await attachment(messageID, part))
+            files.append((part.filename, part.mimeType, try await attachment(messageID, part)))
         }
+        try store.attachAwaited(draftID, files)
     }
 
     /// Makes a draft written elsewhere editable here. Editing keeps its text, not its formatting.
@@ -105,6 +106,7 @@ public actor SyncEngine {
         draft.syncedVersion = 1
         var saved = try store.saveDraft(draft)
         if !message.attachments.isEmpty {
+            try store.setAwaiting(saved.id, messageID)
             try await copyAttachments(of: messageID, to: saved.id)
             saved = try store.draft(saved.id) ?? saved
             // What Gmail has already contains them.

@@ -38,6 +38,7 @@ extension MailStore {
         draft.version = row["version"]
         draft.syncedVersion = row["synced_version"]
         draft.updated = Date(timeIntervalSince1970: row["updated"])
+        draft.awaiting = row["awaiting"]
         draft.files = try Row.fetchAll(db, sql: """
             SELECT id, filename, mime_type, length(data) AS size FROM draft_attachment WHERE draft_id = ? ORDER BY id
             """, arguments: [draft.id]).map {
@@ -110,6 +111,29 @@ extension MailStore {
         }
     }
 
+    /// Marks a draft as waiting for the attachments of a message; nil gives up on them.
+    public func setAwaiting(_ draftID: String, _ messageID: String?) throws {
+        try write { db in
+            try db.execute(sql: "UPDATE draft SET awaiting = ? WHERE id = ?", arguments: [messageID, draftID])
+        }
+    }
+
+    /// All of them or none. Nothing happens if the draft no longer waits, so a late download adds no copies.
+    public func attachAwaited(_ draftID: String, _ files: [(filename: String, mimeType: String, data: Data)]) throws {
+        try write { db in
+            guard try String.fetchOne(db, sql: "SELECT awaiting FROM draft WHERE id = ?", arguments: [draftID]) != nil
+            else { return }
+            let used = try Int.fetchOne(db, sql: "SELECT COALESCE(SUM(length(data)), 0) FROM draft_attachment WHERE draft_id = ?",
+                                        arguments: [draftID]) ?? 0
+            guard files.reduce(used, { $0 + $1.data.count }) <= Self.attachmentLimit else { throw DraftError.tooLarge }
+            for file in files {
+                try db.execute(sql: "INSERT INTO draft_attachment (draft_id, filename, mime_type, data) VALUES (?, ?, ?, ?)",
+                               arguments: [draftID, file.filename, file.mimeType, file.data])
+            }
+            try db.execute(sql: "UPDATE draft SET awaiting = NULL, version = version + 1 WHERE id = ?", arguments: [draftID])
+        }
+    }
+
     public func detach(_ draftID: String, file: Int64) throws {
         try write { db in
             try db.execute(sql: "DELETE FROM draft_attachment WHERE draft_id = ? AND id = ?", arguments: [draftID, file])
@@ -147,7 +171,8 @@ extension MailStore {
     public func queueSend(_ id: String, at: Date) throws {
         try write { db in
             try db.execute(sql: """
-                UPDATE draft SET state = 'queued', send_at = ?, error = NULL WHERE id = ? AND state IN ('editing', 'failed')
+                UPDATE draft SET state = 'queued', send_at = ?, error = NULL
+                WHERE id = ? AND state IN ('editing', 'failed') AND awaiting IS NULL
                 """, arguments: [at.timeIntervalSince1970, id])
             guard db.changesCount == 1 else { throw DraftError.notEditable }
         }

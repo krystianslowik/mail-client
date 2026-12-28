@@ -154,6 +154,9 @@ struct English: Strings {
     let tryAgain = "Try again"
     let copyDetails = "Copy details"
 
+    let filesPending = "Attachments are still downloading"
+    let awaitedFiles = "Downloading attachments…"
+
     let bodyFailed = "Could not download the message. Check the connection."
     let demoTitle = "Demo mode"
     let demoText = "Run without --demo to add an account."

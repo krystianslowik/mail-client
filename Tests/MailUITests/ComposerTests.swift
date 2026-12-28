@@ -134,3 +134,48 @@ struct RecipientsTests {
         #expect(Recipients(field.value) == field)
     }
 }
+
+@MainActor
+struct ForwardTests {
+    private func forwardWithFile(_ h: Harness) throws -> String {
+        for thread in h.model.threads {
+            h.model.open(thread.key, byUser: false)
+            if h.model.messages.last?.attachments.isEmpty == false { break }
+        }
+        h.press("f")
+        h.model.edit(.to, "ala@example.com")
+        return try #require(h.model.composer?.draft.id)
+    }
+
+    @Test func forwardWaitsForItsFiles() throws {
+        let h = try Harness()
+        let id = try forwardWithFile(h)
+        h.model.send()
+        #expect(h.model.composer?.problem == h.model.text.filesPending)
+        #expect(try h.model.store.draft(id)?.state == .editing)
+        try h.model.store.attachAwaited(id, [(filename: "a.pdf", mimeType: "application/pdf", data: Data([1]))])
+        // A second, late download adds nothing.
+        try h.model.store.attachAwaited(id, [(filename: "a.pdf", mimeType: "application/pdf", data: Data([1]))])
+        #expect(try h.model.store.draft(id)?.files.count == 1)
+        h.model.send()
+        #expect(try h.model.store.draft(id)?.state == .queued)
+    }
+
+    @Test func filesCanBeGivenUp() throws {
+        let h = try Harness()
+        let id = try forwardWithFile(h)
+        h.model.dropAwaitedFiles()
+        h.model.send()
+        #expect(try h.model.store.draft(id)?.state == .queued)
+    }
+
+    @Test func replyStaysWhenItsThreadLeavesTheList() throws {
+        let h = try Harness()
+        h.model.open(ThreadKey("praca", "t1"), byUser: false)
+        h.press("r")
+        h.model.edit(.body, "piszę")
+        try h.model.actions.archive([ThreadKey("praca", "t1")])
+        h.model.reload()
+        #expect(h.model.composer?.body == "piszę" && h.cursor == "t1")
+    }
+}

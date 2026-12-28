@@ -73,7 +73,7 @@ public struct Toast: Equatable, Sendable {
 @MainActor
 public final class MailModel {
     public let store: MailStore
-    private let actions: MailActions
+    let actions: MailActions
     public var language: Language = .en
     public var text: any Strings { language.strings }
     public var reading: ReadingMode = .auto
@@ -148,6 +148,8 @@ public final class MailModel {
     public func reload() {
         attempt {
             let index = threads.firstIndex { $0.key == cursor } ?? 0
+            // A reply being written keeps its thread on screen, wherever the mail has moved.
+            let pinned = composer?.inline == true ? current : nil
             accounts = try store.accounts()
             if let scope, !accounts.contains(where: { $0.id == scope }) { self.scope = nil }
             labels = [:]
@@ -165,6 +167,9 @@ public final class MailModel {
             } else {
                 threads = try store.threads(mailbox, accountID: scope, limit: limit)
                 if mailbox == .drafts { addLocalDrafts() }
+            }
+            if let pinned, !threads.contains(where: { $0.key == pinned.key }) {
+                threads.insert(pinned, at: min(index, threads.count))
             }
             marked.formIntersection(threads.map(\.key))
             if !threads.contains(where: { $0.key == cursor }) {

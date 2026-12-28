@@ -245,9 +245,13 @@ final class AppController: NSObject, NSWindowDelegate {
             }
         case .copyAttachments(let draftID, let accountID, let messageID):
             guard !demo else { return }
-            fetch { [weak self] in
-                try await self?.engine(accountID).copyAttachments(of: messageID, to: draftID)
-                self?.model.draftFilesChanged(draftID)
+            Task { [weak self] in
+                do {
+                    try await self?.engine(accountID).copyAttachments(of: messageID, to: draftID)
+                    self?.model.draftFilesChanged(draftID)
+                } catch {
+                    self?.model.filesFailed(draftID)
+                }
             }
         case .loadBodies(let accountID, let messageIDs):
             loadBodies(accountID: accountID, messageIDs: messageIDs)

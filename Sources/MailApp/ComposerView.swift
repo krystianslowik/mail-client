@@ -12,6 +12,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         var account: String
         var accounts: [String]
         var files: [Draft.File]
+        var awaiting: Bool
         var problem: String?
         var quoted: Bool
         var language: Language
@@ -106,6 +107,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         if new { textView.undoManager?.removeAllActions() }
         let next = Signature(id: composer.draft.id, account: composer.draft.accountID,
                              accounts: model.accounts.map(\.id), files: composer.draft.files,
+                             awaiting: composer.draft.awaiting != nil,
                              problem: composer.problem, quoted: !composer.draft.quote.isEmpty, language: model.language)
         if next != signature {
             signature = next
@@ -137,6 +139,18 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
             add(picker, name: "from")
         }
         for file in composer.draft.files { add(chip(file), name: "file") }
+        if composer.draft.awaiting != nil {
+            // A click gives up on them, so the rest can be sent.
+            let title = text.awaitedFiles
+            let width = Draw.width(title, Theme.font(12))
+            let waiting = Canvas(label: title, action: { [model] in model.dropAwaitedFiles() }) { bounds in
+                Draw.box(bounds, radius: 7, fill: Theme.f0)
+                Draw.text(title, in: NSRect(x: 9, y: 0, width: width, height: bounds.height), font: Theme.font(12), color: Theme.ink2)
+                Draw.symbol("xmark", in: NSRect(x: bounds.width - 20, y: 0, width: 12, height: bounds.height), size: 9, color: Theme.ink2)
+            }
+            waiting.frame.size = NSSize(width: width + 32, height: 24)
+            add(waiting, name: "file")
+        }
         if !composer.draft.quote.isEmpty {
             let note = text.quoteIncluded
             add(Canvas.drawing { bounds in

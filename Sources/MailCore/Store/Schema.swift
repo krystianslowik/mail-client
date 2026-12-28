@@ -237,6 +237,10 @@ enum Schema {
             ALTER TABLE account ADD COLUMN signature TEXT NOT NULL DEFAULT '';
             """)
         }
+        migrator.registerMigration("v7") { db in
+            // The message whose attachments a forward still waits for. Such a draft cannot be sent.
+            try db.execute(sql: "ALTER TABLE draft ADD COLUMN awaiting TEXT")
+        }
         return migrator
     }
 }

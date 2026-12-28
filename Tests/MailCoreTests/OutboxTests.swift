@@ -31,6 +31,17 @@ private struct Setup {
 }
 
 struct OutboxTests {
+    @Test func savingFromAnOlderCopyDoesNotMakeASecondDraft() async throws {
+        let s = try await Setup()
+        var held = try s.draft()
+        try await s.engine.sync()
+        // The window still holds the value from before the upload.
+        held.body = "jeszcze jedno zdanie"
+        try s.store.saveDraft(held)
+        try await s.engine.sync()
+        #expect(s.gmail.drafts.count == 1)
+    }
+
     @Test func draftGoesUpAndKeepsOneCopy() async throws {
         let s = try await Setup()
         var draft = try s.draft()

@@ -153,6 +153,9 @@ public protocol Strings: Sendable {
     var tryAgain: String { get }
     var copyDetails: String { get }
 
+    var filesPending: String { get }
+    var awaitedFiles: String { get }
+
     var bodyFailed: String { get }
     var demoTitle: String { get }
     var demoText: String { get }

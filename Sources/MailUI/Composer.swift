@@ -72,6 +72,12 @@ extension MailModel {
         guard let thread = current, marked.isEmpty,
               let message = messages.last(where: { !$0.labelIDs.contains("DRAFT") }) else { return }
         if kind != .forward, let existing = localDraft(of: thread.key) { return editDraft(existing.id) }
+        // Quoting or forwarding a message that is only headers so far would lose its text and files.
+        guard message.bodyText != nil || message.bodyHTML != nil else {
+            toast = Toast(text: text.loadingBody, canUndo: false)
+            onEffect(.loadBodies(accountID: thread.accountID, messageIDs: [message.id]))
+            return onChange()
+        }
         let account = thread.accountID
         func own(_ address: Address) -> Bool { isOwn(address, account) }
         let from = message.participants[.from] ?? []
@@ -116,7 +122,8 @@ extension MailModel {
         if kind == .forward, !message.attachments.isEmpty {
             // The draft must exist before its attachments can be added.
             guard let saved = saved(composer.content) else { return }
-            composer.draft = saved
+            attempt { try store.setAwaiting(saved.id, message.id) }
+            composer.draft = (try? store.draft(saved.id)) ?? saved
             onEffect(.copyAttachments(draftID: saved.id, accountID: account, messageID: message.id))
         }
         open(composer: composer)
@@ -148,6 +155,10 @@ extension MailModel {
             composer = next
             settings = nil
             overlay = nil
+            // A download that never finished is tried again.
+            if let source = draft.awaiting {
+                onEffect(.copyAttachments(draftID: draft.id, accountID: draft.accountID, messageID: source))
+            }
         }
         onChange()
     }
@@ -168,6 +179,14 @@ extension MailModel {
     }
 
     private func saved(_ draft: Draft) -> Draft? {
+        var draft = draft
+        // The row can vanish under an open window (its Gmail copy was deleted elsewhere). It is then
+        // a new draft, not a synced one.
+        if draft.gmailDraftID != nil, (try? store.draft(draft.id)) == nil {
+            draft.gmailDraftID = nil
+            draft.gmailMessageID = nil
+            draft.syncedVersion = 0
+        }
         var result: Draft?
         attempt { result = try store.saveDraft(draft) }
         return result
@@ -231,6 +250,24 @@ extension MailModel {
         onChange()
     }
 
+    /// The user sends the forward without the files it was waiting for.
+    public func dropAwaitedFiles() {
+        guard var next = composer else { return }
+        attempt {
+            try store.setAwaiting(next.draft.id, nil)
+            next.draft = try store.draft(next.draft.id) ?? next.draft
+        }
+        next.problem = nil
+        composer = next
+        onChange()
+    }
+
+    public func filesFailed(_ id: String) {
+        guard composer?.draft.id == id else { return reportProblem(text.downloadFailed) }
+        composer?.problem = text.downloadFailed
+        onChange()
+    }
+
     /// Attachments arrived in the background.
     public func draftFilesChanged(_ id: String) {
         guard var next = composer, next.draft.id == id, let stored = try? store.draft(id) else { return reload() }
@@ -264,8 +301,12 @@ extension MailModel {
 
     public func send() {
         guard var next = composer else { return }
+        // What was wrong last time is judged afresh.
+        next.problem = nil
         let content = next.content
-        if content.recipients.isEmpty {
+        if (try? store.draft(content.id))?.awaiting != nil {
+            next.problem = text.filesPending
+        } else if content.recipients.isEmpty {
             next.problem = text.noRecipient
         } else if let bad = content.recipients.first(where: { !$0.isValid }) {
             next.problem = text.badAddress(bad.email)
