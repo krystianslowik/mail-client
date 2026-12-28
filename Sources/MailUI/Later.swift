@@ -180,6 +180,19 @@ extension MailModel {
         }
     }
 
+    /// The time has passed and the worker has not said what happened.
+    public var workerSilent: Bool {
+        guard let scheduled, scheduled.workerJob != nil, let at = scheduled.sendAt else { return false }
+        return now().timeIntervalSince(at) > 300
+    }
+
+    public func reclaimScheduled() {
+        guard workerSilent, let id = scheduled?.id else { return }
+        attempt { try store.reclaim(id) }
+        reload()
+        editDraft(id)
+    }
+
     public func editScheduled() {
         guard let scheduled, !held(then: .edit) else { return }
         editDraft(scheduled.id)
@@ -213,7 +226,7 @@ extension MailModel {
     public var laterNote: String? {
         guard overlay == .sendLater else { return nil }
         let account = composer?.draft.accountID ?? drafts.first { $0.id == rescheduling }?.accountID
-        let delegated = accounts.first { $0.id == account }?.worker == true && !workerAddress.isEmpty
+        let delegated = accounts.first { $0.id == account }?.worker == true && !workerAddress.isEmpty && hasWorkerSecret
         return delegated ? nil : text.appMustRun
     }
 

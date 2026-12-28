@@ -239,6 +239,8 @@ struct English: Strings {
     let workerNoToken = "The worker has no token for this account"
     let workerKeepsIt = "The worker did not give it back"
     let heldByWorker = "The worker will send it"
+    let workerSilentNote = "The worker has not confirmed. Check Sent: it may have gone out."
+    let takeBackAnyway = "Back to draft"
     let rulesTitle = "Rules"
     let splitsTitle = "Splits"
     let newSplit = "New"

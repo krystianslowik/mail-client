@@ -25,6 +25,7 @@ final class ThreadPaneView: NSView {
         var scheduled: Draft?
         var snoozed: Bool
         var summary: Summary?
+        var silent: Bool
         var summarizes: Bool
     }
 
@@ -96,7 +97,7 @@ final class ThreadPaneView: NSView {
             language: model.language, reading: model.reading, views: chosenViews,
             writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages,
             review: model.currentReview, scheduled: model.scheduled, snoozed: model.mailbox == .snoozed,
-            summary: model.summary, summarizes: model.canSummarize)
+            summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize)
         let opening = composer.isHidden
         composer.update()
         // The message being answered stays in sight above the reply.

@@ -160,9 +160,20 @@ enum Snapshot {
             model.reload()
             model.setWorkerAddress("https://worker.example")
             model.hasWorkerSecret = true
-            model.setWorker(.reachable(["k.kowalska@firma.example"]))
+            model.setWorker(.reachable(["praca@example.com"]))
             model.showSettings(.worker)
         },
+        Scenario(name: "pl-snoozed", setup: { model in
+            model.setKey(true)
+            for var account in model.accounts {
+                account.ai = true
+                try? model.store.updateAccount(account)
+            }
+            model.reload()
+            model.showSnooze()
+            model.snooze(until: Date().addingTimeInterval(86_400))
+            model.go(to: .snoozed)
+        }, language: .pl),
         Scenario(name: "settings-agent", size: NSSize(width: 1280, height: 1500)) { model in
             DemoMail.review(model)
             for var account in model.accounts where account.id != "prywatne" {

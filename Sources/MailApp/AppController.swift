@@ -86,6 +86,8 @@ final class AppController: NSObject, NSWindowDelegate {
         model.background({ try store.resortIfNeeded() }) { [weak model] _ in model?.reload() }
         if model.notifications && !model.accounts.isEmpty { notifier.ask() }
         model.setKey(apiKey() != nil)
+        workerSettings.value = workerSecret() ?? ""
+        model.hasWorkerSecret = !workerSettings.value.isEmpty
         perform(.sync)
         timer = Task { [weak self] in
             while !Task.isCancelled {
@@ -131,8 +133,6 @@ final class AppController: NSObject, NSWindowDelegate {
         }
         root.update()
         serveAgents()
-        workerSettings.value = workerSecret() ?? ""
-        model.hasWorkerSecret = !workerSettings.value.isEmpty
         if !demo { NSApp.dockTile.badgeLabel = model.totalUnread > 0 ? "\(model.totalUnread)" : nil }
         let focus = window.firstResponder as? NSView
         let inSettings = focus?.isDescendant(of: root.settings) == true || focus?.isDescendant(of: root.editor) == true

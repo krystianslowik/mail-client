@@ -239,6 +239,8 @@ struct Polish: Strings {
     let workerNoToken = "Worker nie ma tokenu do tego konta"
     let workerKeepsIt = "Worker tego nie oddał"
     let heldByWorker = "Wyśle worker"
+    let workerSilentNote = "Worker nie potwierdził. Sprawdź Wysłane: mogło wyjść."
+    let takeBackAnyway = "Zwróć do szkiców"
     let rulesTitle = "Reguły"
     let splitsTitle = "Splity"
     let newSplit = "Nowy"

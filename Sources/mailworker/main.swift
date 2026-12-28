@@ -31,7 +31,8 @@ let tokens = MemoryTokenStore()
 let oauth = OAuth(config: OAuthClientConfig(clientID: config.client_id, clientSecret: config.client_secret),
                   transport: transport)
 var clients: [String: GmailClient] = [:]
-for (email, refresh) in config.accounts {
+for (address, refresh) in config.accounts {
+    let email = address.lowercased()
     try tokens.save(refresh, for: email)
     clients[email] = GmailClient(transport: transport, tokens: AccountTokens(accountID: email, oauth: oauth, store: tokens))
 }

@@ -14,12 +14,19 @@ extension ThreadPaneView {
         if draft.workerJob != nil {
             column.add(Paragraph.make(model.text.heldByWorker, size: 12, color: Theme.ink2), gap: 4)
         }
+        if model.workerSilent {
+            column.add(Paragraph.make(model.text.workerSilentNote, size: 12, color: Theme.ink), gap: 4)
+        }
         column.add(Paragraph.make(String(draft.body.prefix(2000)), size: 13), gap: 10)
-        column.add(Flow([
+        var buttons = [
             Buttons.make(model.text.editScheduled) { model.editScheduled() },
             Buttons.make(model.text.changeTime) { model.reschedule() },
             Buttons.make(model.text.sendNow, kind: .quiet) { model.sendScheduledNow() },
-        ]), gap: 12)
+        ]
+        if model.workerSilent {
+            buttons.append(Buttons.make(model.text.takeBackAnyway, kind: .quiet) { model.reclaimScheduled() })
+        }
+        column.add(Flow(buttons), gap: 12)
         return Boxed(column)
     }
 }

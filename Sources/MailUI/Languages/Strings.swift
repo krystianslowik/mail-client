@@ -238,6 +238,8 @@ public protocol Strings: Sendable {
     var workerNoToken: String { get }
     var workerKeepsIt: String { get }
     var heldByWorker: String { get }
+    var workerSilentNote: String { get }
+    var takeBackAnyway: String { get }
     var rulesTitle: String { get }
     var splitsTitle: String { get }
     var newSplit: String { get }

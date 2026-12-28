@@ -13,6 +13,21 @@ extension MailStore {
         }
     }
 
+    /// For a worker that cannot be reached: the message becomes a draft again. If the worker did send it,
+    /// sending it once more would be the second time, so nothing goes out by itself.
+    public func reclaim(_ draftID: String) throws {
+        try write { db in
+            try db.execute(sql: """
+                INSERT OR IGNORE INTO worker_cancel (account_id, job_id)
+                SELECT account_id, worker_job FROM draft WHERE id = ? AND worker_job IS NOT NULL
+                """, arguments: [draftID])
+            try db.execute(sql: """
+                UPDATE draft SET state = 'editing', send_at = NULL, worker_job = NULL
+                WHERE id = ? AND state = 'queued' AND worker_job IS NOT NULL
+                """, arguments: [draftID])
+        }
+    }
+
     func offer(_ draftID: String, job: String) throws -> Bool {
         try write { db in
             try db.execute(sql: "UPDATE draft SET worker_job = ? WHERE id = ? AND state = 'queued' AND worker_job IS NULL",

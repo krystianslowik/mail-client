@@ -14,7 +14,7 @@ public struct Handover: Sendable {
 
     public init(accountID: String, email: String, store: MailStore, worker: WorkerClient) {
         self.accountID = accountID
-        self.email = email
+        self.email = email.lowercased()
         self.store = store
         self.worker = worker
     }
@@ -49,9 +49,20 @@ public struct Handover: Sendable {
             } else if enabled, snooze.due > now().addingTimeInterval(Self.soon) {
                 let job = UUID().uuidString
                 try store.setSnoozeJob(accountID, snooze.thread, job)
-                _ = try await worker.put(WorkerJob(id: job, account: email, kind: .snooze, due: snooze.due,
-                                                   thread: snooze.thread))
+                do {
+                    _ = try await worker.put(WorkerJob(id: job, account: email, kind: .snooze, due: snooze.due,
+                                                       thread: snooze.thread))
+                } catch let error where Self.refused(error) {
+                    try store.setSnoozeJob(accountID, snooze.thread, nil)
+                }
             }
+        }
+    }
+
+    private static func refused(_ error: any Error) -> Bool {
+        switch error as? WorkerError {
+        case .unknownAccount, .http(400): true
+        default: false
         }
     }
 
@@ -64,8 +75,13 @@ public struct Handover: Sendable {
                 _ = try await worker.cancel(job)
                 return try store.takeBack(draft.id)
             }
-            status = try await worker.put(WorkerJob(id: job, account: email, kind: .send, due: due, draft: remote,
-                                                    message: message, rfcMessageID: draft.rfcMessageID))
+            do {
+                status = try await worker.put(WorkerJob(id: job, account: email, kind: .send, due: due, draft: remote,
+                                                        message: message, rfcMessageID: draft.rfcMessageID))
+            } catch let error where Self.refused(error) {
+                // A clear no: the worker does not have it, so this Mac sends it.
+                return try store.takeBack(draft.id)
+            }
         }
         switch status!.state {
         case .done: try store.sent(draft.id)

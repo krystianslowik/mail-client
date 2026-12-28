@@ -182,6 +182,35 @@ struct WorkerTests {
         #expect(s.gmail.mail["m1"]?.labels.contains("INBOX") == false)
     }
 
+    @Test func aRefusedHandOverIsSentByTheMacOnce() async throws {
+        let s = try await Setup()
+        s.wire.service = WorkerService(store: s.jobs, secret: Setup.secret, accounts: [:])
+        let draft = try s.later()
+        try await s.engine.sync()
+        #expect(try s.store.draft(draft.id)?.workerJob == nil)
+        s.pass(2)
+        try await s.engine.sync()
+        try await s.engine.sync()
+        #expect(s.gmail.sent.count == 1)
+    }
+
+    @Test func aSilentWorkerCanBeTakenBackFromWithoutSending() async throws {
+        let s = try await Setup()
+        let draft = try s.later()
+        try await s.engine.sync()
+        s.wire.down = true
+        s.pass(2)
+        try s.store.reclaim(draft.id)
+        try await s.engine.sync()
+        #expect(s.gmail.sent.isEmpty)
+        #expect(try s.store.draft(draft.id)?.state == .editing)
+        // When it comes back it is told not to.
+        s.wire.down = false
+        try await s.engine.sync()
+        await s.work()
+        #expect(s.gmail.sent.isEmpty)
+    }
+
     @Test func onlyTheSecretOpensTheWorker() async throws {
         let s = try await Setup()
         let stranger = try #require(WorkerClient(address: "https://worker.example", secret: "x", transport: s.wire))
