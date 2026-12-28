@@ -52,6 +52,8 @@ struct English: Strings {
     let draft = "Draft"
     let loadingBody = "Loading…"
     let imagesBlocked = "Remote images are blocked."
+    let viewAsText = "Show as text"
+    let viewOriginal = "Show original"
     let showImages = "Show here"
 
     let bodyFailed = "Could not download the message. Check the connection."
@@ -91,6 +93,13 @@ struct English: Strings {
     func moved(to name: String, _ count: Int) -> String { "Moved to \(name): \(count)" }
     func added(_ name: String, _ count: Int) -> String { "Added \(name): \(count)" }
     func removed(_ name: String, _ count: Int) -> String { "Removed \(name): \(count)" }
+    func openMailAs(_ mode: ReadingMode) -> String {
+        switch mode {
+        case .auto: "Open mail as: Auto"
+        case .html: "Open mail as: HTML"
+        case .text: "Open mail as: Text"
+        }
+    }
     func goTo(_ title: String) -> String { "Go to \(title)" }
     func searchFor(_ query: String) -> String { "Search mail: \(query)" }
     func create(_ name: String) -> String { "Create “\(name)”" }

@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // English unless chosen otherwise; `--lang pl` overrides for one run.
                 let chosen = arguments.firstIndex(of: "--lang").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
                 model.language = Language(rawValue: chosen ?? UserDefaults.standard.string(forKey: "language") ?? "") ?? .en
+                model.reading = ReadingMode(rawValue: UserDefaults.standard.string(forKey: "reading") ?? "") ?? .auto
                 let controller = AppController(model: model, demo: demo)
                 controller.onLanguage = { [weak self, weak controller] in
                     if let controller { self?.buildMenu(controller) }

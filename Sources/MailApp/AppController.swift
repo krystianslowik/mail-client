@@ -174,6 +174,8 @@ final class AppController: NSObject, NSWindowDelegate {
         case .saveLanguage(let language):
             if !demo { UserDefaults.standard.set(language.rawValue, forKey: "language") }
             onLanguage()
+        case .saveReading(let mode):
+            if !demo { UserDefaults.standard.set(mode.rawValue, forKey: "reading") }
         case .createLabel(let name, let kind, let accountIDs):
             createLabel(name: name, kind: kind, accountIDs: accountIDs)
         case .loadBodies(let accountID, let messageIDs):

@@ -42,6 +42,10 @@ enum Snapshot {
             try? $0.store.setNeedsLogin("prywatne", true)
             $0.reload()
         },
+        Scenario(name: "newsletter-text") {
+            $0.reading = .text
+            $0.open(ThreadKey("prywatne", "t6"), byUser: false)
+        },
         Scenario(name: "pl-main", language: .pl),
         Scenario(name: "pl-small", size: NSSize(width: 760, height: 520), language: .pl),
         Scenario(name: "pl-commands", setup: { $0.show(.commands) }, language: .pl),

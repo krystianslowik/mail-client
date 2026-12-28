@@ -6,6 +6,8 @@
 
 Albo jako aplikacja: `./scripts/bundle.sh && open build/mail-client.app --args --demo`. Zrzuty: `design/app/`.
 
+Interfejs jest po angielsku. Język i sposób otwierania maili zmienia się w ⌘K; `--lang pl` ustawia język na jedno uruchomienie.
+
 ## Skróty
 
 J/K lub strzałki, Enter, E archiwizuj, V folder, L etykiety, X zaznacz (też ⌘klik), O rozwiń wątek, Z cofnij, / szukaj, ⌘K polecenia, [ pasek boczny, ⌘R odśwież, Esc.

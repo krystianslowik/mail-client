@@ -52,6 +52,8 @@ struct Polish: Strings {
     let draft = "Szkic"
     let loadingBody = "Pobieram treść…"
     let imagesBlocked = "Zdalne obrazki są zablokowane."
+    let viewAsText = "Pokaż jako tekst"
+    let viewOriginal = "Pokaż oryginał"
     let showImages = "Pokaż tutaj"
 
     let bodyFailed = "Nie mogę pobrać treści. Sprawdź połączenie."
@@ -91,6 +93,13 @@ struct Polish: Strings {
     func moved(to name: String, _ count: Int) -> String { "Przeniesiono do \(name): \(count)" }
     func added(_ name: String, _ count: Int) -> String { "Dodano \(name): \(count)" }
     func removed(_ name: String, _ count: Int) -> String { "Usunięto \(name): \(count)" }
+    func openMailAs(_ mode: ReadingMode) -> String {
+        switch mode {
+        case .auto: "Otwieraj maile jako: Auto"
+        case .html: "Otwieraj maile jako: HTML"
+        case .text: "Otwieraj maile jako: Tekst"
+        }
+    }
     func goTo(_ title: String) -> String { "Przejdź do: \(title)" }
     func searchFor(_ query: String) -> String { "Szukaj w poczcie: \(query)" }
     func create(_ name: String) -> String { "Utwórz „\(name)”" }

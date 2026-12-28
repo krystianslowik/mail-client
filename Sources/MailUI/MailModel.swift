@@ -19,6 +19,7 @@ public enum Effect: Equatable, Sendable {
     case addAccount
     /// Remember it and rebuild what holds text outside the window.
     case saveLanguage(Language)
+    case saveReading(ReadingMode)
     /// Create the label in Gmail for these accounts, then call `apply(name:)`.
     case createLabel(name: String, kind: LabelKind, accountIDs: [String])
     case open(URL)
@@ -48,6 +49,7 @@ public final class MailModel {
     private let actions: MailActions
     public var language: Language = .en
     public var text: any Strings { language.strings }
+    public var reading: ReadingMode = .auto
     public let now: () -> Date
     public var onChange: () -> Void = {}
     public var onEffect: (Effect) -> Void = { _ in }
@@ -499,6 +501,12 @@ public final class MailModel {
         list.append((OverlayRow(title: text.allAccountsCommand), { self.select(account: nil) }))
         for account in accounts {
             list.append((OverlayRow(title: text.accountCommand(displayName(account))), { self.select(account: account.id) }))
+        }
+        for mode in ReadingMode.allCases where mode != reading {
+            list.append((OverlayRow(title: text.openMailAs(mode)), {
+                self.reading = mode
+                self.onEffect(.saveReading(mode))
+            }))
         }
         // Each in its own words, so the way back is readable.
         for other in Language.allCases where other != language {

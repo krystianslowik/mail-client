@@ -15,6 +15,8 @@ final class ThreadPaneView: NSView {
         var narrow: Bool
         var inset: CGFloat
         var language: Language
+        var reading: ReadingMode
+        var views: [String: Bool]
     }
 
     private let model: MailModel
@@ -24,6 +26,8 @@ final class ThreadPaneView: NSView {
     private var toolbarRight: [NSView] = []
     private var signature: Signature?
     private var showImages: Set<String> = []
+    /// Messages switched by hand to HTML (true) or text (false).
+    private var chosenViews: [String: Bool] = [:]
     private(set) var htmlViews: [String: HTMLView] = [:]
     var compact = false
     /// Too little room for key caps; the shortcuts are listed in ⌘K.
@@ -74,12 +78,13 @@ final class ThreadPaneView: NSView {
             thread: thread, items: model.threadItems, images: showImages, problem: model.problem,
             folders: thread.map(model.folders) ?? [], labels: thread.map(model.labelNames) ?? [],
             marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset,
-            language: model.language)
+            language: model.language, reading: model.reading, views: chosenViews)
         guard next != signature else { return }
         let sameThread = next.thread?.key == signature?.thread?.key
         signature = next
         if !sameThread {
             showImages = []
+            chosenViews = [:]
             htmlViews = [:]
         }
         updateToolbar(thread)
@@ -221,12 +226,15 @@ final class ThreadPaneView: NSView {
         guard expanded else { return }
 
         let body = Column()
-        let html = message.bodyHTML ?? ""
-        let lower = html.lowercased()
-        let rich = ["<img", "<table", "<a "].contains { lower.contains($0) }
+        var content = model.body(of: message, asHTML: chosenViews[message.id])
+        // Without the content rules no HTML is rendered.
+        if case .html = content, !HTMLView.isAvailable { content = .text(message.bodyText ?? "") }
+        var isHTML = false
+        if case .html = content { isHTML = true }
         // Designed mail gets the full column width.
-        body.insets = NSEdgeInsets(top: 2, left: rich && HTMLView.isAvailable ? 0 : 44, bottom: 20, right: 0)
-        if rich && HTMLView.isAvailable {
+        body.insets = NSEdgeInsets(top: 2, left: isHTML ? 0 : 44, bottom: 20, right: 0)
+        switch content {
+        case .html(let html):
             let images = showImages.contains(message.id)
             let cacheKey = "\(message.id)|\(images)"
             let view = htmlViews[cacheKey] ?? HTMLView(html: html, images: images)
@@ -239,16 +247,35 @@ final class ThreadPaneView: NSView {
             view.onLink = onLink
             htmlViews[cacheKey] = view
             body.add(view)
-            if !images && lower.contains("<img") {
+            if !images && html.range(of: "<img", options: .caseInsensitive) != nil {
                 body.add(imagesRow(message.id), gap: 10)
             }
-        } else if let text = message.bodyText {
+        case .text(let text):
             body.add(Paragraph.make(text.trimmingCharacters(in: .whitespacesAndNewlines), size: 15, lineSpacing: 5))
-        } else {
+        case .loading:
             body.add(Paragraph.make(model.text.loadingBody, size: 13, color: Theme.ink2))
+        }
+        if !(message.bodyHTML ?? "").isEmpty && HTMLView.isAvailable {
+            body.add(viewSwitch(message.id, toHTML: !isHTML), gap: 8)
         }
         for attachment in message.attachments { body.add(chip(attachment), gap: 12) }
         column.add(body)
+    }
+
+    /// Small and dimmed: the other view of this one message.
+    private func viewSwitch(_ id: String, toHTML: Bool) -> Fixed {
+        let title = toHTML ? model.text.viewOriginal : model.text.viewAsText
+        let width = Draw.width(title, Theme.font(11)) + 2
+        let row = Fixed.make(18)
+        let button = Canvas(label: title, action: { [weak self] in
+            self?.chosenViews[id] = toHTML
+            self?.update()
+        }) { bounds in
+            Draw.text(title, in: bounds, font: Theme.font(11), color: Theme.ink2)
+        }
+        button.frame = NSRect(x: 0, y: 0, width: width, height: 18)
+        row.addSubview(button)
+        return row
     }
 
     private func imagesRow(_ id: String) -> Fixed {

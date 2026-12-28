@@ -47,7 +47,7 @@ enum MIME {
         var message = Message(
             id: raw.id, threadID: raw.threadId ?? raw.id,
             date: Date(timeIntervalSince1970: (Double(raw.internalDate ?? "") ?? 0) / 1000),
-            subject: header("Subject"), snippet: unescapeHTML(raw.snippet ?? ""),
+            subject: header("Subject"), snippet: HTMLText.unescape(raw.snippet ?? ""),
             labelIDs: Set(raw.labelIds ?? []), participants: participants,
             messageIDHeader: header("Message-ID"), references: header("References"),
             listID: header("List-Id"), listUnsubscribe: header("List-Unsubscribe"))
@@ -74,7 +74,7 @@ enum MIME {
             if type == "text/plain" { plain.append(text) } else { html.append(text) }
         }
         message.bodyHTML = html.isEmpty ? nil : html.joined(separator: "\n")
-        message.bodyText = plain.isEmpty ? stripHTML(message.bodyHTML ?? "") : plain.joined(separator: "\n")
+        message.bodyText = plain.isEmpty ? HTMLText.plain(message.bodyHTML ?? "") : plain.joined(separator: "\n")
         return message
     }
 
@@ -157,18 +157,5 @@ enum MIME {
             }
         }
         return data
-    }
-
-    /// For search and previews only. Never used to render mail.
-    static func stripHTML(_ html: String) -> String {
-        var text = html.replacingOccurrences(of: "(?is)<(script|style)[^>]*>.*?</\\1>", with: " ", options: .regularExpression)
-        text = text.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
-        return unescapeHTML(text).replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespaces)
-    }
-
-    static func unescapeHTML(_ text: String) -> String {
-        [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")]
-            .reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
     }
 }

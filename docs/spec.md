@@ -16,6 +16,11 @@ Bez AI: newsletter po `List-Unsubscribe`, firma po domenie, internal gdy wszyscy
 
 "Śmieci" nigdy nie są kasowane: poza inbox, przegląd raz w tygodniu.
 
+## Czytanie i języki
+
+- Domyślnie Auto: mail z formatowaniem jako HTML, mail bez formatowania jako tekst rysowany natywnie. W razie wątpliwości HTML. Tryb globalny (Auto, HTML, Tekst) w ⌘K, pojedynczą wiadomość można przełączyć pod treścią.
+- Interfejs po angielsku, polski do wyboru. Kolejny język: plik w `Sources/MailUI/Languages/` i wpis w `Language`.
+
 ## Edytor i MCP
 - Lokalny serwer MCP w aplikacji: czytanie wątków, tworzenie i edycja draftów. Nie ma narzędzia "wyślij".
 - Draft w lokalnej bazie z numerem wersji, synchronizacja do Gmaila w tle.

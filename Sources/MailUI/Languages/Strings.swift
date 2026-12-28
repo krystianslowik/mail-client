@@ -53,6 +53,8 @@ public protocol Strings: Sendable {
     var draft: String { get }
     var loadingBody: String { get }
     var imagesBlocked: String { get }
+    var viewAsText: String { get }
+    var viewOriginal: String { get }
     var showImages: String { get }
 
     var bodyFailed: String { get }
@@ -92,6 +94,7 @@ public protocol Strings: Sendable {
     func moved(to name: String, _ count: Int) -> String
     func added(_ name: String, _ count: Int) -> String
     func removed(_ name: String, _ count: Int) -> String
+    func openMailAs(_ mode: ReadingMode) -> String
     func goTo(_ title: String) -> String
     func searchFor(_ query: String) -> String
     func create(_ name: String) -> String
