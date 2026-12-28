@@ -2,13 +2,14 @@ import AppKit
 import MailCore
 import MailUI
 
-final class ThreadListView: NSView, NSTextFieldDelegate {
+/// The list is a table, so only the rows on screen exist as views and are reused when scrolling.
+final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     private let model: MailModel
     private let header = Canvas()
-    private let scroller = Scroller()
+    private let scroller = NSScrollView()
+    private let table = NSTableView()
     let searchField = NSTextField()
     private var headerButtons: [NSView] = []
-    private var rows: [ThreadKey: NSView] = [:]
     private var lastCursor: ThreadKey?
     /// Set by the root view when the window buttons sit above this column.
     var leadingInset: CGFloat = 0
@@ -29,6 +30,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate {
         searchField.font = Theme.font(13)
         searchField.delegate = self
         searchField.setAccessibilityLabel("Szukaj")
+        setUpTable()
         addSubview(header)
         addSubview(searchField)
         addSubview(scroller)
@@ -56,6 +58,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate {
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 56)
         searchField.frame = NSRect(x: titleInset + 22, y: 19, width: max(0, bounds.width - titleInset - 110), height: 18)
         scroller.frame = NSRect(x: 0, y: 56, width: bounds.width, height: max(0, bounds.height - 56))
+        table.tableColumns[0].width = scroller.contentSize.width
         layoutHeaderButtons()
     }
 
@@ -106,80 +109,143 @@ final class ThreadListView: NSView, NSTextFieldDelegate {
         }
     }
 
-    /// Moving the cursor or marking repaints rows; only a different list rebuilds them.
-    private struct ListContent: Equatable {
-        var threads: [ThreadSummary]
-        var times: [String]
-        var status: String?
-        var empty: String
-        var limit: Int
-        var tints: [Int]
+    // MARK: Rows
+
+    private enum Row: Equatable {
+        case status(String)
+        case thread(ThreadSummary, time: String, slot: Int)
+        case empty(String)
+        case more
     }
 
-    private var content: ListContent?
-    /// Rows survive a change of the list, so archiving one thread builds no others.
-    private var built: [ThreadKey: (thread: ThreadSummary, time: String, slot: Int, view: Fixed)] = [:]
+    private var rows: [Row] = []
 
+    private func setUpTable() {
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("thread"))
+        column.resizingMask = .autoresizingMask
+        table.addTableColumn(column)
+        table.headerView = nil
+        table.style = .plain
+        table.backgroundColor = .clear
+        table.intercellSpacing = .zero
+        table.selectionHighlightStyle = .none
+        table.refusesFirstResponder = true
+        table.dataSource = self
+        table.delegate = self
+        table.target = self
+        table.action = #selector(clickedRow)
+        table.setAccessibilityLabel("Wątki")
+        scroller.documentView = table
+        scroller.drawsBackground = false
+        scroller.hasVerticalScroller = true
+        scroller.autohidesScrollers = true
+        scroller.automaticallyAdjustsContentInsets = false
+        scroller.contentInsets = NSEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
+        keepOverlay()
+        // AppKit switches back to wide scroll bars when the system setting changes.
+        NotificationCenter.default.addObserver(self, selector: #selector(keepOverlay),
+                                               name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
+    }
+
+    @objc private func keepOverlay() { scroller.scrollerStyle = .overlay }
+
+    /// Moving the cursor or marking repaints rows; only a different list reloads the table.
     private func updateRows() {
-        let next = ListContent(threads: model.threads, times: model.threads.map { model.time($0.date) },
-                               status: model.syncStatus, empty: model.emptyText, limit: model.limit,
-                               tints: model.accounts.map(\.slot))
-        if next == content {
-            rows.values.forEach { $0.needsDisplay = true }
+        var next: [Row] = []
+        if let status = model.syncStatus { next.append(.status(status)) }
+        next += model.threads.map { .thread($0, time: model.time($0.date), slot: model.tint($0.accountID)) }
+        if model.threads.isEmpty {
+            next.append(.empty(model.emptyText))
+        } else if model.threads.count >= model.limit {
+            next.append(.more)
+        }
+        if next == rows {
+            table.enumerateAvailableRowViews { view, _ in view.subviews.forEach { $0.needsDisplay = true } }
         } else {
-            content = next
-            rebuildRows()
+            rows = next
+            table.reloadData()
         }
         if model.cursor != lastCursor {
             lastCursor = model.cursor
-            if let cursor = model.cursor, let row = rows[cursor] { scroller.reveal(row) }
+            if let index = rows.firstIndex(where: { if case .thread(let t, _, _) = $0 { t.key == model.cursor } else { false } }) {
+                table.scrollRowToVisible(index)
+                // The first row keeps the space above it.
+                if index == 0 { scroller.contentView.scroll(to: NSPoint(x: 0, y: -10)) }
+            }
         }
     }
 
-    private func rebuildRows() {
-        let column = scroller.column
-        column.removeAll()
-        column.insets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
-        rows = [:]
-        if let status = model.syncStatus { column.add(Paragraph.make(status, size: 12, color: Theme.ink2), gap: 0) }
-        let kept = built
-        built = [:]
-        for thread in model.threads {
-            let time = model.time(thread.date), slot = model.tint(thread.accountID)
-            let row: Fixed
-            if let old = kept[thread.key], old.thread == thread, old.time == time, old.slot == slot {
-                row = old.view
-                row.needsDisplay = true
-            } else {
-                row = makeRow(thread)
-            }
-            built[thread.key] = (thread, time, slot, row)
-            rows[thread.key] = row
-            column.add(row, gap: rows.count == 1 && model.syncStatus == nil ? 0 : 4)
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        switch rows[row] {
+        case .thread: 84
+        case .more: 40
+        case .status, .empty: 36
         }
-        if model.threads.isEmpty {
-            column.add(Paragraph.make(model.emptyText, size: 13, color: Theme.ink2), gap: 6)
-        } else if model.threads.count >= model.limit {
-            let more = Fixed.make(32, label: "Pokaż więcej", action: { [model] in model.showMore() }) { bounds in
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let identifier = NSUserInterfaceItemIdentifier("row")
+        let view = tableView.makeView(withIdentifier: identifier, owner: self) as? RowView ?? {
+            let view = RowView()
+            view.identifier = identifier
+            return view
+        }()
+        view.setAccessibilityElement(true)
+        view.setAccessibilityRole(.button)
+        view.press = { [weak self] in self?.activate(row) }
+        switch rows[row] {
+        case .thread(let thread, let time, let slot):
+            view.painter = painter(thread, time: time, slot: slot)
+            view.setAccessibilityLabel("\(sender(thread)), \(thread.subject)")
+        case .status(let text), .empty(let text):
+            view.painter = { bounds in
+                Draw.text(text, in: bounds.insetBy(dx: 20, dy: 0), font: Theme.font(12), color: Theme.ink2)
+            }
+            view.setAccessibilityRole(.staticText)
+            view.setAccessibilityLabel(text)
+        case .more:
+            view.painter = { bounds in
                 Draw.text("Pokaż więcej", in: bounds, font: Theme.font(12, .semibold), color: Theme.ink2, align: .center)
             }
-            column.add(more, gap: 8)
+            view.setAccessibilityLabel("Pokaż więcej")
         }
-        scroller.relayout()
+        view.needsDisplay = true
+        return view
     }
 
-    private func makeRow(_ thread: ThreadSummary) -> Fixed {
-        let time = model.time(thread.date)
-        let tint = Theme.tint(model.tint(thread.accountID))
-        let who = thread.participants == ["Ja"] ? "Ja" : (thread.messageCount > 1
-            ? thread.participants.joined(separator: ", ") : thread.from)
-        let initial = String((thread.participants.first { $0 != "Ja" } ?? "Ja").prefix(1)).uppercased()
-        let action: () -> Void = { [model] in
+    @objc private func clickedRow() { activate(table.clickedRow) }
+
+    private func activate(_ row: Int) {
+        guard rows.indices.contains(row) else { return }
+        switch rows[row] {
+        case .thread(let thread, _, _):
             if NSEvent.modifierFlags.contains(.command) { model.toggleMark(thread.key) } else { model.open(thread.key) }
+        case .more: model.showMore()
+        case .status, .empty: break
         }
-        return Fixed.make(80, label: "\(who), \(thread.subject)", action: action) { [model] bounds in
-            // Read at drawing time: the cursor moves without rebuilding the row.
+    }
+
+    private func sender(_ thread: ThreadSummary) -> String {
+        thread.participants == ["Ja"] ? "Ja" : (thread.messageCount > 1
+            ? thread.participants.joined(separator: ", ") : thread.from)
+    }
+
+    private func painter(_ thread: ThreadSummary, time: String, slot: Int) -> (NSRect) -> Void {
+        let tint = Theme.tint(slot), who = sender(thread)
+        let initial = String((thread.participants.first { $0 != "Ja" } ?? "Ja").prefix(1)).uppercased()
+        return { [model] row in
+            // Read at drawing time: the cursor moves without reloading the table.
             let current = thread.key == model.cursor, marked = model.marked.contains(thread.key)
+            // The row is the card, inset from the sides, and the gap under it.
+            let origin = NSPoint(x: 10, y: 0)
+            let bounds = NSRect(x: 0, y: 0, width: row.width - 20, height: 80)
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            let move = NSAffineTransform()
+            move.translateX(by: origin.x, yBy: origin.y)
+            move.concat()
             if current || marked { Draw.box(bounds, radius: 14, fill: Theme.f1) }
             if thread.unread { Draw.box(NSRect(x: 8, y: 25, width: 6, height: 6), radius: 3, fill: Theme.ink) }
             let avatar = NSRect(x: 26, y: 12, width: 32, height: 32)
@@ -208,5 +274,18 @@ final class ThreadListView: NSView, NSTextFieldDelegate {
             Draw.text(thread.snippet, in: NSRect(x: x, y: 51, width: right - x, height: 17),
                       font: Theme.font(12), color: Theme.ink2)
         }
+    }
+}
+
+/// One reused row: it draws what it is given and leaves clicks to the table.
+private final class RowView: NSView {
+    var painter: ((NSRect) -> Void)?
+    var press: () -> Void = {}
+
+    override var isFlipped: Bool { true }
+    override func draw(_ dirtyRect: NSRect) { painter?(bounds) }
+    override func accessibilityPerformPress() -> Bool {
+        press()
+        return true
     }
 }
