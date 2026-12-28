@@ -73,6 +73,7 @@ struct English: Strings {
     let demoText = "Run without --demo to add an account."
     let oauthMissing = "OAuth is not configured"
     let loginFailed = "Sign-in failed"
+    let loginDone = "You can close this tab and go back to the app."
 
     let menuAddAccount = "Add Account…"
     let menuHide = "Hide"

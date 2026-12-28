@@ -74,6 +74,8 @@ public protocol Strings: Sendable {
     var demoText: String { get }
     var oauthMissing: String { get }
     var loginFailed: String { get }
+    /// Shown in the browser after signing in.
+    var loginDone: String { get }
 
     var menuAddAccount: String { get }
     var menuHide: String { get }

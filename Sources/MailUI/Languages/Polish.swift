@@ -73,6 +73,7 @@ struct Polish: Strings {
     let demoText = "Uruchom bez --demo, żeby dodać konto."
     let oauthMissing = "Brak konfiguracji OAuth"
     let loginFailed = "Logowanie nieudane"
+    let loginDone = "Możesz zamknąć tę kartę i wrócić do aplikacji."
 
     let menuAddAccount = "Dodaj konto…"
     let menuHide = "Ukryj"

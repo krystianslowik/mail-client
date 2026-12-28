@@ -56,7 +56,7 @@ case "login":
     open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
     open.arguments = [attempt.url.absoluteString]
     try? open.run()
-    let granted = try await oauth.exchange(redirect: listener.waitForRedirect(), for: attempt)
+    let granted = try await oauth.exchange(redirect: listener.waitForRedirect(done: "You can close this tab."), for: attempt)
     struct Once: AccessTokenProvider {
         let token: String
         func accessToken() async throws -> String { token }

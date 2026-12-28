@@ -69,8 +69,9 @@ public enum HTMLText {
     }
 
     private static let plainTags: Set<String> = ["html", "head", "meta", "title", "body", "div", "p", "br", "span", "wbr"]
-    private static let formatting = ["font-weight", "font-style", "font-size", "font-family", "text-decoration",
-                                     "text-align", "color", "background", "border"]
+    /// Styles that change nothing in a text view. Any other one counts as formatting.
+    private static let harmlessStyles: Set<String> = ["word-wrap", "overflow-wrap", "word-break", "line-break",
+                                                      "-webkit-line-break", "-webkit-nbsp-mode"]
 
     /// Whether drawing the mail as text would lose something. When unsure, it would.
     public static func isFormatted(_ html: String) -> Bool {
@@ -86,8 +87,26 @@ public enum HTMLText {
             if !plainTags.contains(name) { return true }
             let attributes = tag.dropFirst(name.count)
             if attributes.contains("bgcolor") || attributes.contains("align=") { return true }
-            if attributes.contains("style=") && formatting.contains(where: attributes.contains) { return true }
+            if attributes.range(of: "(^|\\s)hidden(\\s|=|/|$)", options: .regularExpression) != nil { return true }
+            if attributes.contains("style") && !harmless(String(attributes)) { return true }
         }
         return false
+    }
+
+    /// Whether every quoted style attribute holds only harmless properties.
+    private static func harmless(_ attributes: String) -> Bool {
+        var rest = Substring(attributes)
+        while let found = rest.range(of: "(^|\\s)style\\s*=\\s*", options: .regularExpression) {
+            rest = rest[found.upperBound...]
+            guard let quote = rest.first, quote == "\"" || quote == "'" else { return false }
+            rest = rest.dropFirst()
+            guard let end = rest.firstIndex(of: quote) else { return false }
+            for declaration in rest[..<end].split(separator: ";") {
+                let name = declaration.prefix { $0 != ":" }.trimmingCharacters(in: .whitespaces)
+                if !name.isEmpty && !harmlessStyles.contains(name) { return false }
+            }
+            rest = rest[rest.index(after: end)...]
+        }
+        return true
     }
 }

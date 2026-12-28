@@ -9,6 +9,7 @@ struct ReadingTests {
         #"<div dir="ltr">Cześć,<div><br></div><div>do jutra</div></div>"#,
         #"<html><head><meta charset="utf-8"></head><body style="word-wrap: break-word;"><p>Ok</p></body></html>"#,
         #"<!-- <table> --><div><span>tak</span><br></div>"#,
+        #"<body style="overflow-wrap: break-word; -webkit-nbsp-mode: space; line-break: after-white-space;"><div>ok</div></body>"#,
     ])
     func unformatted(_ html: String) {
         #expect(!HTMLText.isFormatted(html))
@@ -22,6 +23,10 @@ struct ReadingTests {
         #"<div class="gmail_quote"><blockquote>wcześniej</blockquote></div>"#,
         #"<table width="600"><tr><td>Newsletter</td></tr></table>"#,
         "<div>urwane <b",
+        "<div style=\"white-space:pre-wrap\">a\nb</div>",
+        #"<div style='display:none'>zajawka</div>"#,
+        "<div hidden>zajawka</div>",
+        "<div style=color:red>bez cudzysłowu</div>",
     ])
     func formatted(_ html: String) {
         #expect(HTMLText.isFormatted(html))

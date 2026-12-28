@@ -41,7 +41,7 @@ public final class LoopbackListener: @unchecked Sendable {
     deinit { close(descriptor) }
 
     /// Blocks until the browser calls /callback. Other requests get 404.
-    public func waitForRedirect(timeout: TimeInterval = 300) throws -> [String: String] {
+    public func waitForRedirect(done: String, timeout: TimeInterval = 300) throws -> [String: String] {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             var ready = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
@@ -61,14 +61,14 @@ public final class LoopbackListener: @unchecked Sendable {
                 reply(client, "404 Not Found", "")
                 continue
             }
-            reply(client, "200 OK", "Mozesz zamknac te karte i wrocic do aplikacji.")
+            reply(client, "200 OK", done)
             return Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         }
         throw Failure(message: "timed out waiting for the browser")
     }
 
     private func reply(_ client: Int32, _ status: String, _ body: String) {
-        let response = "HTTP/1.1 \(status)\r\nContent-Type: text/plain\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+        let response = "HTTP/1.1 \(status)\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
         _ = response.withCString { send(client, $0, strlen($0), 0) }
     }
 }

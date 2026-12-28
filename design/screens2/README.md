@@ -1,6 +1,6 @@
 # Ustawienia i pozostałe ekrany
 
-Status: zaakceptowane. W aplikacji jest to, co ma w tytule "działa dziś"; reszta czeka na swój etap.
+Status: zaakceptowane. W aplikacji są Ogólne, Czytanie, Skróty i to, co ma w tytule "działa dziś"; reszta czeka na swój etap.
 
 `python3 gen.py && node shoot.js`. Siatka i pasek z `../sidebar` (B+C). Dane zmyślone.
 Nazwa pliku: U ustawienia, F pierwsze uruchomienie, R reguły, P pisanie, O odkładanie i wysyłka później,

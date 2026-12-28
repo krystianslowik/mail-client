@@ -39,7 +39,7 @@ struct ParsingTests {
 
     @Test func loopbackReturnsOnlyTheCallback() async throws {
         let listener = try LoopbackListener()
-        let waiting = Task.detached { try listener.waitForRedirect(timeout: 20) }
+        let waiting = Task.detached { try listener.waitForRedirect(done: "ok", timeout: 20) }
         let transport = URLSessionTransport()
         let base = "http://127.0.0.1:\(listener.port)"
         let other = try await transport.send(HTTPRequest(url: URL(string: base + "/favicon.ico")!))

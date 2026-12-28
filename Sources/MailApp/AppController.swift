@@ -265,13 +265,14 @@ final class AppController: NSObject, NSWindowDelegate {
             let path = (try? AppPaths().config.path) ?? "~/.config/mail-client/config.json"
             return alert(model.text.oauthMissing, model.text.createFile(path))
         }
+        let done = model.text.loginDone
         Task { [weak self] in
             guard let self else { return }
             do {
                 let listener = try LoopbackListener()
                 let attempt = oauth.authorizationRequest(redirectURI: listener.redirectURI)
                 NSWorkspace.shared.open(attempt.url)
-                let query = try await Task.detached { try listener.waitForRedirect() }.value
+                let query = try await Task.detached { try listener.waitForRedirect(done: done) }.value
                 let granted = try await oauth.exchange(redirect: query, for: attempt)
                 let profile = try await GmailClient(transport: transport, tokens: OneToken(token: granted.access)).profile()
                 let id = profile.emailAddress.lowercased()
