@@ -88,7 +88,15 @@ final class ThreadPaneView: NSView {
             marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset,
             language: model.language, reading: model.reading, views: chosenViews,
             writing: model.composer != nil, hasDraft: model.currentDraft != nil)
+        let opening = composer.isHidden
         composer.update()
+        // The message being answered stays in sight above the reply.
+        if opening && !composer.isHidden {
+            DispatchQueue.main.async { [weak self] in
+                self?.layoutSubtreeIfNeeded()
+                self?.scroller.scrollToBottom()
+            }
+        }
         needsLayout = true
         guard next != signature else { return }
         let sameThread = next.thread?.key == signature?.thread?.key

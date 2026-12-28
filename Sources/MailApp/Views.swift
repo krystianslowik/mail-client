@@ -182,6 +182,13 @@ final class Scroller: OverlayScrollView {
         column.needsLayout = true
     }
 
+    func scrollToBottom() {
+        relayout()
+        column.layoutSubtreeIfNeeded()
+        contentView.scroll(to: NSPoint(x: 0, y: max(0, column.frame.height - 60 - contentView.bounds.height)))
+        reflectScrolledClipView(contentView)
+    }
+
     func scrollToTop() {
         contentView.scroll(to: .zero)
         reflectScrolledClipView(contentView)

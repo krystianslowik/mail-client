@@ -107,7 +107,10 @@ final class AppController: NSObject, NSWindowDelegate {
             if let seconds = model.toast?.seconds {
                 toastTask = Task { [weak self] in
                     try? await Task.sleep(for: .seconds(seconds))
-                    if !Task.isCancelled { self?.model.dismissToast() }
+                    if Task.isCancelled { return }
+                    // Forgotten first, so the same countdown text still starts a new timer.
+                    self?.lastToast = nil
+                    self?.model.toastExpired()
                 }
             }
         }

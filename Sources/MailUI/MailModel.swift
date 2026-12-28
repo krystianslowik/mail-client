@@ -70,6 +70,7 @@ public final class MailModel {
     /// Stored mail being written, in the accounts on screen.
     private(set) var drafts: [Draft] = []
     var pendingSend: String?
+    var sendDue = Date.distantPast
     private var reportedFailures: Set<String> = []
     public let now: () -> Date
     public var onChange: () -> Void = {}

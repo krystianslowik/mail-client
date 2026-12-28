@@ -84,6 +84,15 @@ struct ComposerTests {
         #expect(try h.model.store.drafts().first?.state == .editing)
     }
 
+    @Test func theCountdownOutlivesItsTicks() throws {
+        let h = try Harness()
+        h.press("c")
+        h.model.edit(.to, "ala@example.com")
+        h.model.send()
+        h.model.toastExpired()
+        #expect(h.model.toast?.text == h.model.text.sendingIn(10) && h.model.toast?.canUndo == true)
+    }
+
     @Test func replyDraftComesBackWithItsThread() throws {
         let h = try Harness()
         h.model.open(ThreadKey("praca", "t1"), byUser: false)

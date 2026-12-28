@@ -255,11 +255,20 @@ extension MailModel {
             composer = nil
             if undoSeconds > 0 {
                 pendingSend = content.id
-                toast = Toast(text: text.sendingIn(undoSeconds), canUndo: true, seconds: Double(undoSeconds))
+                sendDue = due
+                toast = Toast(text: text.sendingIn(undoSeconds), canUndo: true, seconds: 1)
             }
         }
         onEffect(.sendDue(due))
         reload()
+    }
+
+    /// The toast's time is up: a countdown moves on, anything else goes away.
+    public func toastExpired() {
+        let left = Int(sendDue.timeIntervalSince(now()).rounded(.up))
+        guard pendingSend != nil, left > 0 else { return dismissToast() }
+        toast = Toast(text: text.sendingIn(left), canUndo: true, seconds: 1)
+        onChange()
     }
 
     /// True when a send was taken back.

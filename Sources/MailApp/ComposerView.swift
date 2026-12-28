@@ -90,15 +90,14 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         }
         isHidden = false
         let new = shown != composer.draft.id
-        if new {
-            shown = composer.draft.id
-            toField.stringValue = composer.to
-            ccField.stringValue = composer.cc
-            bccField.stringValue = composer.bcc
-            subjectField.stringValue = composer.subject
-            textView.string = composer.body
-            textView.undoManager?.removeAllActions()
+        shown = composer.draft.id
+        // Typed text already matches the model, so only changes made elsewhere are written back.
+        for (field, value) in [(toField, composer.to), (ccField, composer.cc), (bccField, composer.bcc),
+                               (subjectField, composer.subject)] where field.stringValue != value {
+            field.stringValue = value
         }
+        if textView.string != composer.body { textView.string = composer.body }
+        if new { textView.undoManager?.removeAllActions() }
         let next = Signature(id: composer.draft.id, account: composer.draft.accountID,
                              accounts: model.accounts.map(\.id), files: composer.draft.files,
                              problem: composer.problem, quoted: !composer.draft.quote.isEmpty, language: model.language)
