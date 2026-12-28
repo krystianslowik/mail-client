@@ -57,6 +57,7 @@ enum Snapshot {
             model.open(ThreadKey("praca", "t1"), byUser: false)
             model.reply()
             model.edit(.body, "Cześć Marta,\n\n30 dni to za mało, proponuję 60.")
+            model.reload() // typing does not repaint; here nobody typed
         },
         Scenario(name: "reply-small", size: NSSize(width: 760, height: 520)) { model in
             model.open(ThreadKey("praca", "t1"), byUser: false)
