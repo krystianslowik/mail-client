@@ -41,6 +41,7 @@ public struct Draft: Sendable, Equatable, Identifiable {
     public var version: Int = 1
     public var syncedVersion: Int = 0
     public var files: [File] = []
+    public var updated = Date()
 
     public init(id: String = UUID().uuidString, accountID: String, threadID: String? = nil, to: [Address] = [],
                 cc: [Address] = [], bcc: [Address] = [], subject: String = "", body: String = "", quote: String = "",

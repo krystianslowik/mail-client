@@ -3,7 +3,7 @@
 Kolejność: każdy krok osobnym commitem z zielonym CI.
 
 - [x] 1. Wysyłka i drafty w rdzeniu: MIME, outbox, dokładnie jedna wysyłka, fałszywy Gmail z "przyjął i padł"
-- [ ] 2. Edytor: nowa, odpowiedz, wszystkim, przekaż, autozapis, cofnij wysyłkę, załączniki
+- [x] 2. Edytor: nowa, odpowiedz, wszystkim, przekaż, autozapis, cofnij wysyłkę, załączniki
 - [ ] 3. Otwieranie załączników, powiadomienia, ustawienia (Konta, Foldery i etykiety, Pisanie, Dane lokalne), pierwsze uruchomienie
 - [ ] 4. Splity, reguły, próba na starej poczcie, "dlaczego tu jest" (źródło każdej zmiany)
 - [ ] 5. Warunki AI i przegląd (wynik tylko z zamkniętej listy, błąd idzie do przeglądu)

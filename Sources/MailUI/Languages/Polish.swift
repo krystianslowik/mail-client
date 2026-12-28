@@ -68,6 +68,35 @@ struct Polish: Strings {
     let viewOriginal = "Pokaż oryginał"
     let showImages = "Pokaż tutaj"
 
+    let newMessage = "Nowa wiadomość"
+    let reply = "Odpowiedz"
+    let replyAll = "Odpowiedz wszystkim"
+    let forward = "Przekaż"
+    let send = "Wyślij"
+    let attach = "Załącz"
+    let close = "Zamknij"
+    let discard = "Usuń szkic"
+    let fromLabel = "Od"
+    let toLabel = "Do"
+    let ccLabel = "DW"
+    let bccLabel = "UDW"
+    let subjectLabel = "Temat"
+    let noRecipient = "Dodaj adresata"
+    let tooLarge = "Załączniki do 25 MB"
+    let checkSent = "sprawdź Wysłane przed ponowieniem"
+    let editDraft = "Edytuj szkic"
+    let removeFile = "Usuń"
+    let quoteIncluded = "Cytat zostanie dołączony"
+    let menuUndo = "Cofnij"
+    let menuRedo = "Ponów"
+    func sendingIn(_ seconds: Int) -> String { "Wysyłam za \(seconds) s" }
+    func notSent(_ reason: String) -> String { "Nie wysłano: \(reason)" }
+    func badAddress(_ text: String) -> String { "To nie adres: \(text)" }
+    func wrote(date: String, name: String) -> String { "\(date), \(name) pisze:" }
+    func forwardHeader(from: String, date: String, subject: String, to: String) -> String {
+        "---------- Wiadomość przekazana ----------\nOd: \(from)\nData: \(date)\nTemat: \(subject)\nDo: \(to)"
+    }
+
     let bodyFailed = "Nie mogę pobrać treści. Sprawdź połączenie."
     let demoTitle = "Tryb demo"
     let demoText = "Uruchom bez --demo, żeby dodać konto."

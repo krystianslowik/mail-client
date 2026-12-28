@@ -74,7 +74,8 @@ public struct GmailClient: Sendable {
     func attachmentData(message: String, attachment: String) async throws -> Data {
         struct Body: Decodable { var data: String }
         let body: Body = try await get("/messages/\(message)/attachments/\(attachment)")
-        return Data(base64URL: body.data) ?? Data()
+        guard let data = Data(base64URL: body.data) else { throw GmailError.badRequest("attachment encoding") }
+        return data
     }
 
     func modify(_ id: String, add: [String], remove: [String]) async throws -> Set<String> {

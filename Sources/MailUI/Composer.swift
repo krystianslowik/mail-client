@@ -1,0 +1,278 @@
+import Foundation
+import MailCore
+
+/// The message being written in the window. The fields hold what was typed; the draft is what is stored.
+public struct Composer: Equatable, Sendable {
+    public enum Field: Sendable { case to, cc, bcc, subject, body }
+
+    public var draft: Draft
+    public var to: String
+    public var cc: String
+    public var bcc: String
+    public var subject: String
+    public var body: String
+    /// A reply sits under its thread; a new message is a window of its own.
+    public var inline: Bool
+    public var problem: String?
+
+    init(_ draft: Draft, inline: Bool) {
+        self.draft = draft
+        self.inline = inline
+        to = draft.to.map(\.written).joined(separator: ", ")
+        cc = draft.cc.map(\.written).joined(separator: ", ")
+        bcc = draft.bcc.map(\.written).joined(separator: ", ")
+        subject = draft.subject
+        body = draft.body
+    }
+
+    var content: Draft {
+        var draft = draft
+        draft.to = Address.list(from: to)
+        draft.cc = Address.list(from: cc)
+        draft.bcc = Address.list(from: bcc)
+        draft.subject = subject
+        draft.body = body
+        return draft
+    }
+}
+
+enum ReplyKind { case sender, all, forward }
+
+extension MailModel {
+    private var senderAccount: String? { scope ?? accounts.first?.id }
+
+    public func compose() {
+        guard let account = senderAccount else { return }
+        open(composer: Composer(Draft(accountID: account), inline: false))
+    }
+
+    public func reply() { answer(.sender) }
+    public func replyAll() { answer(.all) }
+    public func forward() { answer(.forward) }
+
+    private func answer(_ kind: ReplyKind) {
+        guard let thread = current, marked.isEmpty,
+              let message = messages.last(where: { !$0.labelIDs.contains("DRAFT") }) else { return }
+        if kind != .forward, let existing = localDraft(of: thread.key) { return editDraft(existing.id) }
+        let account = thread.accountID
+        func own(_ address: Address) -> Bool { isOwn(address, account) }
+        let from = message.participants[.from] ?? []
+        let original = message.participants[.to] ?? []
+        var to: [Address] = [], cc: [Address] = []
+        if kind != .forward {
+            // Answering one's own message goes to the same people again.
+            if from.first.map(own) == true { to = original }
+            else { to = message.participants[.replyTo] ?? from }
+            if kind == .all {
+                var seen = Set(to.map { $0.email.lowercased() })
+                cc = (original + (message.participants[.cc] ?? []))
+                    .filter { !own($0) && seen.insert($0.email.lowercased()).inserted }
+            }
+        }
+        let prefix = kind == .forward ? "Fwd: " : "Re: "
+        let subject = message.subject.lowercased().hasPrefix(prefix.lowercased()) ? message.subject : prefix + message.subject
+        let text = message.bodyText ?? HTMLText.plain(message.bodyHTML ?? "")
+        let body = (text.isEmpty ? message.snippet : text).trimmingCharacters(in: .whitespacesAndNewlines)
+        let date = self.text.fullDate(Calendar.current.component(.day, from: message.date),
+                                      Calendar.current.component(.month, from: message.date),
+                                      Calendar.current.component(.year, from: message.date))
+        var draft = Draft(accountID: account, to: to, cc: cc, subject: subject)
+        if kind == .forward {
+            let author = from.first?.written ?? ""
+            let recipients = original.map(\.written).joined(separator: ", ")
+            draft.quote = self.text.forwardHeader(from: author, date: date, subject: message.subject, to: recipients)
+                + "\n\n" + body
+        } else {
+            draft.threadID = thread.threadID
+            draft.inReplyTo = message.messageIDHeader
+            draft.references = [message.references, message.messageIDHeader]
+                .filter { !$0.isEmpty }.joined(separator: " ")
+            let author = from.first.map { $0.name.isEmpty ? $0.email : $0.name } ?? ""
+            draft.quote = self.text.wrote(date: date, name: author) + "\n"
+                + body.split(separator: "\n", omittingEmptySubsequences: false).map { "> " + $0 }.joined(separator: "\n")
+        }
+        var composer = Composer(draft, inline: kind != .forward)
+        if kind == .forward, !message.attachments.isEmpty {
+            // The draft must exist before its attachments can be added.
+            guard let saved = saved(composer.content) else { return }
+            composer.draft = saved
+            onEffect(.copyAttachments(draftID: saved.id, accountID: account, messageID: message.id))
+        }
+        open(composer: composer)
+    }
+
+    private func open(composer next: Composer) {
+        closeComposer()
+        overlay = nil
+        settings = nil
+        composer = next
+        if next.inline { threadInFront = true }
+        onChange()
+    }
+
+    /// The stored draft of a thread that is not on its way out.
+    func localDraft(of key: ThreadKey) -> Draft? {
+        drafts.first { $0.accountID == key.accountID && $0.threadID == key.threadID && $0.state != .sending }
+    }
+
+    public func editDraft(_ id: String) {
+        attempt {
+            guard var draft = try store.draft(id), draft.state != .sending else { return }
+            if draft.state == .queued {
+                guard try store.cancelSend(id) else { return }
+                draft = try store.draft(id) ?? draft
+            }
+            var next = Composer(draft, inline: !draft.inReplyTo.isEmpty && draft.threadID != nil)
+            next.problem = draft.error.map { text.notSent($0 == "unconfirmed" ? text.checkSent : $0) }
+            composer = next
+            settings = nil
+            overlay = nil
+        }
+        onChange()
+    }
+
+    /// The draft of the thread on screen, if it is waiting to be finished.
+    public var currentDraft: Draft? { current.flatMap { localDraft(of: $0.key) } }
+
+    /// A draft written elsewhere, shown in the thread.
+    public func editRemoteDraft(_ messageID: String) {
+        guard let cursor else { return }
+        onEffect(.importDraft(accountID: cursor.accountID, messageID: messageID))
+    }
+
+    /// A draft of Gmail's that has no local copy yet was fetched.
+    public func imported(_ draft: Draft) {
+        reload()
+        editDraft(draft.id)
+    }
+
+    private func saved(_ draft: Draft) -> Draft? {
+        var result: Draft?
+        attempt { result = try store.saveDraft(draft) }
+        return result
+    }
+
+    public func edit(_ field: Composer.Field, _ value: String) {
+        guard var next = composer else { return }
+        switch field {
+        case .to: next.to = value
+        case .cc: next.cc = value
+        case .bcc: next.bcc = value
+        case .subject: next.subject = value
+        case .body: next.body = value
+        }
+        next.problem = nil
+        // Saved as it is typed; a blank new message is not worth a row.
+        let content = next.content
+        if !content.isBlank || (try? store.draft(content.id)) != nil, let stored = saved(content) {
+            next.draft = stored
+        }
+        let repaint = composer?.problem != nil
+        composer = next
+        if repaint { onChange() }
+    }
+
+    public func setSender(_ accountID: String) {
+        guard var next = composer, next.draft.inReplyTo.isEmpty else { return }
+        next.draft.accountID = accountID
+        if (try? store.draft(next.draft.id)) != nil, let stored = saved(next.content) { next.draft = stored }
+        composer = next
+        onChange()
+    }
+
+    public func attach(filename: String, mimeType: String, data: Data) {
+        guard var next = composer, let stored = saved(next.content) else { return }
+        do {
+            try store.attach(stored.id, filename: filename, mimeType: mimeType, data: data)
+            next.problem = nil
+        } catch DraftError.tooLarge {
+            next.problem = text.tooLarge
+        } catch {
+            next.problem = text.databaseError("\(error)")
+        }
+        next.draft = (try? store.draft(stored.id)) ?? stored
+        composer = next
+        onChange()
+    }
+
+    public func detach(_ file: Int64) {
+        guard var next = composer else { return }
+        attempt {
+            try store.detach(next.draft.id, file: file)
+            next.draft = try store.draft(next.draft.id) ?? next.draft
+        }
+        composer = next
+        onChange()
+    }
+
+    /// Attachments arrived in the background.
+    public func draftFilesChanged(_ id: String) {
+        guard var next = composer, next.draft.id == id, let stored = try? store.draft(id) else { return reload() }
+        next.draft = stored
+        composer = next
+        reload()
+    }
+
+    /// Keeps what was written and leaves.
+    public func closeComposer() {
+        guard let current = composer else { return }
+        composer = nil
+        attempt {
+            if current.content.isBlank {
+                try store.discardDraft(current.draft.id)
+            } else if try store.draft(current.draft.id) != nil {
+                try store.saveDraft(current.content)
+            }
+        }
+        onEffect(.sync)
+        reload()
+    }
+
+    public func discardDraft() {
+        guard let current = composer else { return }
+        composer = nil
+        attempt { try store.discardDraft(current.draft.id) }
+        onEffect(.sync)
+        reload()
+    }
+
+    public func send() {
+        guard var next = composer else { return }
+        let content = next.content
+        if content.recipients.isEmpty {
+            next.problem = text.noRecipient
+        } else if let bad = content.recipients.first(where: { !$0.isValid }) {
+            next.problem = text.badAddress(bad.email)
+        }
+        guard next.problem == nil else {
+            composer = next
+            return onChange()
+        }
+        let due = now().addingTimeInterval(Double(undoSeconds))
+        attempt {
+            try store.saveDraft(content)
+            try store.queueSend(content.id, at: due)
+            composer = nil
+            if undoSeconds > 0 {
+                pendingSend = content.id
+                toast = Toast(text: text.sendingIn(undoSeconds), canUndo: true, seconds: Double(undoSeconds))
+            }
+        }
+        onEffect(.sendDue(due))
+        reload()
+    }
+
+    /// True when a send was taken back.
+    func undoSend() -> Bool {
+        guard let id = pendingSend else { return false }
+        pendingSend = nil
+        toast = nil
+        guard (try? store.cancelSend(id)) == true else {
+            reload()
+            return true
+        }
+        reload()
+        editDraft(id)
+        return true
+    }
+}

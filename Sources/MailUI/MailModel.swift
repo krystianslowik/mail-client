@@ -27,6 +27,12 @@ public enum Effect: Equatable, Sendable {
     case saveReading(ReadingMode)
     /// Create the label in Gmail for these accounts, then call `apply(name:)`.
     case createLabel(name: String, kind: LabelKind, accountIDs: [String])
+    /// Sync again at this time: a message waits to be sent.
+    case sendDue(Date)
+    /// Fetch a draft written elsewhere, then call `imported`.
+    case importDraft(accountID: String, messageID: String)
+    /// Fetch the attachments of a forwarded message into the draft, then call `draftFilesChanged`.
+    case copyAttachments(draftID: String, accountID: String, messageID: String)
     case open(URL)
 }
 
@@ -45,6 +51,7 @@ public enum ThreadItem: Equatable, Sendable {
 public struct Toast: Equatable, Sendable {
     public var text: String
     public var canUndo: Bool
+    public var seconds: Double = 6
 }
 
 /// All state and keyboard behaviour of the window. No AppKit, so it is tested on Linux.
@@ -56,7 +63,14 @@ public final class MailModel {
     public var text: any Strings { language.strings }
     public var reading: ReadingMode = .auto
     /// Settings cover the list and the thread while this is set.
-    public private(set) var settings: SettingsSection?
+    public internal(set) var settings: SettingsSection?
+    public internal(set) var composer: Composer?
+    /// How long a sent message can still be taken back.
+    public var undoSeconds = 10
+    /// Stored mail being written, in the accounts on screen.
+    private(set) var drafts: [Draft] = []
+    var pendingSend: String?
+    private var reportedFailures: Set<String> = []
     public let now: () -> Date
     public var onChange: () -> Void = {}
     public var onEffect: (Effect) -> Void = { _ in }
@@ -66,15 +80,15 @@ public final class MailModel {
     public private(set) var mailbox: Mailbox = .inbox
     public private(set) var threads: [ThreadSummary] = []
     public private(set) var cursor: ThreadKey?
-    public private(set) var marked: Set<ThreadKey> = []
-    public private(set) var messages: [Message] = []
+    public internal(set) var marked: Set<ThreadKey> = []
+    public internal(set) var messages: [Message] = []
     private var expanded: [String: Bool] = [:]
     private var showAll = false
     public private(set) var search: String?
-    public private(set) var overlay: Overlay?
+    public internal(set) var overlay: Overlay?
     public private(set) var overlayQuery = ""
     public private(set) var overlayIndex = 0
-    public private(set) var toast: Toast?
+    public internal(set) var toast: Toast?
     public private(set) var problem: String?
     public private(set) var sidebarVisible = true
     /// Too narrow for a sidebar column: it opens as a drawer over the window instead.
@@ -85,7 +99,7 @@ public final class MailModel {
     private var showAllLabels = false
     private var found: (query: String, threads: [ThreadSummary])?
     /// In a narrow window only one of list and thread is visible.
-    public private(set) var threadInFront = false
+    public internal(set) var threadInFront = false
     public private(set) var limit = 50
     private var lastChanges: [LabelChange] = []
     private var cursorBeforeAction: ThreadKey?
@@ -111,6 +125,7 @@ public final class MailModel {
             for account in accounts { labels[account.id] = try store.labels(account.id) }
             unreadByLabel = try store.unreadCountsByLabel(accountID: scope)
             unreadInbox = try store.unreadThreadCount(accountID: scope)
+            drafts = try store.drafts(accountID: scope)
             if let search, !search.trimmingCharacters(in: .whitespaces).isEmpty {
                 if let found, found.query == search {
                     threads = found.threads
@@ -119,12 +134,18 @@ public final class MailModel {
                 }
             } else {
                 threads = try store.threads(mailbox, accountID: scope, limit: limit)
+                if mailbox == .drafts { addLocalDrafts() }
             }
             marked.formIntersection(threads.map(\.key))
             if !threads.contains(where: { $0.key == cursor }) {
                 setCursor(threads.isEmpty ? nil : threads[min(index, threads.count - 1)].key)
             } else {
                 try loadMessages()
+            }
+            let failed = drafts.filter { $0.state == .failed && !reportedFailures.contains($0.id) }
+            if let first = failed.first {
+                reportedFailures.formUnion(failed.map(\.id))
+                toast = Toast(text: text.notSent(first.subject.isEmpty ? text.noSubject : first.subject), canUndo: false)
             }
             if try !store.takePushFailures().isEmpty {
                 toast = Toast(text: text.pushRejected, canUndo: false)
@@ -133,12 +154,29 @@ public final class MailModel {
         onChange()
     }
 
-    private func attempt(_ work: () throws -> Void) {
+    /// Drafts that Gmail does not know yet have no thread of their own to be listed by.
+    private func addLocalDrafts() {
+        let listed = Set(threads.map(\.key))
+        for draft in drafts {
+            let key = ThreadKey(draft.accountID, draft.threadID ?? "draft:\(draft.id)")
+            guard !listed.contains(key) else { continue }
+            let people = draft.recipients.map { $0.name.isEmpty ? $0.email : $0.name }.joined(separator: ", ")
+            threads.append(ThreadSummary(accountID: draft.accountID, threadID: key.threadID, subject: draft.subject,
+                                         snippet: String(draft.body.prefix(120)), from: people, date: draft.updated,
+                                         messageCount: 1, unread: false, participants: people.isEmpty ? [] : [people],
+                                         labelIDs: ["DRAFT"]))
+        }
+        threads.sort { $0.date > $1.date }
+    }
+
+    func attempt(_ work: () throws -> Void) {
         do { try work() } catch { problem = text.databaseError("\(error)") }
     }
 
     private func setCursor(_ key: ThreadKey?) {
         if key != cursor {
+            // A reply belongs to its thread; what was typed is already saved.
+            if composer?.inline == true { composer = nil }
             expanded = [:]
             showAll = false
         }
@@ -147,7 +185,9 @@ public final class MailModel {
     }
 
     private func loadMessages() throws {
-        messages = try cursor.map { try store.thread($0) } ?? []
+        // A draft with a local copy is shown as that, not as a message.
+        let own = Set(drafts.compactMap(\.gmailMessageID))
+        messages = try cursor.map { try store.thread($0).filter { !own.contains($0.id) } } ?? []
         // Unread state at the moment of opening decides what starts expanded.
         for (index, message) in messages.enumerated() where expanded[message.id] == nil {
             expanded[message.id] = index == messages.count - 1 || message.labelIDs.contains("UNREAD")
@@ -174,6 +214,13 @@ public final class MailModel {
         setCursor(key)
         threadInFront = true
         if byUser, current?.unread == true { onEffect(.markReadLater(key)) }
+        if byUser, let draft = localDraft(of: key) ?? drafts.first(where: { "draft:\($0.id)" == key.threadID }) {
+            return editDraft(draft.id)
+        }
+        // A draft written elsewhere is fetched before it can be edited.
+        if byUser, mailbox == .drafts, let message = messages.last(where: { $0.labelIDs.contains("DRAFT") }) {
+            onEffect(.importDraft(accountID: key.accountID, messageID: message.id))
+        }
         onChange()
     }
 
@@ -196,12 +243,14 @@ public final class MailModel {
     }
 
     public func go(to box: Mailbox) {
+        closeComposer()
         mailbox = box
         show()
     }
 
     /// nil shows all accounts together. A signed-out account still shows its downloaded mail.
     public func select(account id: String?) {
+        closeComposer()
         scope = id
         show()
     }
@@ -275,6 +324,7 @@ public final class MailModel {
     }
 
     public func back() {
+        if composer?.inline == true { closeComposer() }
         threadInFront = false
         onChange()
     }
@@ -319,6 +369,7 @@ public final class MailModel {
     // MARK: Settings
 
     public func showSettings(_ section: SettingsSection = .general) {
+        closeComposer()
         settings = section
         overlay = nil
         onChange()
@@ -345,6 +396,7 @@ public final class MailModel {
     // MARK: Search
 
     public func startSearch(_ text: String = "") {
+        closeComposer()
         search = text
         overlay = nil
         threadInFront = false
@@ -385,6 +437,7 @@ public final class MailModel {
             let changes = try work(targets)
             guard !changes.isEmpty else { return }
             lastChanges = changes
+            pendingSend = nil
             cursorBeforeAction = cursor
             toast = Toast(text: text(targets.count), canUndo: true)
             marked = []
@@ -398,6 +451,7 @@ public final class MailModel {
     }
 
     public func undo() {
+        if undoSend() { return }
         guard !lastChanges.isEmpty else { return }
         attempt { try store.revert(lastChanges) }
         lastChanges = []
@@ -409,6 +463,7 @@ public final class MailModel {
 
     public func dismissToast() {
         toast = nil
+        pendingSend = nil
         onChange()
     }
 
@@ -515,6 +570,10 @@ public final class MailModel {
     private var commandList: [(OverlayRow, () -> Void)] {
         let text = text
         var list: [(OverlayRow, () -> Void)] = [
+            (OverlayRow(title: text.newMessage, shortcut: "C"), { self.compose() }),
+            (OverlayRow(title: text.reply, shortcut: "R"), { self.reply() }),
+            (OverlayRow(title: text.replyAll, shortcut: "A"), { self.replyAll() }),
+            (OverlayRow(title: text.forward, shortcut: "F"), { self.forward() }),
             (OverlayRow(title: text.archive, shortcut: "E"), { self.archive() }),
             (OverlayRow(title: text.moveToFolder + "…", shortcut: "V"), { self.show(.folders) }),
             (OverlayRow(title: text.labels + "…", shortcut: "L"), { self.show(.labels) }),
@@ -591,6 +650,19 @@ public final class MailModel {
     /// Returns false when the key is not ours. While a text field is edited pass `typing`.
     @discardableResult
     public func handle(_ key: Key, command: Bool = false, typing: Bool = false) -> Bool {
+        // While something is being written, mail keys do nothing.
+        if composer != nil {
+            if command {
+                guard key == .enter else { return false }
+                send()
+                return true
+            }
+            if key == .escape {
+                closeComposer()
+                return true
+            }
+            return !typing
+        }
         if command {
             switch key {
             case .character("k"):
@@ -633,6 +705,10 @@ public final class MailModel {
         case .character("j"), .down: move(1)
         case .character("k"), .up: move(-1)
         case .enter: if let cursor { open(cursor) }
+        case .character("c"): compose()
+        case .character("r"): reply()
+        case .character("a"): replyAll()
+        case .character("f"): forward()
         case .character("e"): archive()
         case .character("v"): show(.folders)
         case .character("l"): show(.labels)

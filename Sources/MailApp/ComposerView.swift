@@ -1,0 +1,282 @@
+import AppKit
+import MailCore
+import MailUI
+import UniformTypeIdentifiers
+
+/// The message being written. One instance sits under the thread for a reply, one in a window of
+/// its own for a new message. The text fields live as long as the view, so a sync never takes the
+/// focus away.
+final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
+    private struct Signature: Equatable {
+        var id: String
+        var account: String
+        var accounts: [String]
+        var files: [Draft.File]
+        var problem: String?
+        var quoted: Bool
+        var language: Language
+    }
+
+    private let model: MailModel
+    private let inline: Bool
+    private let toField = NSTextField()
+    private let ccField = NSTextField()
+    private let bccField = NSTextField()
+    private let subjectField = NSTextField()
+    private let textScroll = OverlayScrollView(frame: .zero)
+    private let textView = NSTextView(frame: .zero)
+    private var chrome: [NSView] = []
+    private var signature: Signature?
+    private var shown: String?
+    private(set) var controls: [NSView] = []
+    /// Where the labelled rows start, and the rows themselves with their labels.
+    private var rows: [(label: String, y: CGFloat)] = []
+
+    override var isFlipped: Bool { true }
+
+    init(model: MailModel, inline: Bool) {
+        self.model = model
+        self.inline = inline
+        super.init(frame: .zero)
+        for field in [toField, ccField, bccField, subjectField] {
+            field.isBordered = false
+            field.drawsBackground = false
+            field.focusRingType = .none
+            field.font = Theme.font(13)
+            field.textColor = Theme.ink
+            field.usesSingleLineMode = true
+            field.cell?.isScrollable = true
+            field.delegate = self
+            addSubview(field)
+        }
+        toField.nextKeyView = ccField
+        ccField.nextKeyView = bccField
+        bccField.nextKeyView = subjectField
+        subjectField.nextKeyView = textView
+        textView.isRichText = false
+        textView.allowsUndo = true
+        textView.drawsBackground = false
+        textView.font = Theme.font(15)
+        textView.textColor = Theme.ink
+        textView.insertionPointColor = Theme.ink
+        textView.isVerticallyResizable = true
+        textView.autoresizingMask = .width
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.lineFragmentPadding = 0
+        textView.delegate = self
+        textScroll.documentView = textView
+        addSubview(textScroll)
+        isHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func controlTextDidChange(_ notification: Notification) {
+        guard let field = notification.object as? NSTextField else { return }
+        let which: Composer.Field = field === toField ? .to : field === ccField ? .cc : field === bccField ? .bcc : .subject
+        model.edit(which, field.stringValue)
+    }
+
+    func textDidChange(_ notification: Notification) {
+        model.edit(.body, textView.string)
+    }
+
+    func update() {
+        guard let composer = model.composer, composer.inline == inline else {
+            isHidden = true
+            shown = nil
+            signature = nil
+            return
+        }
+        isHidden = false
+        let new = shown != composer.draft.id
+        if new {
+            shown = composer.draft.id
+            toField.stringValue = composer.to
+            ccField.stringValue = composer.cc
+            bccField.stringValue = composer.bcc
+            subjectField.stringValue = composer.subject
+            textView.string = composer.body
+            textView.undoManager?.removeAllActions()
+        }
+        let next = Signature(id: composer.draft.id, account: composer.draft.accountID,
+                             accounts: model.accounts.map(\.id), files: composer.draft.files,
+                             problem: composer.problem, quoted: !composer.draft.quote.isEmpty, language: model.language)
+        if next != signature {
+            signature = next
+            rebuild(composer)
+        }
+        needsLayout = true
+        needsDisplay = true
+        if new { window?.makeFirstResponder(composer.to.isEmpty ? toField : textView) }
+    }
+
+    private func rebuild(_ composer: Composer) {
+        chrome.forEach { $0.removeFromSuperview() }
+        chrome = []
+        controls = []
+        let text = model.text
+        for (field, label) in [(toField, text.toLabel), (ccField, text.ccLabel), (bccField, text.bccLabel),
+                               (subjectField, text.subjectLabel)] {
+            field.setAccessibilityLabel(label)
+        }
+        textView.setAccessibilityLabel(text.newMessage)
+
+        // A reply stays in its thread's account; a new message can leave from any.
+        if composer.draft.inReplyTo.isEmpty && !inline && model.accounts.count > 1 {
+            let ids = model.accounts.map(\.id)
+            let picker = Segmented.make(model.accounts.map(model.displayName),
+                                        selected: ids.firstIndex(of: composer.draft.accountID) ?? 0) { [model] index in
+                model.setSender(ids[index])
+            }
+            add(picker, name: "from")
+        }
+        for file in composer.draft.files { add(chip(file), name: "file") }
+        if !composer.draft.quote.isEmpty {
+            let note = text.quoteIncluded
+            add(Canvas.drawing { bounds in
+                Draw.text(note, in: bounds, font: Theme.font(12), color: Theme.ink2)
+            }, name: "quote")
+        }
+        if let problem = composer.problem {
+            add(Canvas.drawing { bounds in
+                Draw.text(problem, in: bounds, font: Theme.font(12, .semibold), color: Theme.ink)
+            }, name: "problem")
+        }
+        let attach = Buttons.make(text.attach, symbol: "paperclip", kind: .quiet) { [weak self] in self?.pickFiles() }
+        let discard = Buttons.make(text.discard, kind: .quiet) { [model] in model.discardDraft() }
+        let close = Buttons.make(text.close, key: "Esc", kind: .quiet) { [model] in model.closeComposer() }
+        let send = Buttons.make(text.send, key: "⌘↩", kind: .main) { [model] in model.send() }
+        for (view, name) in [(attach, "attach"), (discard, "discard"), (close, "close"), (send, "send")] {
+            add(view, name: name)
+            controls.append(view)
+        }
+    }
+
+    private var named: [(name: String, view: NSView)] { chrome.map { ($0.identifier?.rawValue ?? "", $0) } }
+
+    private func add(_ view: NSView, name: String) {
+        view.identifier = NSUserInterfaceItemIdentifier(name)
+        addSubview(view)
+        chrome.append(view)
+    }
+
+    private func chip(_ file: Draft.File) -> Canvas {
+        let size = ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file)
+        let title = "\(file.filename) · \(size)"
+        let width = min(Draw.width(title, Theme.font(12)), 240)
+        let chip = Canvas(label: "\(model.text.removeFile): \(file.filename)", action: { [model] in model.detach(file.id) }) { bounds in
+            Draw.box(bounds, radius: 7, fill: Theme.f1)
+            Draw.text(title, in: NSRect(x: 9, y: 0, width: width, height: bounds.height), font: Theme.font(12), color: Theme.ink)
+            Draw.symbol("xmark", in: NSRect(x: bounds.width - 20, y: 0, width: 12, height: bounds.height), size: 9, color: Theme.ink2)
+        }
+        chip.frame.size = NSSize(width: width + 32, height: 24)
+        return chip
+    }
+
+    override func layout() {
+        super.layout()
+        guard let composer = model.composer, composer.inline == inline else { return }
+        let side: CGFloat = 20
+        let width = max(0, bounds.width - 2 * side)
+        let text = model.text
+        rows = []
+        var y: CGFloat = inline ? 8 : 48
+        func row(_ label: String, _ view: NSView?, height: CGFloat = 36) {
+            rows.append((label, y))
+            if let view {
+                let inset: CGFloat = view is NSTextField ? (height - 18) / 2 : (height - view.frame.height) / 2
+                view.frame = NSRect(x: side + 60, y: y + inset,
+                                    width: view is NSTextField ? width - 60 : view.frame.width,
+                                    height: view is NSTextField ? 18 : view.frame.height)
+            }
+            y += height
+        }
+        let picker = named.first { $0.name == "from" }?.view
+        if let picker { row(text.fromLabel, picker) }
+        let showCopies = !inline || !composer.cc.isEmpty
+        row(text.toLabel, toField)
+        if showCopies { row(text.ccLabel, ccField) }
+        if !inline {
+            row(text.bccLabel, bccField)
+            row(text.subjectLabel, subjectField)
+        }
+        ccField.isHidden = !showCopies
+        bccField.isHidden = inline
+        subjectField.isHidden = inline
+
+        var bottom = bounds.height - 40
+        let buttons = Dictionary(named.map { ($0.name, $0.view) }, uniquingKeysWith: { a, _ in a })
+        var x = side - 8
+        for name in ["attach", "discard"] {
+            guard let button = buttons[name] else { continue }
+            button.frame.origin = NSPoint(x: x, y: bottom)
+            x += button.frame.width + 6
+        }
+        var right = bounds.width - side
+        for name in ["send", "close"] {
+            guard let button = buttons[name] else { continue }
+            right -= button.frame.width
+            button.frame.origin = NSPoint(x: right, y: bottom)
+            right -= 6
+        }
+        for name in ["problem", "quote"] {
+            guard let view = buttons[name] else { continue }
+            bottom -= 22
+            view.frame = NSRect(x: side, y: bottom, width: width, height: 18)
+        }
+        let files = named.filter { $0.name == "file" }.map(\.view)
+        if !files.isEmpty {
+            var fileX = side, lines: CGFloat = 1
+            for file in files {
+                if fileX + file.frame.width > side + width && fileX > side {
+                    fileX = side
+                    lines += 1
+                }
+                file.frame.origin = NSPoint(x: fileX, y: (lines - 1) * 28)
+                fileX += file.frame.width + 6
+            }
+            bottom -= lines * 28 + 4
+            for file in files { file.frame.origin.y += bottom }
+        }
+        textScroll.frame = NSRect(x: side, y: y + 10, width: width, height: max(40, bottom - y - 18))
+        textView.frame.size.width = textScroll.contentSize.width
+        textView.minSize = NSSize(width: 0, height: textScroll.contentSize.height)
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if inline {
+            Theme.line.setFill()
+            NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
+        } else {
+            Draw.text(model.text.newMessage, in: NSRect(x: 20, y: 12, width: bounds.width - 40, height: 24),
+                      font: Theme.font(15, .semibold), color: Theme.ink)
+        }
+        for row in rows {
+            Draw.text(row.label, in: NSRect(x: 20, y: row.y, width: 56, height: 36), font: Theme.font(12), color: Theme.ink2)
+            Theme.line.setFill()
+            NSRect(x: 20, y: row.y + 35, width: bounds.width - 40, height: 1).fill()
+        }
+    }
+
+    private func pickFiles() {
+        guard let window else { return }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let self else { return }
+            for url in panel.urls {
+                // Checked before reading, so a huge file is not loaded just to be refused.
+                let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                guard size <= MailStore.attachmentLimit, let data = try? Data(contentsOf: url) else {
+                    self.model.reportProblem(self.model.text.tooLarge)
+                    continue
+                }
+                let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+                self.model.attach(filename: url.lastPathComponent, mimeType: type, data: data)
+            }
+        }
+    }
+}

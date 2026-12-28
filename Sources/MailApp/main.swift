@@ -66,6 +66,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ])
         // Without these the standard shortcuts do not work in text fields.
         submenu(text.menuEdit, [
+            item(text.menuUndo, Selector(("undo:")), "z"),
+            item(text.menuRedo, Selector(("redo:")), "Z"),
+            .separator(),
             item(text.menuCut, #selector(NSText.cut(_:)), "x"),
             item(text.menuCopy, #selector(NSText.copy(_:)), "c"),
             item(text.menuPaste, #selector(NSText.paste(_:)), "v"),

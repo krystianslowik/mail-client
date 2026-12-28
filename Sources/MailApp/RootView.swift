@@ -15,6 +15,14 @@ final class RootView: NSView {
         bounds.fill()
     }
     let overlay: OverlayView
+    let newMessage: ComposerView
+    private let newMessageScrim = Canvas.drawing { bounds in
+        Theme.scrim.setFill()
+        bounds.fill(using: .sourceOver)
+    }
+    private let newMessagePanel = Canvas.drawing { bounds in
+        Draw.box(bounds, radius: 16, fill: Theme.page)
+    }
     private let toast = Canvas()
     private var toastButton: NSView?
     private var toastShown: Toast?
@@ -34,6 +42,7 @@ final class RootView: NSView {
         pane = ThreadPaneView(model: model)
         settings = SettingsView(model: model)
         overlay = OverlayView(model: model)
+        newMessage = ComposerView(model: model, inline: false)
         super.init(frame: .zero)
         card.painter = { bounds in
             Draw.box(bounds, radius: 10, fill: Theme.line)
@@ -45,6 +54,11 @@ final class RootView: NSView {
         // Hidden until there is something to say: an empty view would still take clicks.
         toast.isHidden = true
         addSubview(toast)
+        newMessageScrim.action = { [model] in model.closeComposer() }
+        newMessagePanel.action = {} // clicks inside do not close it
+        newMessagePanel.addSubview(newMessage)
+        addSubview(newMessageScrim)
+        addSubview(newMessagePanel)
         addSubview(overlay)
     }
 
@@ -67,6 +81,7 @@ final class RootView: NSView {
         list.update()
         pane.update()
         settings.update()
+        newMessage.update()
         overlay.update()
         updateToast()
         needsDisplay = true
@@ -144,6 +159,15 @@ final class RootView: NSView {
             settings.frame = NSRect(x: 0, y: 0, width: width, height: height)
         }
         overlay.frame = bounds
+        let writing = model.composer?.inline == false
+        newMessageScrim.isHidden = !writing
+        newMessagePanel.isHidden = !writing
+        newMessageScrim.frame = bounds
+        let panel = NSSize(width: min(640, bounds.width - 32), height: min(580, bounds.height - 32))
+        newMessagePanel.frame = NSRect(x: (bounds.width - panel.width) / 2, y: (bounds.height - panel.height) / 2,
+                                       width: panel.width, height: panel.height)
+        newMessage.frame = newMessagePanel.bounds
+        newMessage.needsLayout = true
         // Over the list, clear of the rail and its settings button.
         toast.frame = NSRect(x: card.frame.minX + 12, y: bounds.height - 68, width: 340, height: 48)
     }

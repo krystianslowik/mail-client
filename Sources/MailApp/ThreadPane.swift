@@ -17,11 +17,14 @@ final class ThreadPaneView: NSView {
         var language: Language
         var reading: ReadingMode
         var views: [String: Bool]
+        var writing: Bool
+        var hasDraft: Bool
     }
 
     private let model: MailModel
     private let toolbar = Canvas()
     private let scroller = Scroller()
+    let composer: ComposerView
     private var toolbarLeft: [NSView] = []
     private var toolbarRight: [NSView] = []
     private var signature: Signature?
@@ -41,9 +44,11 @@ final class ThreadPaneView: NSView {
 
     init(model: MailModel) {
         self.model = model
+        composer = ComposerView(model: model, inline: true)
         super.init(frame: .zero)
         addSubview(toolbar)
         addSubview(scroller)
+        addSubview(composer)
         toolbar.painter = { bounds in
             Theme.line.setFill()
             NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill()
@@ -58,7 +63,10 @@ final class ThreadPaneView: NSView {
     override func layout() {
         super.layout()
         toolbar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 56)
-        scroller.frame = NSRect(x: 0, y: 56, width: bounds.width, height: max(0, bounds.height - 56))
+        // A reply takes the lower part; the thread stays readable above it.
+        let reply = composer.isHidden ? 0 : min(360, max(230, bounds.height * 0.46))
+        scroller.frame = NSRect(x: 0, y: 56, width: bounds.width, height: max(0, bounds.height - 56 - reply))
+        composer.frame = NSRect(x: 0, y: bounds.height - reply, width: bounds.width, height: reply)
         var x = leadingInset + 16
         for view in toolbarLeft {
             view.frame.origin = NSPoint(x: x, y: 14)
@@ -78,7 +86,10 @@ final class ThreadPaneView: NSView {
             thread: thread, items: model.threadItems, images: showImages, problem: model.problem,
             folders: thread.map(model.folders) ?? [], labels: thread.map(model.labelNames) ?? [],
             marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset,
-            language: model.language, reading: model.reading, views: chosenViews)
+            language: model.language, reading: model.reading, views: chosenViews,
+            writing: model.composer != nil, hasDraft: model.currentDraft != nil)
+        composer.update()
+        needsLayout = true
         guard next != signature else { return }
         let sameThread = next.thread?.key == signature?.thread?.key
         signature = next
@@ -149,6 +160,7 @@ final class ThreadPaneView: NSView {
                 }
                 gap = 0
             }
+            if !state.writing { column.add(answerRow(hasDraft: state.hasDraft), gap: 4) }
         } else {
             column.add(Paragraph.make(model.emptyText, size: 24, weight: .semibold), gap: 120)
             if let problem = state.problem { column.add(note(problem), gap: 10) }
@@ -259,7 +271,42 @@ final class ThreadPaneView: NSView {
             body.add(viewSwitch(message.id, toHTML: !isHTML), gap: 8)
         }
         for attachment in message.attachments { body.add(chip(attachment), gap: 12) }
+        if draft {
+            let row = Fixed.make(28)
+            let edit = Buttons.make(model.text.editDraft, symbol: "square.and.pencil") { [model] in
+                model.editRemoteDraft(message.id)
+            }
+            row.addSubview(edit)
+            body.add(row, gap: 12)
+        }
         column.add(body)
+    }
+
+    private func answerRow(hasDraft: Bool) -> Fixed {
+        let row = Fixed.drawing(28) { _ in }
+        var buttons: [Fixed] = []
+        if hasDraft {
+            buttons.append(Buttons.make(model.text.editDraft, key: narrow ? nil : "R", symbol: "square.and.pencil") { [model] in
+                model.reply()
+            })
+        } else {
+            buttons.append(Buttons.make(model.text.reply, key: narrow ? nil : "R", symbol: "arrowshape.turn.up.left") { [model] in
+                model.reply()
+            })
+            buttons.append(Buttons.make(model.text.replyAll, key: narrow ? nil : "A", symbol: "arrowshape.turn.up.left.2") { [model] in
+                model.replyAll()
+            })
+        }
+        buttons.append(Buttons.make(model.text.forward, key: narrow ? nil : "F", symbol: "arrowshape.turn.up.right") { [model] in
+            model.forward()
+        })
+        var x: CGFloat = 0
+        for button in buttons {
+            button.frame.origin = NSPoint(x: x, y: 0)
+            x += button.frame.width + 6
+            row.addSubview(button)
+        }
+        return row
     }
 
     /// Small and dimmed: the other view of this one message.

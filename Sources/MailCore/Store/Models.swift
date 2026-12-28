@@ -124,6 +124,20 @@ public struct ThreadSummary: Sendable, Equatable {
     /// First names in order of appearance.
     public var participants: [String]
     public var labelIDs: Set<String>
+
+    public init(accountID: String, threadID: String, subject: String, snippet: String, from: String, date: Date,
+                messageCount: Int, unread: Bool, participants: [String], labelIDs: Set<String>) {
+        self.accountID = accountID
+        self.threadID = threadID
+        self.subject = subject
+        self.snippet = snippet
+        self.from = from
+        self.date = date
+        self.messageCount = messageCount
+        self.unread = unread
+        self.participants = participants
+        self.labelIDs = labelIDs
+    }
 }
 
 public struct ThreadKey: Hashable, Sendable {

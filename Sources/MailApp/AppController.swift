@@ -92,7 +92,7 @@ final class AppController: NSObject, NSWindowDelegate {
 
     private func render() {
         root.update()
-        if model.overlay == nil {
+        if model.overlay == nil && model.composer == nil {
             if model.search != nil, model.settings == nil, model.cursor == nil || model.search == "" {
                 if window.firstResponder !== root.list.searchField.currentEditor() {
                     window.makeFirstResponder(root.list.searchField)
@@ -104,9 +104,9 @@ final class AppController: NSObject, NSWindowDelegate {
         if model.toast != lastToast {
             lastToast = model.toast
             toastTask?.cancel()
-            if model.toast != nil {
+            if let seconds = model.toast?.seconds {
                 toastTask = Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(6))
+                    try? await Task.sleep(for: .seconds(seconds))
                     if !Task.isCancelled { self?.model.dismissToast() }
                 }
             }
@@ -178,8 +178,36 @@ final class AppController: NSObject, NSWindowDelegate {
             if !demo { UserDefaults.standard.set(mode.rawValue, forKey: "reading") }
         case .createLabel(let name, let kind, let accountIDs):
             createLabel(name: name, kind: kind, accountIDs: accountIDs)
+        case .sendDue(let date):
+            guard !demo else { return }
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow) + 0.2))
+                self?.syncAll()
+            }
+        case .importDraft(let accountID, let messageID):
+            guard !demo else { return }
+            fetch { [weak self] in
+                if let draft = try await self?.engine(accountID).importDraft(messageID: messageID) {
+                    self?.model.imported(draft)
+                }
+            }
+        case .copyAttachments(let draftID, let accountID, let messageID):
+            guard !demo else { return }
+            fetch { [weak self] in
+                try await self?.engine(accountID).copyAttachments(of: messageID, to: draftID)
+                self?.model.draftFilesChanged(draftID)
+            }
         case .loadBodies(let accountID, let messageIDs):
             loadBodies(accountID: accountID, messageIDs: messageIDs)
+        }
+    }
+
+    /// Something asked for by the user that needs Gmail.
+    private func fetch(_ work: @escaping () async throws -> Void) {
+        Task { [weak self] in
+            do { try await work() } catch {
+                if let self { model.reportProblem(model.text.bodyFailed) }
+            }
         }
     }
 

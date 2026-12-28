@@ -68,6 +68,35 @@ struct English: Strings {
     let viewOriginal = "Show original"
     let showImages = "Show here"
 
+    let newMessage = "New message"
+    let reply = "Reply"
+    let replyAll = "Reply all"
+    let forward = "Forward"
+    let send = "Send"
+    let attach = "Attach"
+    let close = "Close"
+    let discard = "Discard"
+    let fromLabel = "From"
+    let toLabel = "To"
+    let ccLabel = "Cc"
+    let bccLabel = "Bcc"
+    let subjectLabel = "Subject"
+    let noRecipient = "Add a recipient"
+    let tooLarge = "Attachments are limited to 25 MB"
+    let checkSent = "check Sent before sending again"
+    let editDraft = "Edit draft"
+    let removeFile = "Remove"
+    let quoteIncluded = "Quoted text is included below"
+    let menuUndo = "Undo"
+    let menuRedo = "Redo"
+    func sendingIn(_ seconds: Int) -> String { "Sending in \(seconds) s" }
+    func notSent(_ reason: String) -> String { "Not sent: \(reason)" }
+    func badAddress(_ text: String) -> String { "Not an address: \(text)" }
+    func wrote(date: String, name: String) -> String { "On \(date), \(name) wrote:" }
+    func forwardHeader(from: String, date: String, subject: String, to: String) -> String {
+        "---------- Forwarded message ----------\nFrom: \(from)\nDate: \(date)\nSubject: \(subject)\nTo: \(to)"
+    }
+
     let bodyFailed = "Could not download the message. Check the connection."
     let demoTitle = "Demo mode"
     let demoText = "Run without --demo to add an account."

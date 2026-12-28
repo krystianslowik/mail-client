@@ -12,6 +12,8 @@ Interfejs jest po angielsku. Język i sposób otwierania maili zmienia się w �
 
 J/K lub strzałki, Enter, E archiwizuj, V folder, L etykiety, X zaznacz (też ⌘klik), O rozwiń wątek, Z cofnij, / szukaj, ⌘K polecenia, [ pasek boczny, ⌘R odśwież, ⌘, ustawienia, Esc.
 
+Pisanie: C nowa, R odpowiedz, A wszystkim, F przekaż, ⌘↩ wyślij, Esc zamyka i zostawia szkic. Z w ciągu 10 s cofa wysyłkę. Jeśli zamkniesz aplikację w tym czasie, mail wyjdzie po następnym uruchomieniu.
+
 Etykietę zmieniasz w folder prawym klikiem na pasku bocznym.
 
 ## Prawdziwa poczta (macOS 14+, Swift 6)

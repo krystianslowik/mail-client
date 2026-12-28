@@ -98,7 +98,8 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         headerButtons.forEach { $0.removeFromSuperview() }
         headerButtons = searching
             ? [Buttons.make(model.text.cancel, kind: .quiet) { [model] in model.closeSearch() }]
-            : [Buttons.icon("magnifyingglass", label: "\(model.text.searchMail) (/)") { [model] in model.startSearch() }]
+            : [Buttons.icon("magnifyingglass", label: "\(model.text.searchMail) (/)") { [model] in model.startSearch() },
+               Buttons.icon("square.and.pencil", label: "\(model.text.newMessage) (C)") { [model] in model.compose() }]
         headerButtons.forEach { header.addSubview($0) }
         sidebarButton?.removeFromSuperview()
         sidebarButton = nil

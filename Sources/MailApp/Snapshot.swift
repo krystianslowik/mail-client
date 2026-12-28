@@ -42,6 +42,31 @@ enum Snapshot {
             try? $0.store.setNeedsLogin("prywatne", true)
             $0.reload()
         },
+        Scenario(name: "compose") { model in
+            model.compose()
+            model.edit(.to, "Marta Zielińska <marta@example.com>")
+            model.edit(.subject, "Umowa, wersja 3")
+            model.edit(.body, "Cześć Marta,\n\nw załączniku wersja z 60 dniami wypowiedzenia.\n\nPozdrawiam")
+            model.attach(filename: "umowa-v3.pdf", mimeType: "application/pdf", data: Data(count: 180_000))
+        },
+        Scenario(name: "compose-small", size: NSSize(width: 760, height: 520)) { model in
+            model.compose()
+            model.send()
+        },
+        Scenario(name: "reply", dark: true) { model in
+            model.open(ThreadKey("praca", "t1"), byUser: false)
+            model.reply()
+            model.edit(.body, "Cześć Marta,\n\n30 dni to za mało, proponuję 60.")
+        },
+        Scenario(name: "reply-small", size: NSSize(width: 760, height: 520)) { model in
+            model.open(ThreadKey("praca", "t1"), byUser: false)
+            model.replyAll()
+        },
+        Scenario(name: "sending") { model in
+            model.compose()
+            model.edit(.to, "marta@example.com")
+            model.send()
+        },
         Scenario(name: "newsletter-text") {
             $0.reading = .text
             $0.open(ThreadKey("prywatne", "t6"), byUser: false)
@@ -102,6 +127,10 @@ enum Snapshot {
         }
         print("snapshot \(name) window-buttons \(controller.windowButtons.map(describe)) card \(describe(root.list.superview!)) list \(Int(root.list.frame.width))")
         guard controller.model.overlay == nil, let frameView = root.superview else { return }
+        if controller.model.composer?.inline == false {
+            check(root.newMessage.controls, in: frameView, name: name, describe: describe)
+            return
+        }
         for scroll in scrollViews(in: root) where scroll.scrollerStyle != .overlay {
             print("snapshot \(name) SCROLLER-FAIL legacy at \(describe(scroll))")
         }
@@ -113,8 +142,15 @@ enum Snapshot {
         if !controller.model.drawerOpen {
             if !root.list.isHidden { controls += root.list.headerControls }
             if !root.pane.isHidden { controls += root.pane.toolbarControls }
+            if !root.pane.isHidden && !root.pane.composer.isHidden { controls += root.pane.composer.controls }
             if !root.settings.isHidden { controls += root.settings.headerControls }
         }
+        check(controls, in: frameView, name: name, describe: describe)
+        // Last: it rebuilds the toolbar, which the checks above measure.
+        if name == "main" { click(controller) }
+    }
+
+    private static func check(_ controls: [NSView], in frameView: NSView, name: String, describe: (NSView) -> String) {
         for control in controls where !control.isHidden {
             let centre = control.convert(NSPoint(x: control.bounds.midX, y: control.bounds.midY), to: nil)
             let hit = frameView.hitTest(centre)
@@ -123,8 +159,6 @@ enum Snapshot {
                 print("snapshot \(name) HIT-FAIL \(title) at \(describe(control)) got \(hit.map { String(describing: type(of: $0)) } ?? "nil")")
             }
         }
-        // Last: it rebuilds the toolbar, which the checks above measure.
-        if name == "main" { click(controller) }
     }
 
     private static func scrollViews(in view: NSView) -> [NSScrollView] {

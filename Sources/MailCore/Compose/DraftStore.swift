@@ -37,6 +37,7 @@ extension MailStore {
         draft.error = row["error"]
         draft.version = row["version"]
         draft.syncedVersion = row["synced_version"]
+        draft.updated = Date(timeIntervalSince1970: row["updated"])
         draft.files = try Row.fetchAll(db, sql: """
             SELECT id, filename, mime_type, length(data) AS size FROM draft_attachment WHERE draft_id = ? ORDER BY id
             """, arguments: [draft.id]).map {

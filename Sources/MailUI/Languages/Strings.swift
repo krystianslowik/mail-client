@@ -69,6 +69,33 @@ public protocol Strings: Sendable {
     var viewOriginal: String { get }
     var showImages: String { get }
 
+    var newMessage: String { get }
+    var reply: String { get }
+    var replyAll: String { get }
+    var forward: String { get }
+    var send: String { get }
+    var attach: String { get }
+    var close: String { get }
+    var discard: String { get }
+    var fromLabel: String { get }
+    var toLabel: String { get }
+    var ccLabel: String { get }
+    var bccLabel: String { get }
+    var subjectLabel: String { get }
+    var noRecipient: String { get }
+    var tooLarge: String { get }
+    var checkSent: String { get }
+    var editDraft: String { get }
+    var removeFile: String { get }
+    var quoteIncluded: String { get }
+    var menuUndo: String { get }
+    var menuRedo: String { get }
+    func sendingIn(_ seconds: Int) -> String
+    func notSent(_ reason: String) -> String
+    func badAddress(_ text: String) -> String
+    func wrote(date: String, name: String) -> String
+    func forwardHeader(from: String, date: String, subject: String, to: String) -> String
+
     var bodyFailed: String { get }
     var demoTitle: String { get }
     var demoText: String { get }

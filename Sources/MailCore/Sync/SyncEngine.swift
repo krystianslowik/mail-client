@@ -54,6 +54,64 @@ public actor SyncEngine {
         try store.save(accountID, message)
     }
 
+    /// The bytes of an attachment of a stored message.
+    public func attachment(_ messageID: String, _ wanted: Attachment) async throws -> Data {
+        if let id = wanted.attachmentID {
+            do { return try await client.attachmentData(message: messageID, attachment: id) } catch GmailError.notFound {}
+            catch GmailError.badRequest {}
+        }
+        // The stored id went stale: ask for the message again and match the part.
+        guard let fresh = try await fetch([messageID], format: .full).first,
+              let part = fresh.attachments.first(where: { $0.partID == wanted.partID }), let id = part.attachmentID
+        else { throw GmailError.notFound }
+        try store.save(accountID, fresh)
+        return try await client.attachmentData(message: messageID, attachment: id)
+    }
+
+    /// Puts the attachments of a message into a draft, as a forward does.
+    public func copyAttachments(of messageID: String, to draftID: String) async throws {
+        guard let message = try store.message(accountID, messageID) else { throw GmailError.notFound }
+        for part in message.attachments {
+            try store.attach(draftID, filename: part.filename, mimeType: part.mimeType,
+                             data: try await attachment(messageID, part))
+        }
+    }
+
+    /// Makes a draft written elsewhere editable here. Editing keeps its text, not its formatting.
+    public func importDraft(messageID: String) async throws -> Draft {
+        if let known = try store.drafts(accountID: accountID).first(where: { $0.gmailMessageID == messageID }) {
+            return known
+        }
+        var token: String?
+        var remote: GmailClient.DraftRef?
+        repeat {
+            let page = try await client.drafts(pageToken: token)
+            remote = page.drafts?.first { $0.message.id == messageID }
+            token = page.nextPageToken
+        } while remote == nil && token != nil
+        guard let remote, let message = try await fetch([messageID], format: .full).first else {
+            throw GmailError.notFound
+        }
+        var draft = Draft(accountID: accountID, threadID: message.threadID,
+                          to: message.participants[.to] ?? [], cc: message.participants[.cc] ?? [],
+                          bcc: message.participants[.bcc] ?? [], subject: message.subject,
+                          body: message.bodyText ?? "", references: message.references)
+        draft.inReplyTo = message.references.split(separator: " ").last.map(String.init) ?? ""
+        draft.gmailDraftID = remote.id
+        draft.gmailMessageID = messageID
+        draft.syncedVersion = 1
+        var saved = try store.saveDraft(draft)
+        if !message.attachments.isEmpty {
+            try await copyAttachments(of: messageID, to: saved.id)
+            saved = try store.draft(saved.id) ?? saved
+            // What Gmail has already contains them.
+            try store.setRemoteDraft(saved.id, accountID: accountID, draftID: remote.id, messageID: messageID,
+                                     version: saved.version)
+            saved = try store.draft(saved.id) ?? saved
+        }
+        return saved
+    }
+
     private func once() async throws {
         do {
             try store.saveLabels(accountID, try await client.labels())
