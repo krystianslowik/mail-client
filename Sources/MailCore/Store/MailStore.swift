@@ -20,7 +20,7 @@ public final class MailStore: Sendable {
         try Schema.migrator.migrate(db)
     }
 
-    /// The one way to write: brings the thread index up to date before committing.
+    /// The one way to write (never `db.write`): brings the thread index up to date before committing.
     func write<T>(_ work: (Database) throws -> T) throws -> T {
         try db.write { db in
             let result = try work(db)
@@ -89,11 +89,24 @@ public final class MailStore: Sendable {
         }
     }
 
-    /// One page of a full sync and the position after it, atomically.
+    /// Sync writes this many messages per transaction. An action in the UI waits for the writer,
+    /// so this bounds how long it can be held up.
+    private static let batch = 10
+
+    private func inBatches<T>(_ items: [T], _ work: (Database, ArraySlice<T>) throws -> Void) throws {
+        for start in stride(from: 0, to: items.count, by: Self.batch) {
+            try write { db in try work(db, items[start..<min(start + Self.batch, items.count)]) }
+        }
+    }
+
+    /// One page of a full sync and the position after it. The position moves last, so an
+    /// interrupted page is fetched and stored again.
     public func savePage(_ accountID: String, messages: [Message], generation: Int,
                          nextPhase: SyncState.Phase, nextPageToken: String?) throws {
+        try inBatches(messages) { db, slice in
+            for message in slice { try Self.upsert(db, accountID, message, generation) }
+        }
         try write { db in
-            for message in messages { try Self.upsert(db, accountID, message, generation) }
             try db.execute(sql: "UPDATE sync_state SET full_phase = ?, full_page_token = ? WHERE account_id = ?",
                            arguments: [nextPhase.rawValue, nextPageToken, accountID])
         }
@@ -111,17 +124,24 @@ public final class MailStore: Sendable {
         }
     }
 
-    /// All changes of one incremental sync and the new cursor, atomically.
+    /// The changes of one incremental sync, then the new cursor. Every change states a final
+    /// value, so replaying them after an interruption is harmless.
     public func applyChanges(_ accountID: String, upserts: [Message], labels: [String: Set<String>],
                              deleted: Set<String>, historyID: String) throws {
-        try write { db in
+        try inBatches(upserts) { db, slice in
             let generation = try Int.fetchOne(db, sql: "SELECT generation FROM sync_state WHERE account_id = ?",
                                               arguments: [accountID]) ?? 0
-            for message in upserts { try Self.upsert(db, accountID, message, generation) }
-            for (id, labelIDs) in labels { try Self.setLabels(db, accountID, id, labelIDs) }
-            for id in deleted {
+            for message in slice { try Self.upsert(db, accountID, message, generation) }
+        }
+        try inBatches(Array(labels)) { db, slice in
+            for (id, labelIDs) in slice { try Self.setLabels(db, accountID, id, labelIDs) }
+        }
+        try inBatches(Array(deleted)) { db, slice in
+            for id in slice {
                 try db.execute(sql: "DELETE FROM message WHERE account_id = ? AND id = ?", arguments: [accountID, id])
             }
+        }
+        try write { db in
             try db.execute(sql: "UPDATE sync_state SET history_id = ? WHERE account_id = ?",
                            arguments: [historyID, accountID])
         }

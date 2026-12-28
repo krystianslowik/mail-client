@@ -70,6 +70,7 @@ public final class MailModel {
     private var closedSections: Set<String> = []
     private var closedGroups: Set<String> = []
     private var showAllLabels = false
+    private var found: (query: String, threads: [ThreadSummary])?
     /// In a narrow window only one of list and thread is visible.
     public private(set) var threadInFront = false
     public private(set) var limit = 50
@@ -98,7 +99,11 @@ public final class MailModel {
             unreadByLabel = try store.unreadCountsByLabel(accountID: scope)
             unreadInbox = try store.unreadThreadCount(accountID: scope)
             if let search, !search.trimmingCharacters(in: .whitespaces).isEmpty {
-                threads = try store.search(search, accountID: scope, limit: limit)
+                if let found, found.query == search {
+                    threads = found.threads
+                } else {
+                    threads = try store.search(search, accountID: scope, limit: limit)
+                }
             } else {
                 threads = try store.threads(mailbox, accountID: scope, limit: limit)
             }
@@ -311,6 +316,13 @@ public final class MailModel {
         search = text
         cursor = nil
         reload()
+    }
+
+    /// Like `setSearch`, with results already fetched in the background.
+    public func setSearch(_ text: String, found threads: [ThreadSummary]) {
+        found = (text, threads)
+        setSearch(text)
+        found = nil
     }
 
     public func closeSearch() {

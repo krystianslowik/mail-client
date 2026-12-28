@@ -17,3 +17,7 @@ Rules:
 - Mail content is untrusted input.
 - Sync must not overwrite `pending_label`; the UI reads `effective_label`.
 - A schema change after v1 ships is a new migration, never an edit of an old one.
+- All writes go through `MailStore.write`, never `db.write`: it keeps the thread index current.
+
+Performance: `BENCH=1 swift test -c release -Xswiftc -enable-testing --filter Benchmark` (queries) and
+`mail-client --bench <dir>` (the app; CI runs it on every build).

@@ -67,5 +67,34 @@ struct Benchmark {
             _ = try MailActions(store: store).archive([ThreadKey("a", "t19999")])
             try store.apply("a", messageIDs: store.messageIDs(ThreadKey("a", "t19999")), add: ["INBOX"])
         }
+
+        // Archiving waits for the single writer, so measure it while a sync writes.
+        func incoming(_ count: Int, _ tag: String) -> [Message] {
+            (0..<count).map {
+                Message(id: "\(tag)\($0)", threadID: "\(tag)-\($0 / 2)", date: Date(timeIntervalSince1970: Double(100_000 + $0)),
+                        subject: "nowa", snippet: "nowa", labelIDs: ["INBOX", "UNREAD"],
+                        participants: [.from: [Address(name: "Osoba", email: "p@example.com")]],
+                        bodyText: String(repeating: "tresc wiadomosci ", count: 200))
+            }
+        }
+        for (name, batch) in [("page of 100", incoming(100, "p")), ("5000 changes", incoming(5000, "q"))] {
+            let done = DispatchSemaphore(value: 0)
+            let writer = Thread {
+                try? store.applyChanges("b", upserts: batch, labels: [:], deleted: [], historyID: "2")
+                done.signal()
+            }
+            var worst = 0.0, spent = 0.0
+            let began = Date()
+            writer.start()
+            while done.wait(timeout: .now()) != .success {
+                let one = Date()
+                _ = try MailActions(store: store).archive([ThreadKey("a", "t19998")])
+                try store.apply("a", messageIDs: store.messageIDs(ThreadKey("a", "t19998")), add: ["INBOX"])
+                worst = max(worst, -one.timeIntervalSinceNow * 1000)
+                Thread.sleep(forTimeInterval: 0.005)
+            }
+            spent = -began.timeIntervalSinceNow * 1000
+            print("BENCH sync of \(name) takes \(Int(spent)) ms, worst archive meanwhile \(Int(worst)) ms")
+        }
     }
 }

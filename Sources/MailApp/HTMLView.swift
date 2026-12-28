@@ -16,6 +16,9 @@ final class HTMLView: NSView, Sizing, WKNavigationDelegate {
     private let images: Bool
     var onHeight: () -> Void = {}
     var onLink: (URL) -> Void = { _ in }
+    private var pending: Task<Void, Never>?
+    /// One store for all messages, so WebKit can share what it holds. Nothing reaches disk.
+    private static let dataStore = WKWebsiteDataStore.nonPersistent()
 
     override var isFlipped: Bool { true }
 
@@ -35,15 +38,39 @@ final class HTMLView: NSView, Sizing, WKNavigationDelegate {
         self.html = html
         self.images = images
         super.init(frame: .zero)
+    }
+
+    /// A web view costs memory and a process, so only messages near the screen have one. It is
+    /// made after a short pause, so holding J past a message makes none.
+    func setNearScreen(_ near: Bool) {
+        if !near {
+            pending?.cancel()
+            pending = nil
+            web?.removeFromSuperview()
+            web = nil
+            loaded = false
+            measuredWidth = 0
+        } else if web == nil && pending == nil {
+            pending = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(60))
+                guard !Task.isCancelled else { return }
+                self?.load()
+                self?.pending = nil
+            }
+        }
+    }
+
+    private func load() {
         guard let rules = Self.blockRules else { return }
         let configuration = WKWebViewConfiguration()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
-        configuration.websiteDataStore = .nonPersistent()
+        configuration.websiteDataStore = Self.dataStore
         if !images { configuration.userContentController.add(rules) }
         let web = Web(frame: .zero, configuration: configuration)
         web.navigationDelegate = self
         self.web = web
         addSubview(web)
+        web.frame = bounds
         // Second line of defence; a policy inside the mail can only tighten it.
         let source = images ? "https: data:" : "data:"
         // Our doctype first: anything before the mail's own would switch to quirks mode.

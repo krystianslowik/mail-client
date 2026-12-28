@@ -93,3 +93,23 @@ extension ThreadIndexTests {
         #expect(!plan.contains { $0.hasSuffix("(account_id=?)") || $0.hasPrefix("SCAN") }, "\(plan)")
     }
 }
+
+extension ThreadIndexTests {
+    /// Sync writes in small transactions; the whole set must still arrive, then the cursor.
+    @Test func batchedSyncStoresEverythingAndCanBeReplayed() throws {
+        let store = try MailStore()
+        try store.addAccount(id: "a", email: "a@example.com")
+        let messages = (0..<95).map {
+            Message(id: "m\($0)", threadID: "t\($0 / 2)", date: Date(timeIntervalSince1970: Double($0)),
+                    subject: "s", labelIDs: ["INBOX", "UNREAD"])
+        }
+        for _ in 0..<2 {
+            try store.applyChanges("a", upserts: messages, labels: ["m0": ["INBOX"], "m1": ["INBOX"]],
+                                   deleted: ["m94"], historyID: "9")
+        }
+        #expect(try store.syncState("a").historyID == "9")
+        #expect(try store.threads(.inbox, limit: 100).count == 47)
+        #expect(try store.unreadThreadCount() == 46)
+        try expectConsistent(store, "replay")
+    }
+}

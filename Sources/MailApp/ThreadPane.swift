@@ -43,6 +43,9 @@ final class ThreadPaneView: NSView {
             Theme.line.setFill()
             NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill()
         }
+        scroller.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(loadVisibleMail),
+                                               name: NSView.boundsDidChangeNotification, object: scroller.contentView)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -144,6 +147,18 @@ final class ThreadPaneView: NSView {
             if let problem = state.problem { column.add(note(problem), gap: 10) }
         }
         scroller.relayout()
+        loadVisibleMail()
+    }
+
+    /// Gives web views to messages within one screen of the visible part and takes the others back.
+    @objc private func loadVisibleMail() {
+        guard !htmlViews.isEmpty else { return }
+        scroller.column.layoutSubtreeIfNeeded()
+        let visible = scroller.contentView.bounds
+        let near = visible.insetBy(dx: 0, dy: -visible.height)
+        for view in htmlViews.values where view.window != nil {
+            view.setNearScreen(near.intersects(view.convert(view.bounds, to: scroller.column)))
+        }
     }
 
     private func note(_ text: String) -> Paragraph {
@@ -217,6 +232,7 @@ final class ThreadPaneView: NSView {
                 self?.scroller.column.needsLayout = true
                 self?.scroller.column.subviews.forEach { $0.needsLayout = true }
                 self?.scroller.relayout()
+                self?.loadVisibleMail()
             }
             view.onLink = onLink
             htmlViews[cacheKey] = view

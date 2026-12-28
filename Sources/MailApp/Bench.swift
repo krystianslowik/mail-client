@@ -37,6 +37,8 @@ enum Bench {
             print("bench \(name): mean \((total / Double(count) * 10).rounded() / 10) ms, worst \(worst) ms")
         }
         time("next thread (J)", 40) { model.move(1) }
+        for _ in 0..<10 { model.showMore() }
+        time("next thread (J), 550 rows loaded", 40) { model.move(1) }
         time("archive (E)", 20) { model.archive() }
         time("switch account", 9) { model.select(account: ["a", "b", nil][Int.random(in: 0..<3)]) }
         model.select(account: nil)
@@ -54,6 +56,14 @@ enum Bench {
         draw(controller)
         try await Task.sleep(for: .seconds(8))
         reportWebKit("10 s after leaving it")
+        model.open(ThreadKey("a", "letters"), byUser: false)
+        draw(controller)
+        try await settle("memory with 10 unread HTML messages in one thread")
+        reportWebKit("with 10 unread HTML messages")
+        model.open(ThreadKey("a", "h0"), byUser: false)
+        time("next HTML thread (J), main thread", 15) { model.move(1) }
+        model.open(ThreadKey("a", "long"), byUser: false)
+        draw(controller)
         time("show 50 more", 10) { model.showMore() }
         try await settle("memory with 550 rows in the list")
     }
@@ -126,6 +136,18 @@ enum Bench {
                 let rows = String(repeating: "<tr><td style=\"padding:8px\">\(body)</td></tr>", count: 30)
                 messages.append(Message(id: "news", threadID: "news", date: now.addingTimeInterval(-10_005), subject: "Newsletter", snippet: "n",
                                         labelIDs: ["INBOX"], bodyHTML: "<table width=\"640\">\(rows)</table>"))
+            }
+            if account == "a" {
+                let html = "<table width=\"600\"><tr><td>\(String(repeating: "<p>\(body)</p>", count: 4))</td></tr></table>"
+                // 20 single HTML threads and one thread of 10 unread HTML messages, near the top.
+                messages += (0..<20).map { number in
+                    Message(id: "h\(number)", threadID: "h\(number)", date: now.addingTimeInterval(Double(-10_010 - number)),
+                            subject: "HTML \(number)", snippet: "n", labelIDs: ["INBOX"], bodyHTML: html)
+                }
+                messages += (0..<10).map { number in
+                    Message(id: "letter\(number)", threadID: "letters", date: now.addingTimeInterval(Double(-10_040 - number)),
+                            subject: "Listy", snippet: "n", labelIDs: ["INBOX", "UNREAD"], bodyHTML: html)
+                }
             }
             let sync = try store.beginFullSync(account, startHistoryID: "1")
             try store.savePage(account, messages: messages, generation: sync.generation,

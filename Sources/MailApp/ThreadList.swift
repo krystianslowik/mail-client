@@ -36,8 +36,19 @@ final class ThreadListView: NSView, NSTextFieldDelegate {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    private var searching: Task<Void, Never>?
+
+    /// Typing must not wait for the database: query in the background, show the latest.
     func controlTextDidChange(_ notification: Notification) {
-        model.setSearch(searchField.stringValue)
+        let text = searchField.stringValue, store = model.store, scope = model.scope, limit = model.limit
+        searching?.cancel()
+        searching = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !Task.isCancelled else { return }
+            let found = await Task.detached { (try? store.search(text, accountID: scope, limit: limit)) ?? [] }.value
+            guard !Task.isCancelled, let self, self.model.search != nil, self.model.scope == scope else { return }
+            self.model.setSearch(text, found: found)
+        }
     }
 
     override func layout() {
@@ -79,7 +90,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate {
             }
         }
         searchField.isHidden = !searching
-        if searching, searchField.stringValue != model.search { searchField.stringValue = model.search ?? "" }
+        if searching, searchField.currentEditor() == nil, searchField.stringValue != model.search { searchField.stringValue = model.search ?? "" }
         headerButtons.forEach { $0.removeFromSuperview() }
         headerButtons = searching
             ? [Buttons.make("Anuluj", kind: .quiet) { [model] in model.closeSearch() }]
@@ -95,7 +106,35 @@ final class ThreadListView: NSView, NSTextFieldDelegate {
         }
     }
 
+    /// Moving the cursor or marking repaints rows; only a different list rebuilds them.
+    private struct ListContent: Equatable {
+        var threads: [ThreadSummary]
+        var times: [String]
+        var status: String?
+        var empty: String
+        var limit: Int
+        var tints: [Int]
+    }
+
+    private var content: ListContent?
+
     private func updateRows() {
+        let next = ListContent(threads: model.threads, times: model.threads.map { model.time($0.date) },
+                               status: model.syncStatus, empty: model.emptyText, limit: model.limit,
+                               tints: model.accounts.map(\.slot))
+        if next == content {
+            rows.values.forEach { $0.needsDisplay = true }
+        } else {
+            content = next
+            rebuildRows()
+        }
+        if model.cursor != lastCursor {
+            lastCursor = model.cursor
+            if let cursor = model.cursor, let row = rows[cursor] { scroller.reveal(row) }
+        }
+    }
+
+    private func rebuildRows() {
         let column = scroller.column
         column.removeAll()
         column.insets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
@@ -115,15 +154,9 @@ final class ThreadListView: NSView, NSTextFieldDelegate {
             column.add(more, gap: 8)
         }
         scroller.relayout()
-        if model.cursor != lastCursor {
-            lastCursor = model.cursor
-            if let cursor = model.cursor, let row = rows[cursor] { scroller.reveal(row) }
-        }
     }
 
     private func makeRow(_ thread: ThreadSummary) -> Fixed {
-        let current = thread.key == model.cursor
-        let marked = model.marked.contains(thread.key)
         let time = model.time(thread.date)
         let tint = Theme.tint(model.tint(thread.accountID))
         let who = thread.participants == ["Ja"] ? "Ja" : (thread.messageCount > 1
@@ -132,7 +165,9 @@ final class ThreadListView: NSView, NSTextFieldDelegate {
         let action: () -> Void = { [model] in
             if NSEvent.modifierFlags.contains(.command) { model.toggleMark(thread.key) } else { model.open(thread.key) }
         }
-        return Fixed.make(80, label: "\(who), \(thread.subject)", action: action) { bounds in
+        return Fixed.make(80, label: "\(who), \(thread.subject)", action: action) { [model] bounds in
+            // Read at drawing time: the cursor moves without rebuilding the row.
+            let current = thread.key == model.cursor, marked = model.marked.contains(thread.key)
             if current || marked { Draw.box(bounds, radius: 14, fill: Theme.f1) }
             if thread.unread { Draw.box(NSRect(x: 8, y: 25, width: 6, height: 6), radius: 3, fill: Theme.ink) }
             let avatar = NSRect(x: 26, y: 12, width: 32, height: 32)
