@@ -117,6 +117,8 @@ final class ThreadListView: NSView, NSTextFieldDelegate {
     }
 
     private var content: ListContent?
+    /// Rows survive a change of the list, so archiving one thread builds no others.
+    private var built: [ThreadKey: (thread: ThreadSummary, time: String, slot: Int, view: Fixed)] = [:]
 
     private func updateRows() {
         let next = ListContent(threads: model.threads, times: model.threads.map { model.time($0.date) },
@@ -140,8 +142,18 @@ final class ThreadListView: NSView, NSTextFieldDelegate {
         column.insets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
         rows = [:]
         if let status = model.syncStatus { column.add(Paragraph.make(status, size: 12, color: Theme.ink2), gap: 0) }
+        let kept = built
+        built = [:]
         for thread in model.threads {
-            let row = makeRow(thread)
+            let time = model.time(thread.date), slot = model.tint(thread.accountID)
+            let row: Fixed
+            if let old = kept[thread.key], old.thread == thread, old.time == time, old.slot == slot {
+                row = old.view
+                row.needsDisplay = true
+            } else {
+                row = makeRow(thread)
+            }
+            built[thread.key] = (thread, time, slot, row)
             rows[thread.key] = row
             column.add(row, gap: rows.count == 1 && model.syncStatus == nil ? 0 : 4)
         }

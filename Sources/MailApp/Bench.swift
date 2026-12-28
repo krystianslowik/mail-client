@@ -56,7 +56,10 @@ enum Bench {
         draw(controller)
         try await Task.sleep(for: .seconds(8))
         reportWebKit("10 s after leaving it")
+        // The HTML threads sit below the first page.
+        for _ in 0..<10 { model.showMore() }
         model.open(ThreadKey("a", "letters"), byUser: false)
+        print("bench letters thread: \(model.current == nil ? "NOT OPENED" : "opened, \(model.threadItems.count) items")")
         draw(controller)
         try await settle("memory with 10 unread HTML messages in one thread")
         reportWebKit("with 10 unread HTML messages")
