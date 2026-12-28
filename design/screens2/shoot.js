@@ -19,6 +19,8 @@ const fs = require('fs'), path = require('path'), { chromium } = require('playwr
       for (const e of document.querySelectorAll('[data-hdr]')) if (Math.round(e.getBoundingClientRect().height) !== 56) out.push('header height');
       // Buttons squeezed or wrapped.
       for (const e of document.querySelectorAll('[data-btn]')) if (e.scrollWidth > e.clientWidth + 1) out.push('button clipped: ' + e.textContent);
+      // A narrow window keeps its buttons and the sidebar toggle in the card header.
+      if (innerWidth < 1029 && !document.querySelector('[data-card] [data-lead]')) out.push('no room for window buttons');
       const main = document.querySelectorAll('[data-btn=main]').length;
       if (main > 1) out.push(main + ' main buttons');
       return out;

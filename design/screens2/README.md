@@ -16,6 +16,9 @@ I skrzynka, M okno 760x520, X najgorszy przypadek. `Dark` to tryb ciemny.
 - Niepewny wynik AI niczego nie przenosi, trafia do "Do przejrzenia".
 - Klucz API i tokeny idą do Keychain i nie są pokazywane ponownie.
 
+- Teksty w aplikacji: jedno krótkie zdanie albo nic. Żadnych liczb i uzasadnień, których użytkownik nie potrzebuje.
+- Skróty: działają dziś J/K, Enter, Esc, E, V, L, X, O, Z, /, [, ⌘K, ⌘R, ⌘Z. H (etap 6) oraz C, R, A, F, ⌘↩, ⌘⇧↩ (etap 5) jeszcze nie. W aplikacji lista pokazuje tylko działające.
+
 ## Do rozstrzygnięcia
 
 - Domyślne otwieranie maili: tekst (mniej pamięci) czy HTML.

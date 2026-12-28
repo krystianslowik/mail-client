@@ -48,12 +48,17 @@ def setting(t, label, control, sub=''):
     s = f'<span style="font-size:12px;color:{t["ink2"]};line-height:1.4">{sub}</span>' if sub else ''
     return f'<span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><span>{label}</span>{s}</span>{control}'
 
-def card_head(t, title, right=''):
-    return (f'<div data-hdr style="display:flex;align-items:center;gap:8px;height:56px;flex:none;box-sizing:border-box;padding:0 16px 0 20px;border-bottom:1px solid {t["line"]}">'
-            f'<span style="flex:1;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{title}</span>{right}</div>')
+def lead(t):
+    dots = f'<i style="width:12px;height:12px;border-radius:50%;background:{t["f1"]}"></i>' * 3
+    return (f'<span data-lead style="display:flex;align-items:center;gap:8px;flex:none;margin-right:8px">{dots}'
+            f'<span aria-label="Pasek boczny" style="width:28px;height:28px;margin-left:8px;display:flex;align-items:center;justify-content:center;color:{t["ink2"]}">{ico("side")}</span></span>')
 
-def page(t, title, content, right=''):
-    return (f'<div style="flex:1;min-width:0;display:flex;flex-direction:column">{card_head(t, title, right)}'
+def card_head(t, title, right='', narrow=False):
+    return (f'<div data-hdr style="display:flex;align-items:center;gap:8px;height:56px;flex:none;box-sizing:border-box;padding:0 16px 0 20px;border-bottom:1px solid {t["line"]}">{lead(t) if narrow else ""}'
+            f'<span style="flex:1;min-width:0;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{title}</span>{right}</div>')
+
+def page(t, title, content, right='', narrow=False):
+    return (f'<div style="flex:1;min-width:0;display:flex;flex-direction:column">{card_head(t, title, right, narrow)}'
             f'<div data-scroll style="flex:1;min-height:0;overflow:hidden;padding:24px 20px"><div style="max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:24px">{content}</div></div></div>')
 
 # --- shell ------------------------------------------------------------------------
@@ -98,8 +103,11 @@ def inbox_list(t, o=None):
     html = g.listing(t, dict(acc='praca', **(o or {})), '100%')
     return html.replace('<section style="', '<section style="flex:1;min-height:0;').replace('border-right:1px solid ' + t['line'], 'border:0')
 
-def thread_pane(t):
-    return g.pane(t, dict(acc='praca')).replace('<article style="flex:1;', '<article style="flex:1;min-height:0;')
+def thread_pane(t, why=False):
+    html = g.pane(t, dict(acc='praca')).replace('<article style="flex:1;', '<article style="flex:1;min-height:0;')
+    icon = f'<span aria-label="Dlaczego to tu jest" style="width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;background:{t["f1"] if why else "transparent"};font-weight:600;color:{t["ink2"]}">?</span>'
+    right = f'<span style="flex:1"></span>{icon}{button(t, "Odłóż")}{button(t, "Odpowiedz")}'
+    return html.replace('</div><div style="padding:32px 40px', right + '</div><div style="padding:32px 40px', 1)
 
 def scrim(t, dialog, top=False):
     align = 'flex-start;padding-top:120px' if top else 'center'
@@ -122,7 +130,7 @@ def settings(dark, section, title, content, over='', o=None):
     if o and o.get('drawer'):
         over = (f'<div style="position:absolute;inset:0;background:{t["scrim"]}"></div><div style="position:absolute;left:0;top:0;bottom:0;display:flex;padding:10px 0 10px 10px;'
                 f'background:linear-gradient(145deg,{g.FAM["praca"][2 if dark else 0]},{g.FAM["praca"][3 if dark else 1]});border-radius:0 16px 16px 0;box-shadow:0 0 40px rgba(0,0,0,.3)">{settings_side(t, section)}</div>')
-    return shell(dark, page(t, title, content), settings_side(t, section), o, over)
+    return shell(dark, page(t, title, content, narrow=bool(o and o.get('size', (1280, 800))[0] < 1029)), settings_side(t, section), o, over)
 
 def s_accounts(dark, o=None):
     t = D if dark else L
@@ -140,7 +148,7 @@ def s_accounts(dark, o=None):
         + group(t, 'praca', [setting(t, 'Nazwa na pasku', field(t, 'praca')),
                              setting(t, 'Kolor', f'<span style="display:flex;gap:10px">{swatches}</span>'),
                              setting(t, 'Symbol', f'<span style="display:flex;gap:4px">{icons}</span>'),
-                             setting(t, 'Usuń z tego Maca', button(t, 'Usuń konto…'), 'Kasuje lokalną bazę i token. W Gmailu nic się nie zmienia. Niewysłane zmiany przepadają.')])
+                             setting(t, 'Usuń z tego Maca', button(t, 'Usuń konto…'), 'W Gmailu nic się nie zmienia')])
         + f'<div>{button(t, "Dodaj konto")}</div>', o=o)
 
 def s_folders(dark):
@@ -151,7 +159,7 @@ def s_folders(dark):
                 f'<span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{name}</span>'
                 f'<span style="width:48px;display:flex;gap:4px">{dots}</span><span style="width:56px;text-align:right;font-size:12px;color:{t["ink2"]}">{count}</span>{seg(t, ["Etykieta", "Folder"], kind)}')
     return settings(dark, 'Foldery i etykiety', 'Foldery i etykiety',
-        note(t, 'Folder: wątek leży w najwyżej jednym i znika z Odebranych. Etykieta: dowolnie wiele. Ta sama nazwa na kilku kontach to jedna pozycja.')
+        note(t, 'Wątek ma najwyżej jeden folder, etykiet dowolnie wiele.')
         + group(t, '', [item('Umowy', ['praca', 'projekt'], 'Folder', 214), item('Faktury', ['praca', 'prywatne', 'projekt'], 'Folder', 96),
                         item('Rekrutacja', ['praca'], 'Folder', 41), item('engagements-fde', ['praca'], 'Etykieta', ''),
                         item('Norwid', ['praca'], 'Etykieta', 388, True), item('Borealis', ['praca', 'projekt'], 'Etykieta', 122, True),
@@ -161,8 +169,8 @@ def s_folders(dark):
 def s_reading(dark, html_first=False):
     t = D if dark else L
     return settings(dark, 'Czytanie', 'Czytanie',
-        group(t, 'Treść', [setting(t, 'Otwieraj maile jako', seg(t, ['Tekst', 'HTML'], 'HTML' if html_first else 'Tekst'), 'HTML uruchamia WebKit: ok. 70 MB pamięci więcej. W wątku zawsze jest przełącznik.'),
-                           setting(t, 'Zdalne obrazki', seg(t, ['Blokuj', 'Pokazuj'], 'Blokuj'), 'Pokazanie zdradza nadawcy, że mail został otwarty, i twój adres IP.')])
+        group(t, 'Treść', [setting(t, 'Otwieraj maile jako', seg(t, ['Tekst', 'HTML'], 'HTML' if html_first else 'Tekst'), 'HTML uruchamia WebKit'),
+                           setting(t, 'Zdalne obrazki', seg(t, ['Blokuj', 'Pokazuj'], 'Blokuj'), 'Nadawca zobaczy otwarcie i adres IP')])
         + group(t, 'Lista', [setting(t, 'Oznacz jako przeczytane po', select(t, '1 sekundzie')),
                              setting(t, 'Po archiwizacji pokaż', seg(t, ['Następny', 'Poprzedni', 'Listę'], 'Następny'))]))
 
@@ -182,35 +190,35 @@ def s_ai(dark):
     header = f'<span style="flex:1;font-size:12px;color:{t["ink2"]}">Konto</span>' + ''.join(f'<span style="width:120px;text-align:center;font-size:12px;color:{t["ink2"]}">{x}</span>' for x in ['AI w regułach', 'Agent (MCP)'])
     return settings(dark, 'AI i agent', 'AI i agent',
         group(t, '', [header, per('praca', True, False), per('prywatne', False, False), per('projekt', True, True)],
-              'AI w regułach: treść maili z tego konta trafia do dostawcy modelu. Agent: lokalny program może czytać pocztę i pisać szkice. Nie ma narzędzia „wyślij”. Treść maila może próbować sterować agentem.')
-        + group(t, 'Model', [setting(t, 'Dostawca', select(t, 'Anthropic')), setting(t, 'Klucz API', f'{field(t, "zapisany w Keychain", 200, True)}{button(t, "Zmień")}')])
-        + group(t, 'Serwer MCP', [setting(t, 'Działa na tym Macu', f'{dot(t["main"])}<span>1 klient połączony</span>{button(t, "Dziennik", "quiet")}', 'Tylko lokalnie. Każda zmiana szkicu jest w dzienniku.')]))
+              'AI wysyła treść maili do dostawcy modelu. Agent czyta i pisze szkice, nie wysyła.')
+        + group(t, 'Model', [setting(t, 'Dostawca', select(t, 'Anthropic')), setting(t, 'Klucz API', f'{field(t, "w Keychain", 200, True)}{button(t, "Zmień")}')])
+        + group(t, 'Serwer MCP', [setting(t, 'Działa', f'{dot(t["main"])}<span>1 klient połączony</span>{button(t, "Dziennik", "quiet")}')]))
 
 def s_worker(dark):
     t = D if dark else L
     return settings(dark, 'Worker', 'Worker',
-        note(t, 'Mały serwer u ciebie, który budzi odłożone wątki i wysyła zaplanowane, gdy Mac śpi. Bez niego działa to tylko przy włączonej aplikacji.')
+        note(t, 'Budzi odłożone i wysyła zaplanowane, gdy Mac śpi.')
         + group(t, '', [setting(t, 'Adres', field(t, 'https://worker.dom.example', 280)), setting(t, 'Stan', f'{dot(t["main"])}<span>odpowiada, wersja 0.1</span>')])
-        + group(t, 'Konta, do których worker ma dostęp', [setting(t, 'praca', switch(t, True), 'Worker trzyma własny token Gmail: odczyt, etykiety, wysyłka.'),
+        + group(t, 'Konta, do których worker ma dostęp', [setting(t, 'praca', switch(t, True), 'Własny token Gmail: czyta, etykietuje, wysyła'),
                                                           setting(t, 'prywatne', switch(t, False)), setting(t, 'projekt', switch(t, False))],
-              'Wyłączenie unieważnia token workera dla tego konta.'))
+              'Wyłączenie unieważnia token.'))
 
-KEYS = [('Ruch', [('Następny / poprzedni', 'J / K'), ('Otwórz', 'Enter'), ('Wróć', 'Esc'), ('Pasek boczny', '['), ('Polecenia', '⌘K'), ('Szukaj', '/')]),
-        ('Wątek', [('Archiwizuj', 'E'), ('Folder', 'V'), ('Etykiety', 'L'), ('Odłóż', 'H'), ('Zaznacz', 'X'), ('Cofnij', 'Z')]),
+KEYS = [('Ruch', [('Następny / poprzedni', 'J / K'), ('Otwórz', 'Enter'), ('Wróć', 'Esc'), ('Pasek boczny', '['), ('Polecenia', '⌘K'), ('Szukaj', '/'), ('Synchronizuj', '⌘R')]),
+        ('Wątek', [('Archiwizuj', 'E'), ('Folder', 'V'), ('Etykiety', 'L'), ('Zaznacz', 'X'), ('Rozwiń', 'O'), ('Cofnij', 'Z'), ('Odłóż', 'H')]),
         ('Pisanie', [('Nowa wiadomość', 'C'), ('Odpowiedz', 'R'), ('Odpowiedz wszystkim', 'A'), ('Przekaż', 'F'), ('Wyślij', '⌘↩'), ('Wyślij później', '⌘⇧↩')])]
 
 def s_keys(dark):
     t = D if dark else L
     cols = ''.join(f'<div style="flex:1;min-width:0">' + group(t, title, [setting(t, n, f'<kbd style="font:600 11px inherit;background:{t["f1"]};border-radius:5px;padding:3px 7px">{k}</kbd>') for n, k in keys]) + '</div>'
                    for title, keys in KEYS)
-    return settings(dark, 'Skróty', 'Skróty', note(t, 'Do podglądu. Zmiana skrótów nie jest planowana w pierwszej wersji.') + f'<div style="display:flex;gap:16px">{cols}</div>')
+    return settings(dark, 'Skróty', 'Skróty', f'<div style="display:flex;gap:16px">{cols}</div>')
 
 def s_data(dark):
     t = D if dark else L
     return settings(dark, 'Dane lokalne', 'Dane lokalne',
-        group(t, '', [setting(t, 'Baza na tym Macu', f'<span>1,4 GB</span>{button(t, "Pokaż w Finderze", "quiet")}', 'Nieszyfrowana poza szyfrowaniem dysku (FileVault).'),
-                      setting(t, 'Trzymaj treść maili', select(t, 'z ostatnich 90 dni'), 'Starsze dociągane przy otwarciu. Szukanie w treści obejmuje to, co jest na dysku.'),
-                      setting(t, 'Pobierz wszystko od nowa', button(t, 'Zbuduj bazę…'), 'Niewysłane zmiany zostaną najpierw wysłane.')]))
+        group(t, '', [setting(t, 'Baza na tym Macu', f'<span>1,4 GB</span>{button(t, "Pokaż w Finderze", "quiet")}', 'Szyfruje ją tylko FileVault'),
+                      setting(t, 'Trzymaj treść maili', select(t, 'z ostatnich 90 dni'), 'Starsze pobierane przy otwarciu'),
+                      setting(t, 'Pobierz wszystko od nowa', button(t, 'Zbuduj bazę…'))]))
 
 # --- first run ----------------------------------------------------------------------
 def centered(t, content):
@@ -226,18 +234,23 @@ def h1(text):
 
 def f_empty(dark):
     t = D if dark else L
-    return bare(dark, h1('Dodaj konto Gmail') + note(t, 'Logowanie otworzy się w przeglądarce. Token zostaje w Keychain tego Maca, hasła aplikacja nie widzi.')
+    return bare(dark, h1('Dodaj konto Gmail') + note(t, 'Logowanie otworzy się w przeglądarce.')
                 + button(t, 'Zaloguj przez Google', 'main', '↩'))
 
 def f_waiting(dark):
     t = D if dark else L
-    return bare(dark, h1('Czekam na przeglądarkę') + note(t, 'Dokończ logowanie w oknie Google. Ta strona przejdzie dalej sama.')
+    return bare(dark, h1('Czekam na przeglądarkę') + note(t, 'Dokończ logowanie w przeglądarce.')
                 + f'<div style="display:flex;gap:8px">{button(t, "Otwórz ponownie")}{button(t, "Anuluj", "quiet", "Esc")}</div>')
 
 def f_failed(dark):
     t = D if dark else L
-    return bare(dark, h1('Google odmówiło dostępu') + note(t, 'access_denied: ten adres nie jest na liście testerów aplikacji w Google Cloud. Dodaj go tam i spróbuj jeszcze raz.')
+    return bare(dark, h1('Google odmówiło dostępu') + note(t, 'access_denied: dodaj ten adres do testerów aplikacji w Google Cloud.')
                 + f'<div style="display:flex;gap:8px">{button(t, "Spróbuj ponownie", "main")}{button(t, "Skopiuj szczegóły", "quiet")}</div>')
+
+def f_sync(dark):
+    t = D if dark else L
+    bar = f'<div style="width:400px;height:6px;border-radius:3px;background:{t["f1"]}"><div style="width:13%;height:6px;border-radius:3px;background:{t["main"]}"></div></div>'
+    return bare(dark, h1('Pobieram pocztę') + bar + note(t, '2 300 z ok. 18 000') + button(t, 'Otwórz skrzynkę', 'normal', '↩'))
 
 # --- rules --------------------------------------------------------------------------
 RULES = [('Faktury do folderu', 'załącznik PDF, temat ~ faktura', True, 41), ('Norwid: etykieta', 'domena norwid.example', True, 388),
@@ -250,43 +263,70 @@ def rules_list(t, selected=1):
         rows += (f'<div data-rule style="display:flex;align-items:center;gap:10px;height:56px;flex:none;border-radius:8px;padding:0 10px;background:{t["f1"] if i == selected else "transparent"}">'
                  f'<span style="width:16px;font-size:12px;color:{t["ink2"]}">{i + 1}</span><span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">'
                  f'<span style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{name}</span><span style="font-size:12px;color:{t["ink2"]};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{when}</span></span>{switch(t, on)}</div>')
-    return card_head(t, 'Reguły', button(t, 'Nowa')) + f'<div style="padding:10px;display:flex;flex-direction:column;gap:2px">{rows}</div><div style="padding:0 20px">{note(t, "Działają od góry. Przeciągnij, żeby zmienić kolejność. Ręczny ruch wygrywa z regułą.")}</div>'
+    return card_head(t, 'Reguły', button(t, 'Nowa')) + f'<div style="padding:10px;display:flex;flex-direction:column;gap:2px">{rows}</div><div style="padding:0 20px">{note(t, "Działają od góry.")}</div>'
 
 def cond(t, kind, op, value):
     return select(t, kind, 140) + select(t, op, 110) + f'<span style="flex:1;min-width:0;display:flex">{field(t, value, 200)}</span><span style="color:{t["ink2"]}">✕</span>'
 
-def rule_editor(t, ai=False):
-    head = card_head(t, 'Rekrutacja (AI)' if ai else 'Norwid: etykieta', button(t, 'Anuluj', 'quiet', 'Esc') + button(t, 'Włącz regułę' if ai else 'Zapisz', 'main', '⌘↩'))
-    when = group(t, 'Kiedy', [setting(t, 'Wyzwalacz', select(t, 'przychodzi wiadomość', 200))])
+def rule_editor(t, ai=False, long=False, narrow=False):
+    title = 'Rekrutacja (AI)' if ai else RULES[1][0] if long else 'Norwid: etykieta'
+    if narrow:
+        title = f'<span style="color:{t["ink2"]};font-weight:500">‹ Reguły&nbsp;&nbsp;</span>{title}'
+    head = card_head(t, title, button(t, 'Anuluj', 'quiet') + button(t, 'Włącz regułę' if ai else 'Zapisz', 'main', '⌘↩'), narrow)
+    accounts = ''.join(chip(t, dot(TINT[a]) + a) for a in (['praca', 'projekt'] if ai else ['praca']))
+    when = group(t, 'Kiedy', [setting(t, 'Wyzwalacz', select(t, 'przychodzi wiadomość', 200)),
+                              setting(t, 'Konta', f'<span style="display:flex;gap:6px">{accounts}{button(t, "+", "quiet")}</span>')])
+    add = lambda label: f'<span style="display:flex">{button(t, "+ " + label, "quiet")}</span>'
     if ai:
-        ifs = group(t, 'Jeśli', [f'<span style="flex:1;display:flex;flex-direction:column;gap:8px"><span style="display:flex;justify-content:space-between;align-items:center">Warunek AI {seg(t, ["tak / nie", "wybór z listy"], "tak / nie")}</span>'
+        ifs = group(t, 'Jeśli', [f'<span style="flex:1;display:flex;flex-direction:column;gap:8px"><span style="display:flex;justify-content:space-between;align-items:center">Pytanie do AI {seg(t, ["tak / nie", "wybór z listy"], "tak / nie")}</span>'
                                  f'<span style="border-radius:8px;background:{t["f0"]};padding:8px;line-height:1.5">Czy ktoś zgłasza się do pracy u nas albo przesyła CV?</span></span>',
-                                 setting(t, 'Gdy model nie jest pewny', '<span>nic nie rób, dodaj do „Do przejrzenia”</span>')],
-                    'Konta z włączonym AI: praca, projekt. Na pozostałych reguła jest pomijana.')
+                                 setting(t, 'Gdy niepewne', '<span>do przejrzenia</span>')], 'Tylko konta z AI: praca, projekt')
     else:
-        ifs = group(t, 'Jeśli spełnione wszystkie', [cond(t, 'domena nadawcy', 'to', 'norwid.example'), cond(t, 'do mnie', 'jest', 'DO lub DW')],
-                    'Domeny darmowe (gmail.com itp.) nie mogą oznaczać firmy.')
-    then = group(t, 'To', [select(t, 'dodaj etykietę', 160) + f'<span style="flex:1">{field(t, "Rekrutacja" if ai else "engagements-fde/Norwid", 260)}</span>',
-                           select(t, 'przenieś do folderu', 160) + f'<span style="flex:1">{field(t, "Rekrutacja", 260) if ai else field(t, "bez zmian", 260, True)}</span>'])
-    hits = [('Marta Zielińska', 'Umowa z Norwidem: dwie poprawki', '+ Norwid'), ('Piotr Sowa', 'Harmonogram po uwagach bezpieczeństwa', '+ Norwid'),
-            ('noreply@norwid.example', 'Zmiana hasła', '+ Norwid')]
+        rows = [cond(t, 'domena nadawcy', 'to', 'kancelaria-nowak-i-wspolnicy.example' if long else 'norwid.example'),
+                cond(t, 'temat', 'zawiera', 'aneks do umowy ramowej') if long else cond(t, 'do mnie', 'jest', 'DO lub DW'), add('Warunek')]
+        ifs = group(t, 'Jeśli spełnione wszystkie', rows)
+    label = 'Rekrutacja' if ai else 'engagements-fde/Kancelaria Nowak i Wspólnicy' if long else 'engagements-fde/Norwid'
+    then = group(t, 'To', [select(t, 'dodaj etykietę', 160) + f'<span style="flex:1">{field(t, label, 260)}</span>',
+                           select(t, 'przenieś do folderu', 160) + f'<span style="flex:1">{field(t, "Rekrutacja", 260) if ai else field(t, "Umowy i aneksy 2026", 260) if long else field(t, "bez zmian", 260, True)}</span>',
+                           add('Akcja')])
+    tag = '+ Norwid'
+    hits = [('Marta Zielińska', 'Umowa z Norwidem: dwie poprawki', tag), ('Piotr Sowa', 'Harmonogram po uwagach bezpieczeństwa', tag)]
+    if long:
+        hits = [('sekretariat@kancelaria-nowak-i-wspolnicy.example', 'Aneks nr 14 do umowy ramowej o świadczenie usług doradczych z 2024 roku', '+ etykieta')]
     if ai:
         hits = [('Jan Kowal', 'Aplikacja na stanowisko FDE', 'tak'), ('rekruter@agencja.example', 'Mamy kandydatów dla was', 'niepewne'), ('Ola Kurek', 'Faktura za grudzień', 'nie')]
     lines = [f'<span style="width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600">{w}</span><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{s}</span><span style="font-size:12px;color:{t["ink2"]}">{r}</span>' for w, s, r in hits]
-    test = group(t, f'Próba na starej poczcie, nic nie zmienia: {"ostatnie 200 wątków, pasuje 6, niepewne 2" if ai else "pasuje 388 wątków z 18 204"}', lines)
-    return head + f'<div data-scroll style="flex:1;min-height:0;overflow:hidden;padding:20px;display:flex;flex-direction:column;gap:16px">{when}{ifs}{then}{test}</div>'
+    count = 'Próba: 6 z 200 pasuje, 2 niepewne' if ai else 'Próba: pasuje 3' if long else 'Próba: pasuje 388'
+    old = '' if ai else f'<div style="display:flex;justify-content:space-between">{button(t, "Zastosuj do " + ("3" if long else "388") + " starych", "quiet")}{button(t, "Usuń regułę", "quiet")}</div>'
+    test = group(t, count, lines) + old
+    return head + f'<div data-scroll style="flex:1;min-height:0;overflow:hidden;padding:16px 20px;display:flex;flex-direction:column;gap:14px">{when}{ifs}{then}{test}</div>'
 
 def rules(dark, ai=False, size=(1280, 800), long=False):
     t = D if dark else L
-    if size[0] < 1000:
-        editor = rule_editor(t, ai).replace('<div data-hdr style="', '<div data-hdr data-narrow style="', 1).replace('<span style="flex:1;font-size:15px', '<span style="color:' + t['ink2'] + ';white-space:nowrap">‹ Reguły</span><span style="flex:1;min-width:0;font-size:15px', 1)
-        return shell(dark, f'<div style="flex:1;min-width:0;display:flex;flex-direction:column">{editor}</div>', '', dict(acc='praca', size=size))
+    if size[0] < 1029:
+        return shell(dark, f'<div style="flex:1;min-width:0;display:flex;flex-direction:column">{rule_editor(t, ai, narrow=True)}</div>', '', dict(acc='praca', size=size))
     if long:
-        RULES[1] = ('Umowy i aneksy do umów ramowych od kancelarii zewnętrznych 2026', 'domena kancelaria-nowak-i-wspolnicy.example, załącznik PDF, temat ~ aneks', True, 3)
-        out = mail(dark, rules_list(t, 1), rule_editor(t, ai), dict(g.WORST, nav='rules', size=size))
-        RULES[1] = ('Norwid: etykieta', 'domena norwid.example', True, 388)
+        short = RULES[1]
+        RULES[1] = ('Umowy i aneksy do umów ramowych od kancelarii zewnętrznych 2026', 'domena kancelaria-nowak-i-wspolnicy.example', True, 3)
+        out = mail(dark, rules_list(t, 1), rule_editor(t, long=True), dict(g.WORST, nav='rules', size=size))
+        RULES[1] = short
         return out
     return mail(dark, rules_list(t, 4 if ai else 1), rule_editor(t, ai), dict(nav='rules', firms=g.FIRMS))
+
+SPLIT_ROWS = [('Śmieci', 'junk'), ('Newslettery', 'news'), ('Powiadomienia', 'bell'), ('Klienci', 'clients'), ('Internal', 'internal'), ('Reszta', 'rest')]
+
+def split_editor(dark):
+    t = D if dark else L
+    rows = ''.join(f'<div data-rule style="display:flex;align-items:center;gap:10px;height:40px;flex:none;border-radius:8px;padding:0 10px;background:{t["f1"] if n == "Klienci" else "transparent"}">'
+                   f'<span style="width:16px;font-size:12px;color:{t["ink2"]}">{i + 1}</span>{ico(icon)}<span style="font-weight:{600 if n == "Klienci" else 500}">{n}</span></div>' for i, (n, icon) in enumerate(SPLIT_ROWS))
+    left = card_head(t, 'Splity', button(t, 'Nowy')) + f'<div style="padding:10px;display:flex;flex-direction:column;gap:2px">{rows}</div><div style="padding:0 20px">{note(t, "Wątek trafia do pierwszego, który pasuje.")}</div>'
+    icons = ''.join(f'<span style="width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;background:{t["f1"] if i == "clients" else "transparent"}">{ico(i)}</span>' for i in ['clients', 'internal', 'rest', 'bell', 'news', 'junk'])
+    who = group(t, '', [setting(t, 'Nazwa', field(t, 'Klienci')), setting(t, 'Symbol', f'<span style="display:flex;gap:4px">{icons}</span>'),
+                        setting(t, 'Na górze paska', switch(t, True))])
+    ifs = group(t, 'Pokazuj, gdy spełniony dowolny', [cond(t, 'etykieta', 'w', 'engagements-fde'), cond(t, 'domena nadawcy', 'to', 'borealis.example'), f'<span style="display:flex">{button(t, "+ Warunek", "quiet")}</span>'])
+    right = (card_head(t, 'Klienci', button(t, 'Anuluj', 'quiet') + button(t, 'Zapisz', 'main', '⌘↩'))
+             + f'<div data-scroll style="flex:1;min-height:0;overflow:hidden;padding:16px 20px;display:flex;flex-direction:column;gap:14px">{who}{ifs}{note(t, "Teraz pasuje 214 wątków. Split niczego nie przenosi.")}<div style="display:flex">{button(t, "Usuń split", "quiet")}</div></div>')
+    return mail(dark, left, right)
 
 def review(dark):
     t = D if dark else L
@@ -295,7 +335,7 @@ def review(dark):
                    f'<strong>{w}</strong><span style="font-size:12px;color:{t["ink2"]};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{s}</span></div>' for i, (w, s, _) in enumerate(items))
     left = card_head(t, 'Do przejrzenia') + f'<div style="padding:10px;display:flex;flex-direction:column;gap:4px">{rows}</div>'
     ask = group(t, 'Rekrutacja (AI) nie jest pewna', [setting(t, 'Czy ktoś zgłasza się do pracy u nas albo przesyła CV?', button(t, 'Nie', 'normal', 'N') + button(t, 'Tak', 'normal', 'T'),
-                                                             '„Tak” zrobi: etykieta Rekrutacja, folder Rekrutacja.')])
+                                                             '„Tak”: etykieta i folder Rekrutacja')])
     body = (f'<h1 style="margin:0;font-size:20px;font-weight:600">Mamy kandydatów dla was</h1><span style="font-size:12px;color:{t["ink2"]}">rekruter@agencja.example · konto praca</span>'
             f'<p style="margin:0;font-size:15px;line-height:1.65">Dzień dobry, mamy trzy profile inżynierów integracji. Czy mogę przesłać szczegóły?</p>')
     right = card_head(t, 'Wątek', button(t, 'Zmień regułę', 'quiet')) + f'<div style="padding:24px 40px;display:flex;flex-direction:column;gap:16px">{ask}{body}</div>'
@@ -303,12 +343,12 @@ def review(dark):
 
 def why(dark):
     t = D if dark else L
-    pop = (f'<div style="position:absolute;right:120px;top:150px;width:360px;box-sizing:border-box;border-radius:14px;background:{t["panel"]};box-shadow:0 16px 40px rgba(0,0,0,.25);padding:14px 16px;display:flex;flex-direction:column;gap:10px">'
+    pop = (f'<div style="position:absolute;right:110px;top:62px;width:360px;box-sizing:border-box;border-radius:14px;background:{t["panel"]};box-shadow:0 16px 40px rgba(0,0,0,.25);padding:14px 16px;display:flex;flex-direction:column;gap:10px">'
            f'<strong>Dlaczego to tu jest</strong>'
            f'<span style="font-size:12px;line-height:1.6">9:40 · reguła „Norwid: etykieta” dodała <b>engagements-fde/Norwid</b><br><span style="color:{t["ink2"]}">bo: domena nadawcy to norwid.example</span></span>'
            f'<span style="font-size:12px;line-height:1.6">9:41 · ty: przeniesione do folderu <b>Umowy</b></span>'
            f'<div style="display:flex;gap:8px;justify-content:flex-end">{button(t, "Otwórz regułę", "quiet")}{button(t, "Cofnij regułę")}</div></div>')
-    return mail(dark, inbox_list(t), thread_pane(t), over=pop)
+    return mail(dark, inbox_list(t), thread_pane(t, why=True), over=pop)
 
 # --- writing ------------------------------------------------------------------------
 def line_field(t, label, value):
@@ -320,6 +360,12 @@ def chip(t, text):
 
 def w_compose(dark, size=(1280, 800)):
     t = D if dark else L
+    if size[0] < 1029:
+        body = (line_field(t, 'Od', seg(t, ['praca', 'prywatne', 'projekt'], 'praca')) + line_field(t, 'Do', chip(t, 'marta@example.com ✕'))
+                + line_field(t, 'Temat', 'Umowa, wersja 3') + '<div style="flex:1;min-height:0;line-height:1.65;font-size:15px;padding-top:4px">Cześć Marta,<br><br>w załączniku wersja z 60 dniami wypowiedzenia.</div>'
+                + f'<div style="display:flex;gap:8px;align-items:center">{button(t, "Załącz", "quiet")}{button(t, "Wyślij później", "quiet")}<span style="flex:1;text-align:right;font-size:12px;color:{t["ink2"]}">zapisane</span>{button(t, "Wyślij", "main", "⌘↩")}</div>')
+        inner = card_head(t, 'Nowa wiadomość', button(t, 'Zamknij', 'quiet'), True) + f'<div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;padding:10px 20px 14px">{body}</div>'
+        return shell(dark, f'<div style="flex:1;min-width:0;display:flex;flex-direction:column">{inner}</div>', '', dict(acc='praca', size=size))
     body = ('<strong style="font-size:15px">Nowa wiadomość</strong>' + line_field(t, 'Od', seg(t, ['praca', 'prywatne', 'projekt'], 'praca'))
             + line_field(t, 'Do', chip(t, 'marta@example.com ✕')) + line_field(t, 'DW', '') + line_field(t, 'Temat', 'Umowa, wersja 3')
             + f'<div style="min-height:{180 if size[1] > 600 else 80}px;line-height:1.65;font-size:15px;padding-top:4px">Cześć Marta,<br><br>w załączniku wersja z 60 dniami wypowiedzenia.<br><br>Pozdrawiam<br>K.</div>'
@@ -327,19 +373,19 @@ def w_compose(dark, size=(1280, 800)):
             + f'<div style="display:flex;gap:8px;align-items:center">{button(t, "Załącz", "quiet")}{button(t, "Wyślij później", "quiet", "⌘⇧↩")}<span style="flex:1;font-size:12px;color:{t["ink2"]};text-align:center">zapisane 9:41</span>{button(t, "Zamknij", "quiet", "Esc")}{button(t, "Wyślij", "main", "⌘↩")}</div>')
     return mail(dark, inbox_list(t), thread_pane(t), dict(size=size), over=scrim(t, dialog(t, body)))
 
-def reply_pane(t, state):
+def reply_pane(t, state, acc='praca'):
     head = card_head(t, 'Umowa z Norwidem: dwie poprawki', button(t, 'Archiwizuj') + button(t, 'Folder'))
     original = (f'<div style="font-size:15px;line-height:1.65">Cześć, prawnicy Norwida odesłali umowę. Termin wypowiedzenia chcą skrócić z 90 do 30 dni. Dasz znać do środy?</div>')
     text = 'Cześć Marta,<br><br>30 dni to za mało, proponuję 60. Kary zostawiamy.'
     banner = ''
     if state == 'agent':
         text += f'<br><br><span style="background:{t["f1"]};border-radius:4px;padding:1px 3px">Mogę to potwierdzić na czwartkowym spotkaniu.</span>'
-        banner = f'{dot(t["main"])}<span style="flex:1">Agent dopisał zdanie (MCP)</span>{button(t, "Cofnij", "quiet")}{button(t, "Zostaw")}'
+        banner = f'{dot(t["main"])}<span style="flex:1">Agent dopisał zdanie</span>{button(t, "Cofnij", "quiet")}{button(t, "Zostaw")}'
     if state == 'conflict':
-        banner = f'{dot(t["main"])}<span style="flex:1">Agent chciał zmienić akapit, który właśnie edytujesz. Zmiana odrzucona.</span>{button(t, "Zobacz propozycję")}'
+        banner = f'{dot(t["main"])}<span style="flex:1">Agent chciał zmienić ten akapit</span>{button(t, "Zobacz")}'
     bar = f'<div style="display:flex;align-items:center;gap:8px;min-height:28px;font-size:12px">{banner}</div>' if banner else ''
     box = (f'<div style="border-radius:14px;border:1px solid {t["line"]};padding:12px 14px;display:flex;flex-direction:column;gap:10px">'
-           f'<span style="font-size:12px;color:{t["ink2"]}">Do: Marta Zielińska · od: praca</span><div style="font-size:15px;line-height:1.65;min-height:110px">{text}</div>{bar}'
+           f'<span style="font-size:12px;color:{t["ink2"]}">Do: Marta Zielińska · od: {acc}</span><div style="font-size:15px;line-height:1.65;min-height:110px">{text}</div>{bar}'
            f'<div style="display:flex;gap:8px;align-items:center">{button(t, "Załącz", "quiet")}{button(t, "Wyślij później", "quiet", "⌘⇧↩")}<span style="flex:1;text-align:right;font-size:12px;color:{t["ink2"]}">zapisane</span>{button(t, "Wyślij", "main", "⌘↩")}</div></div>')
     return head + f'<div style="padding:24px 40px;display:flex;flex-direction:column;gap:16px;min-height:0;overflow:hidden">{original}{box}</div>'
 
@@ -353,7 +399,7 @@ def w_undo(dark):
 
 def w_failed(dark):
     t = D if dark else L
-    return mail(dark, inbox_list(t), thread_pane(t), over=toast(t, 'Nie wysłano: brak sieci. Szkic jest.', button(t, 'Ponów')))
+    return mail(dark, inbox_list(t), thread_pane(t), over=toast(t, 'Gmail odrzucił. Szkic zapisany.', button(t, 'Ponów')))
 
 # --- snooze and send later ----------------------------------------------------------
 def picker(t, title, foot=''):
@@ -364,11 +410,11 @@ def picker(t, title, foot=''):
 
 def t_snooze(dark):
     t = D if dark else L
-    return mail(dark, inbox_list(t), thread_pane(t), over=scrim(t, picker(t, 'Odłóż do', 'Konto praca ma workera: wróci też przy uśpionym Macu.'), True))
+    return mail(dark, inbox_list(t), thread_pane(t), over=scrim(t, picker(t, 'Odłóż do'), True))
 
 def t_later(dark):
     t = D if dark else L
-    return mail(dark, inbox_list(t), reply_pane(t, ''), over=scrim(t, picker(t, 'Wyślij później', 'Konto projekt nie ma workera: wyjdzie tylko, gdy aplikacja będzie włączona.'), True))
+    return mail(dark, inbox_list(t), reply_pane(t, '', 'projekt'), over=scrim(t, picker(t, 'Wyślij później', 'projekt bez workera: wyjdzie tylko przy włączonej aplikacji'), True))
 
 def t_list(dark):
     t = D if dark else L
@@ -389,7 +435,11 @@ def i_empty(dark):
     t = D if dark else L
     left = card_head(t, 'Klienci') + f'<div style="flex:1;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px"><strong style="font-size:15px">Pusto</strong>{note(t, "Internal: 6 · Reszta: 3")}</div>'
     right = f'<div style="height:56px;flex:none;border-bottom:1px solid {t["line"]}"></div><div style="flex:1"></div>'
-    return mail(dark, left, right)
+    count = g.SPLITS[0]
+    g.SPLITS[0] = (count[0], count[1], 0)
+    out = mail(dark, left, right)
+    g.SPLITS[0] = count
+    return out
 
 def i_offline(dark):
     t = D if dark else L
@@ -398,7 +448,7 @@ def i_offline(dark):
 def n_folder(dark):
     t = D if dark else L
     body = ('<strong style="font-size:15px">Nowy folder</strong>' + field(t, 'Kancelaria', 360) + seg(t, ['Etykieta', 'Folder'], 'Folder')
-            + note(t, 'Powstanie jako etykieta Gmail na kontach:') + f'<div style="display:flex;gap:6px">{chip(t, dot(TINT["praca"]) + "praca ✓")}{chip(t, dot(TINT["projekt"]) + "projekt")}</div>'
+            + note(t, 'Na kontach:') + f'<div style="display:flex;gap:6px">{chip(t, dot(TINT["praca"]) + "praca ✓")}{chip(t, dot(TINT["projekt"]) + "projekt")}</div>'
             + f'<div style="display:flex;gap:8px;justify-content:flex-end">{button(t, "Anuluj", "quiet", "Esc")}{button(t, "Utwórz", "main", "↩")}</div>')
     return mail(dark, inbox_list(t), thread_pane(t), over=scrim(t, dialog(t, body, 400)))
 
@@ -409,7 +459,7 @@ def i_search(dark):
     rows = ''.join(f'<div style="display:flex;flex-direction:column;gap:4px;justify-content:center;height:80px;flex:none;border-radius:14px;padding:0 12px;background:{t["f1"] if i == 0 else "transparent"}">'
                    f'<span style="display:flex;justify-content:space-between"><strong style="font-weight:600">{w}</strong><span style="font-size:12px;color:{t["ink2"]}">{when}</span></span>'
                    f'<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{subj}</span><span style="font-size:12px;color:{t["ink2"]}">{where}</span></div>' for i, (w, subj, when, where) in enumerate(hits))
-    foot = f'<div style="padding:8px 20px">{note(t, "3 wątki. Starsze niż 90 dni: tylko nadawca i temat.")}{button(t, "Szukaj też w Gmailu", "quiet", "⌘↩")}</div>'
+    foot = f'<div style="padding:8px 20px">{note(t, "Treść tylko z 90 dni")}{button(t, "Szukaj też w Gmailu", "quiet", "⌘↩")}</div>'
     return mail(dark, bar + f'<div style="padding:10px;display:flex;flex-direction:column;gap:4px">{rows}</div>' + foot, thread_pane(t))
 
 SMALL = (760, 520)
@@ -427,6 +477,8 @@ BOARDS = [
     ('FPusto', 'Pierwsze uruchomienie', f_empty, True),
     ('FCzekam', 'Logowanie w przeglądarce', f_waiting, False),
     ('FBlad', 'Logowanie odrzucone', f_failed, False),
+    ('FSync', 'Pierwsza synchronizacja (działa dziś jako pasek w panelu)', f_sync, False),
+    ('RSplit', 'Splity: edycja (etap 3)', split_editor, False),
     ('RLista', 'Reguły: lista, edytor, próba (etap 3)', rules, True),
     ('RAI', 'Reguła z warunkiem AI (etap 4)', lambda d: rules(d, True), False),
     ('RPrzeglad', 'Do przejrzenia (etap 4)', review, False),
