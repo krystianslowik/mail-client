@@ -124,7 +124,7 @@ enum Bench {
                             participants: [.from: [Address(name: "Osoba", email: "p@example.com")]], bodyText: body)
                 }
                 let rows = String(repeating: "<tr><td style=\"padding:8px\">\(body)</td></tr>", count: 30)
-                messages.append(Message(id: "news", threadID: "news", date: now.addingTimeInterval(-30_000), subject: "Newsletter", snippet: "n",
+                messages.append(Message(id: "news", threadID: "news", date: now.addingTimeInterval(-10_005), subject: "Newsletter", snippet: "n",
                                         labelIDs: ["INBOX"], bodyHTML: "<table width=\"640\">\(rows)</table>"))
             }
             let sync = try store.beginFullSync(account, startHistoryID: "1")
