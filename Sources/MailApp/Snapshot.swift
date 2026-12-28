@@ -91,7 +91,6 @@ enum Snapshot {
         for scroll in scrollViews(in: root) where scroll.scrollerStyle != .overlay {
             print("snapshot \(name) SCROLLER-FAIL legacy at \(describe(scroll))")
         }
-        if name == "main" { click(controller) }
         var controls: [NSView] = controller.windowButtons
         if !root.sidebar.isHidden { controls += root.sidebar.headerButtons }
         // Under the drawer the card is covered on purpose.
@@ -107,6 +106,8 @@ enum Snapshot {
                 print("snapshot \(name) HIT-FAIL \(title) at \(describe(control)) got \(hit.map { String(describing: type(of: $0)) } ?? "nil")")
             }
         }
+        // Last: it rebuilds the toolbar, which the checks above measure.
+        if name == "main" { click(controller) }
     }
 
     private static func scrollViews(in view: NSView) -> [NSScrollView] {
