@@ -473,6 +473,11 @@ public final class MailStore: Sendable {
         }
     }
 
+    /// One row of the list, wherever the thread is.
+    public func summary(_ key: ThreadKey) throws -> ThreadSummary? {
+        try db.read { db in try Self.summaries(db, [key]).first }
+    }
+
     public func threads(labelID: String, accountID: String? = nil, limit: Int = 50) throws -> [ThreadSummary] {
         try db.read { db in
             let labels = try Self.accountIDs(db, accountID).map { ($0, labelID) }

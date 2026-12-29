@@ -85,11 +85,12 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         if demo {
             window.center()
         } else {
+            let restored = window.setFrameUsingName("main")
+            window.setFrameAutosaveName("main")
             // A frame saved on a display that is gone would leave the window out of reach.
-            if !window.setFrameUsingName("main") || !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(window.frame) }) {
+            if !restored || !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(window.frame) }) {
                 window.center()
             }
-            window.setFrameAutosaveName("main")
         }
         window.makeKeyAndOrderFront(nil)
         model.reload()

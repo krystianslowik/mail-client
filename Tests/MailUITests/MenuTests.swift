@@ -60,7 +60,6 @@ struct MenuTests {
         #expect(model.overlay == nil && model.editor != nil)
         model.closeEditor()
         #expect(!model.handle(.character("?"), typing: true))
-        for account in model.accounts { model.accountRemoved(account.id) }
     }
 
     @Test func theSheetOpensInAnEmptyList() throws {
@@ -101,6 +100,36 @@ struct MenuTests {
         let key = ThreadKey("praca", "t9") // In a folder, not in the inbox.
         model.reveal(key)
         #expect(model.mailbox == .named("Umowy") && model.cursor == key)
+    }
+
+    @Test func aClickedNotificationFindsAnArchivedThreadWithoutALabel() throws {
+        let model = try model()
+        try model.store.save("praca", Message(id: "gone", threadID: "gone", date: model.now().addingTimeInterval(-60),
+                                              subject: "Archived", labelIDs: ["UNREAD"], bodyText: "x"))
+        let key = ThreadKey("praca", "gone")
+        model.reveal(key)
+        model.reload()
+        #expect(model.cursor == key && model.current?.unread == true)
+        model.markOpenRead(key)
+        #expect(model.cursor == key && model.current?.unread == false)
+        model.move(1)
+        model.reload()
+        #expect(!model.threads.contains { $0.key == key })
+    }
+
+    @Test func aClickedNotificationFindsAThreadBelowTheLoadedRows() throws {
+        let model = try model()
+        for number in 0..<60 {
+            try model.store.save("praca", Message(id: "n\(number)", threadID: "n\(number)",
+                                                  date: model.now().addingTimeInterval(Double(-number)),
+                                                  labelIDs: ["INBOX"], bodyText: "x"))
+        }
+        let key = ThreadKey("praca", "t8")
+        model.reveal(key)
+        model.reload()
+        #expect(model.mailbox == .inbox && model.cursor == key)
+        model.archive()
+        #expect(model.cursor != key && !model.threads.contains { $0.key == key })
     }
 
     @Test func picturesOfHTMLMailShowWhatTheyAreFor() throws {

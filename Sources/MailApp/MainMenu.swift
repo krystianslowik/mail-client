@@ -53,10 +53,13 @@ enum MainMenu {
             .separator(),
             command(.archive), command(.snooze), command(.labels), command(.moveToFolder),
         ])
-        submenu(text.menuView, [command(.sidebar), .separator()] + ReadingMode.allCases.map { command(.reading($0)) })
+        let modes: [NSMenuItem] = ReadingMode.allCases.map { command(.reading($0)) }
+        let view: [NSMenuItem] = [command(.sidebar), .separator()]
+        submenu(text.menuView, view + modes)
         let boxes: [Mailbox] = [.inbox, .drafts, .sent, .snoozed, .scheduled]
-        submenu(text.menuGo, boxes.enumerated().map { command(.go($0.element), "\($0.offset + 1)") }
-            + [.separator(), command(.search)])
+        let places: [NSMenuItem] = boxes.enumerated().map { command(.go($0.element), String($0.offset + 1)) }
+        let search: [NSMenuItem] = [.separator(), command(.search)]
+        submenu(text.menuGo, places + search)
         submenu(text.menuWindow, [
             item(text.menuMinimize, #selector(NSWindow.performMiniaturize(_:)), "m"),
             item(text.menuClose, #selector(NSWindow.performClose(_:)), "w"),

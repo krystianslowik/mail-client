@@ -181,6 +181,8 @@ public final class MailModel {
     public private(set) var mailbox: Mailbox = .inbox
     public private(set) var threads: [ThreadSummary] = []
     public private(set) var cursor: ThreadKey?
+    /// Opened from a notification but not among the listed; it stays while it is being looked at.
+    private var revealed: ThreadKey?
     public internal(set) var marked: Set<ThreadKey> = []
     public internal(set) var messages: [Message] = []
     private var expanded: [String: Bool] = [:]
@@ -270,6 +272,7 @@ public final class MailModel {
             if let pinned, !threads.contains(where: { $0.key == pinned.key }) {
                 threads.insert(pinned, at: min(index, threads.count))
             }
+            if cursor == revealed { try keepRevealed() }
             marked.formIntersection(threads.map(\.key))
             if !threads.contains(where: { $0.key == cursor }) {
                 setCursor(threads.isEmpty ? nil : threads[min(index, threads.count - 1)].key)
@@ -325,6 +328,7 @@ public final class MailModel {
             showAll = false
         }
         cursor = key
+        if key != revealed { revealed = nil }
         attempt { try loadMessages() }
     }
 
@@ -421,6 +425,7 @@ public final class MailModel {
         settings = nil
         editor = nil
         search = nil
+        revealed = nil
         marked = []
         limit = 50
         cursor = nil
@@ -579,13 +584,22 @@ public final class MailModel {
         guard let key else { return }
         // A rule may have moved it out of the inbox before the click.
         if !threads.contains(where: { $0.key == key }), let box = home(of: key) { go(to: box) }
+        // Archived without a label, or older than the rows loaded.
+        revealed = key
+        attempt { try keepRevealed() }
         if threads.contains(where: { $0.key == key }) { open(key) }
     }
 
-    /// The folder of a thread, else one of its labels.
+    private func keepRevealed() throws {
+        guard let key = revealed, search == nil, !threads.contains(where: { $0.key == key }),
+              let thread = try store.summary(key) else { return }
+        threads.insert(thread, at: threads.firstIndex { $0.date < thread.date } ?? threads.count)
+    }
+
+    /// Where a thread that left the inbox is listed: its folder, else one of its labels.
     private func home(of key: ThreadKey) -> Mailbox? {
         let ids = Set(((try? store.thread(key)) ?? []).flatMap(\.labelIDs))
-        let own = (labels[key.accountID] ?? []).filter { !$0.isSystem && ids.contains($0.id) }
+        let own = (labels[key.accountID] ?? []).filter { !ids.contains("INBOX") && !$0.isSystem && ids.contains($0.id) }
         return (own.first { $0.kind == .folder } ?? own.first).map { .named($0.name) }
     }
 
@@ -644,6 +658,7 @@ public final class MailModel {
             let changes = try work(targets)
             guard !changes.isEmpty else { return }
             lastChanges = changes
+            revealed = nil
             pendingSend = nil
             cursorBeforeAction = cursor
             toast = Toast(text: text(targets.count), canUndo: true)
@@ -691,6 +706,7 @@ public final class MailModel {
     /// Makes a change made elsewhere the one that undo takes back.
     func remember(_ changes: [LabelChange]) {
         lastChanges = changes
+        revealed = nil
         pendingSend = nil
         cursorBeforeAction = cursor
     }
