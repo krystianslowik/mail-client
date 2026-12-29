@@ -24,7 +24,10 @@ public struct ListMove: Equatable, Sendable {
 
 /// What letting go of a carried thread on a sidebar row does.
 public enum Drop: Equatable, Sendable {
+    /// Onto a label: the thread is filed there and leaves the inbox.
     case folder(String), label(String)
+    /// Onto a label with ⌥: it only gets the label.
+    case tag(String)
     case trash, spam, inbox, star
 }
 
@@ -36,7 +39,7 @@ extension MailModel {
     }
 
     /// nil when the row takes no drop, or dropping there would change nothing.
-    public func drop(on row: SidebarRow, of keys: [ThreadKey]) -> Drop? {
+    public func drop(on row: SidebarRow, of keys: [ThreadKey], copy: Bool = false) -> Drop? {
         let rows = threads.filter { keys.contains($0.key) }
         guard !rows.isEmpty, !listsWriting else { return nil }
         /// Every account has the label: making one first would act on whatever is selected later.
@@ -53,7 +56,8 @@ extension MailModel {
                 if case .named(let shown) = mailbox, search == nil, MailLabel.sameName(shown, name) { return nil }
                 return .folder(name)
             }
-            return allHave(name) ? nil : .label(name)
+            if copy { return allHave(name) ? nil : .tag(name) }
+            return allHave(name) && !rows.contains { $0.labelIDs.contains("INBOX") } ? nil : .label(name)
         case .mailbox(.trash):
             return rows.allSatisfy { bin(of: $0) == .trash } ? nil : .trash
         case .mailbox(.spam):
@@ -81,6 +85,8 @@ extension MailModel {
         case .folder(let name):
             perform({ self.text.moved(to: name, $0) }, way: .left) { try actions.move($0, toFolder: name) }
         case .label(let name):
+            perform({ self.text.moved(to: name, $0) }, way: .left) { try actions.file($0, underLabel: name) }
+        case .tag(let name):
             perform({ self.text.added(name, $0) }) { try actions.setLabel($0, name: name, on: true) }
         case .trash: trash()
         case .spam: reportSpam()

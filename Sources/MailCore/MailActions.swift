@@ -111,6 +111,14 @@ public struct MailActions: Sendable {
         }
     }
 
+    /// Adds the label and takes the thread out of the inbox, in one write so one undo returns both.
+    public func file(_ threads: [ThreadKey], underLabel name: String) throws -> [LabelChange] {
+        try threads.flatMap { key -> [LabelChange] in
+            guard let label = try store.labels(key.accountID).first(where: { MailLabel.sameName($0.name, name) }) else { return [] }
+            return try apply([key], add: [label.id], remove: ["INBOX"])
+        }
+    }
+
     public func setLabel(_ threads: [ThreadKey], name: String, on: Bool) throws -> [LabelChange] {
         try threads.flatMap { key -> [LabelChange] in
             guard let label = try store.labels(key.accountID).first(where: { MailLabel.sameName($0.name, name) }) else { return [] }
