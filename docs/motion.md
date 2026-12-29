@@ -41,7 +41,13 @@ Przeciąganie jako ruchoma kopia w oknie, nie `NSDraggingSession` (system sam ry
 - `Sources/MailUI/Motion.swift`: która sprężyna kiedy, RM, przechył, prędkość kursora.
 - `Sources/MailApp/MotionDriver.swift`: Core Animation dla "puść i zapomnij", display link dla przeciągania, `MotionGhost`. `MotionSettings.instant` dla zrzutów i pomiarów.
 
-Jeszcze nie podłączone do widoków. Kierunek przechyłu i osi y do sprawdzenia na Macu.
+Jeszcze nie podłączone do widoków. Kierunek przechyłu i osi y do sprawdzenia na Macu. Karta wiersza w duchu: `x: 10, y: 0, szerokość - 20, wysokość 80`.
+
+Przy podłączaniu:
+
+- Zanik ducha: `alphaValue` przez `SpringDriver` z `epsilon: SpringState.unit`, usunięcie w `done` niezależnie od wyniku.
+- `reloadData()` używa widoków wierszy ponownie: przy kolejnych E czyścić animacje i przypisywać je po kluczu wątku.
+- Zmiany z synchronizacji w tle nie używają `MotionSettings.source` (zdarzenie bywa stare), są natychmiastowe.
 
 ## Źródła
 

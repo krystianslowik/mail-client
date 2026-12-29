@@ -30,11 +30,8 @@ extension NSView {
     func motionSlide(from offset: CGVector, velocity: CGVector = .zero, curve: SpringCurve) {
         guard !MotionSettings.instant else { return }
         wantsLayer = true
-        // Layer y grows the other way when the superview is not flipped.
-        let y = superview?.isFlipped == true ? offset.dy : -offset.dy
-        let speedY = superview?.isFlipped == true ? velocity.dy : -velocity.dy
         for (key, from, speed) in [("transform.translation.x", offset.dx, velocity.dx),
-                                   ("transform.translation.y", y, speedY)] where from != 0 {
+                                   ("transform.translation.y", offset.dy, velocity.dy)] where from != 0 {
             let animation = CASpringAnimation(keyPath: key)
             animation.mass = 1
             animation.stiffness = curve.stiffness
@@ -201,13 +198,16 @@ final class SpringDriver {
 
 /// A picture of a view, moved above the others: a row leaving, or one being carried.
 final class MotionGhost: NSView {
+    /// Rows paint no background of their own; without one the list would show through the copy.
+    private let plate = Canvas()
     private let picture = NSImageView()
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    /// `rect` is the part of `view` to copy. Call it before the view changes.
-    init?(of view: NSView, rect: NSRect) {
+    /// `rect` is the part of `view` to copy, `card` the opaque plate inside the copy. Call it before
+    /// the model changes: the copy is drawn now, and rows read the cursor and marks as they draw.
+    init?(of view: NSView, rect: NSRect, card: NSRect, radius: CGFloat = 14) {
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: rect) else { return nil }
         view.cacheDisplay(in: rect, to: bitmap)
         let image = NSImage(size: rect.size)
@@ -217,6 +217,9 @@ final class MotionGhost: NSView {
         picture.image = image
         picture.imageScaling = .scaleNone
         picture.frame = bounds
+        plate.frame = bounds
+        plate.painter = { _ in Draw.box(card, radius: radius, fill: Theme.page) }
+        addSubview(plate)
         addSubview(picture)
         setAccessibilityElement(false)
     }
