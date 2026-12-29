@@ -9,12 +9,12 @@ public actor SyncEngine {
     }
 
     private let progress: @Sendable (Progress) -> Void
-    private let accountID: String
-    private let store: MailStore
-    private let client: GmailClient
-    private let pageSize: Int
+    let accountID: String
+    let store: MailStore
+    let client: GmailClient
+    let pageSize: Int
     private let parallel = 8
-    private let now: @Sendable () -> Date
+    let now: @Sendable () -> Date
     private let arrived: @Sendable ([Message]) -> Void
 
     public init(accountID: String, store: MailStore, client: GmailClient, pageSize: Int = 100,
@@ -291,7 +291,9 @@ public actor SyncEngine {
         } while token != nil
 
         let changed = added.union(relabeled).subtracting(deleted)
-        let known = try store.knownIDs(accountID, among: Array(changed))
+        var known = try store.knownIDs(accountID, among: Array(changed))
+        // A search may have stored new mail with its headers only; it still is new.
+        known.subtract(try store.headersOnly(accountID, among: Array(known.intersection(added))))
         let new = try await fetch(Array(changed.subtracting(known)), format: .full)
         // Current labels are read from the server, so record order does not matter and replays are harmless.
         var labels: [String: Set<String>] = [:]
@@ -308,7 +310,7 @@ public actor SyncEngine {
         return fresh.sorted { $0.date < $1.date }
     }
 
-    private func fetch(_ ids: [String], format: GmailClient.Format) async throws -> [Message] {
+    func fetch(_ ids: [String], format: GmailClient.Format) async throws -> [Message] {
         try await parse(try await raw(ids, format: format), format: format)
     }
 
