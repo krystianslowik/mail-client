@@ -98,6 +98,8 @@ struct English: Strings {
         "---------- Forwarded message ----------\nFrom: \(from)\nDate: \(date)\nSubject: \(subject)\nTo: \(to)"
     }
 
+    let showQuoted = "Show quoted text"
+    let hideQuoted = "Hide quoted text"
     let saveToDownloads = "Save to Downloads"
     let open = "Open"
     let downloadFailed = "Could not download the file"

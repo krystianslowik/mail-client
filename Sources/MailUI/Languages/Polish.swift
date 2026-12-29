@@ -98,6 +98,8 @@ struct Polish: Strings {
         "---------- Wiadomość przekazana ----------\nOd: \(from)\nData: \(date)\nTemat: \(subject)\nDo: \(to)"
     }
 
+    let showQuoted = "Pokaż cytat"
+    let hideQuoted = "Ukryj cytat"
     let saveToDownloads = "Zapisz w Pobranych"
     let open = "Otwórz"
     let downloadFailed = "Nie udało się pobrać pliku"

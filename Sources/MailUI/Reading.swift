@@ -14,6 +14,19 @@ public enum MessageBody: Equatable, Sendable {
 }
 
 extension MailModel {
+    /// The body without the history quoted under it; nil when there is none to hide.
+    public func unquoted(_ body: MessageBody, of message: Message) -> MessageBody? {
+        switch body {
+        case .html(let html): return Quotes.splitHTML(html).map { .html($0) }
+        case .text(let text):
+            if let own = Quotes.splitText(text) { return .text(own) }
+            // Text made from HTML has lost the marks, so look at the HTML.
+            guard let html = message.bodyHTML, !html.isEmpty, text == HTMLText.plain(html) else { return nil }
+            return Quotes.splitHTML(html).map { .text(HTMLText.plain($0)) }
+        case .loading: return nil
+        }
+    }
+
     /// `asHTML` is the choice made for this one message, if any.
     public func body(of message: Message, asHTML: Bool? = nil) -> MessageBody {
         let html = message.bodyHTML ?? ""

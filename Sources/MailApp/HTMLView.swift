@@ -38,10 +38,10 @@ final class HTMLView: NSView, Sizing, WKNavigationDelegate {
 
     static var isAvailable: Bool { blockRules != nil }
 
-    init(html: String, images: Bool) {
+    init(html: String, designed: Bool, images: Bool) {
         self.html = html
         self.images = images
-        designed = MailPage.isDesigned(html)
+        self.designed = designed
         super.init(frame: .zero)
     }
 
