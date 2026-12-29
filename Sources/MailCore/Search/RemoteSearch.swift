@@ -1,22 +1,19 @@
 import Foundation
 
 extension SyncEngine {
-    /// The messages Gmail finds for the query, newest first, at most one page. Those unknown here
-    /// are stored with their headers.
+    /// The messages the server finds for the query, newest first, at most one page. Those unknown
+    /// here are stored with their headers.
     public func search(_ query: String) async throws -> [String] {
-        let query = SearchQuery(query, now: now())
-        let list = try await client.listMessages(query: query.gmail, pageToken: nil, pageSize: pageSize,
-                                                 includeSpamTrash: query.scope != .live)
-        let ids = (list.messages ?? []).map(\.id)
+        let ids = try await client.search(SearchQuery(query, now: now()), limit: pageSize)
         let known = try store.knownIDs(accountID, among: ids)
-        let missing = try await fetch(ids.filter { !known.contains($0) }, format: .metadata)
+        let missing = try await fetch(ids.filter { !known.contains($0) }, includeBody: false)
         try Task.checkCancellation()
         for message in missing { try store.saveFound(accountID, message) }
         return ids
     }
 }
 
-/// "Search all of Gmail": the query in several accounts at once.
+/// Search on the server: the query in several accounts at once.
 public enum RemoteSearch {
     public struct Outcome: Sendable, Equatable {
         /// Message ids by account.

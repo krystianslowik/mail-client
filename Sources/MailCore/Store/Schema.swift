@@ -347,6 +347,58 @@ enum Schema {
             ALTER TABLE message ADD COLUMN calendar_method TEXT NOT NULL DEFAULT '';
             """)
         }
+        // What accounts that are not Gmail need. Gmail leaves the new tables empty.
+        migrator.registerMigration("v11") { db in
+            try db.execute(sql: """
+            ALTER TABLE account ADD COLUMN kind TEXT NOT NULL DEFAULT 'gmail';
+            -- JSON of ServerSettings. No secrets.
+            ALTER TABLE account ADD COLUMN settings TEXT NOT NULL DEFAULT '';
+            ALTER TABLE label ADD COLUMN local INTEGER NOT NULL DEFAULT 0;
+            -- A folder of the server. `id` is its path (IMAP) or its id (Graph).
+            CREATE TABLE mailbox (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              id TEXT NOT NULL,
+              name TEXT NOT NULL,
+              role TEXT NOT NULL DEFAULT '',
+              delimiter TEXT NOT NULL DEFAULT '',
+              uid_validity INTEGER NOT NULL DEFAULT 0,
+              uid_next INTEGER NOT NULL DEFAULT 0,
+              highest_modseq INTEGER NOT NULL DEFAULT 0,
+              cursor TEXT,
+              page_token TEXT,
+              PRIMARY KEY (account_id, id)
+            ) WITHOUT ROWID;
+            -- Where the server has a message. One message may be in several places. No foreign key
+            -- to message: a place is noted before the message itself is stored.
+            CREATE TABLE message_location (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              message_id TEXT NOT NULL,
+              mailbox_id TEXT NOT NULL,
+              uid_validity INTEGER NOT NULL DEFAULT 0,
+              uid INTEGER NOT NULL DEFAULT 0,
+              remote_id TEXT NOT NULL DEFAULT '',
+              change_key TEXT NOT NULL DEFAULT '',
+              flags TEXT NOT NULL DEFAULT '',
+              rfc_id TEXT NOT NULL DEFAULT '',
+              generation INTEGER NOT NULL DEFAULT 0,
+              PRIMARY KEY (account_id, mailbox_id, uid_validity, uid, remote_id)
+            ) WITHOUT ROWID;
+            CREATE INDEX message_location_message ON message_location(account_id, message_id);
+            CREATE INDEX message_location_rfc ON message_location(account_id, rfc_id) WHERE rfc_id <> '';
+            CREATE TRIGGER message_location_delete AFTER DELETE ON message BEGIN
+              DELETE FROM message_location WHERE account_id = old.account_id AND message_id = old.id;
+            END;
+            CREATE INDEX message_header ON message(account_id, message_id_header) WHERE message_id_header <> '';
+            -- Which thread each Message-ID seen or referred to belongs to.
+            CREATE TABLE thread_ref (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              rfc_id TEXT NOT NULL,
+              thread_id TEXT NOT NULL,
+              PRIMARY KEY (account_id, rfc_id)
+            ) WITHOUT ROWID;
+            CREATE INDEX thread_ref_thread ON thread_ref(account_id, thread_id);
+            """)
+        }
         return migrator
     }
 }

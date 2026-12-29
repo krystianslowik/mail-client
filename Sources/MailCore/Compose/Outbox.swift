@@ -4,7 +4,7 @@ import Foundation
 struct Outbox {
     let accountID: String
     let store: MailStore
-    let client: GmailClient
+    let client: any MailProvider
     var now: @Sendable () -> Date = Date.init
     /// Longer than one request can take.
     static let patience: TimeInterval = 120
@@ -12,7 +12,7 @@ struct Outbox {
 
     func run() async throws {
         for remote in try store.draftDeletions(accountID) {
-            do { try await client.deleteDraft(remote) } catch GmailError.notFound {}
+            do { try await client.deleteDraft(remote) } catch ProviderError.notFound {}
             try store.deletedDraft(accountID, remote)
         }
         for id in try store.unresolvedSends(accountID, before: now().addingTimeInterval(-Self.patience)) {
@@ -24,86 +24,90 @@ struct Outbox {
                 try store.setSendState(draft.id, .failed, error: "missed")
                 continue
             }
-            // Waiting for later: Gmail needs the copy before the worker can be given it.
-            if let due = draft.sendAt, due > now().addingTimeInterval(Handover.soon), draft.version > draft.syncedVersion {
-                do { try await upload(draft) } catch GmailError.badRequest(let reason) {
+            // Waiting for later: the server needs the copy before the worker can be given it.
+            if serverDrafts, let due = draft.sendAt, due > now().addingTimeInterval(Handover.soon),
+               draft.version > draft.syncedVersion {
+                do { try await upload(draft) } catch ProviderError.badRequest(let reason) {
                     try store.setSendState(draft.id, .failed, error: reason)
                 }
                 continue
             }
             try await send(draft.id)
         }
-        for draft in try store.dirtyDrafts(accountID) {
-            do { try await upload(draft) } catch GmailError.badRequest(let reason) {
+        for draft in try store.dirtyDrafts(accountID) where serverDrafts {
+            do { try await upload(draft) } catch ProviderError.badRequest(let reason) {
                 try store.setSendState(draft.id, .failed, error: reason)
             }
         }
     }
 
-    private func upload(_ draft: Draft) async throws {
+    private var serverDrafts: Bool { client.capabilities.contains(.serverDrafts) }
+
+    private func message(_ draft: Draft) throws -> OutgoingMessage {
         let account = try store.accounts().first { $0.id == accountID }
         let files = try draft.files.map {
             OutgoingMIME.File(filename: $0.filename, mimeType: $0.mimeType, data: try store.fileData($0.id))
         }
-        let raw = OutgoingMIME.build(draft, from: Address(email: account?.email ?? accountID), files: files)
-        let saved: GmailClient.DraftRef
+        return OutgoingMessage(draft: draft, from: Address(email: account?.email ?? accountID), files: files)
+    }
+
+    private func upload(_ draft: Draft) async throws {
+        let outgoing = try message(draft)
+        let saved: RemoteDraft
         do {
-            saved = try await client.saveDraft(id: draft.gmailDraftID, raw: raw, threadID: draft.threadID)
-        } catch GmailError.notFound where draft.gmailDraftID != nil {
+            saved = try await client.saveDraft(id: draft.gmailDraftID, message: outgoing)
+        } catch ProviderError.notFound where draft.gmailDraftID != nil {
             // Removed elsewhere, but changed here since: keep what was written.
-            saved = try await client.saveDraft(id: nil, raw: raw, threadID: draft.threadID)
+            saved = try await client.saveDraft(id: nil, message: outgoing)
         }
         try store.setRemoteDraft(draft.id, accountID: accountID, draftID: saved.id,
-                                 messageID: saved.message.id, version: draft.version)
+                                 messageID: saved.messageID, version: draft.version)
     }
 
     private func send(_ id: String) async throws {
         guard try store.claimSend(id, now: now()), var draft = try store.draft(id) else { return }
         do {
-            if draft.gmailDraftID == nil || draft.version > draft.syncedVersion {
+            if serverDrafts, draft.gmailDraftID == nil || draft.version > draft.syncedVersion {
                 try await upload(draft)
                 guard let fresh = try store.draft(id) else { return }
                 draft = fresh
             }
-        } catch GmailError.badRequest(let reason) {
+        } catch ProviderError.badRequest(let reason) {
             return try store.setSendState(id, .failed, error: reason)
         } catch {
             // Nothing was sent yet.
             try store.setSendState(id, .queued)
             throw error
         }
-        guard let remote = draft.gmailDraftID else { return try store.setSendState(id, .queued) }
+        let remote = serverDrafts ? draft.gmailDraftID : nil
+        if serverDrafts && remote == nil { return try store.setSendState(id, .queued) }
         do {
-            try await client.sendDraft(id: remote)
+            let ready = draft
+            try await client.send(draftID: remote) { try message(ready) }
             try store.sent(id)
-        } catch GmailError.badRequest(let reason) {
+        } catch ProviderError.badRequest(let reason) {
             try store.setSendState(id, .failed, error: reason)
-        } catch GmailError.notFound {
-            try await settle(draft)
+        } catch ProviderError.notSent(let reason) {
+            try store.setSendState(id, .queued)
+            throw ProviderError.notSent(reason)
+        } catch ProviderError.notFound {
+            try await settle(draft, draftID: nil)
         }
         // Anything else stays `sending` until `resolve` can ask what happened.
     }
 
     private func resolve(_ id: String) async throws {
         guard let draft = try store.draft(id) else { return }
-        guard let remote = draft.gmailDraftID else { return try store.setSendState(id, .queued) }
-        if try await client.draftExists(remote) {
-            // Still a draft, so it did not go out.
-            try store.setSendState(id, .queued)
-        } else {
-            try await settle(draft)
-        }
+        if serverDrafts && draft.gmailDraftID == nil { return try store.setSendState(id, .queued) }
+        try await settle(draft, draftID: draft.gmailDraftID)
     }
 
-    /// The draft is gone from Gmail. Only a sent message with its id proves it went out; without
-    /// that proof it is never sent again on its own.
-    private func settle(_ draft: Draft) async throws {
-        let found = try await client.listMessages(query: "rfc822msgid:\(draft.rfcMessageID) in:sent",
-                                                  pageToken: nil, pageSize: 1)
-        if found.messages?.isEmpty == false {
-            try store.sent(draft.id)
-        } else {
-            try store.setSendState(draft.id, .failed, error: "unconfirmed")
+    /// Without proof that it went out it is never sent again on its own.
+    private func settle(_ draft: Draft, draftID: String?) async throws {
+        switch try await client.sendStatus(draftID: draftID, rfcMessageID: draft.rfcMessageID) {
+        case .sent: try store.sent(draft.id)
+        case .notSent: try store.setSendState(draft.id, .queued)
+        case .unknown: try store.setSendState(draft.id, .failed, error: "unconfirmed")
         }
     }
 }

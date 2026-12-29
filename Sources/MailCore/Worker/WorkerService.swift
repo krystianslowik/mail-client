@@ -8,10 +8,10 @@ public actor WorkerService {
 
     private let store: WorkerStore
     private let secret: String
-    private let accounts: [String: GmailClient]
+    private let accounts: [String: any WorkerMailProvider]
     private var running = false
 
-    public init(store: WorkerStore, secret: String, accounts: [String: GmailClient]) {
+    public init(store: WorkerStore, secret: String, accounts: [String: any WorkerMailProvider]) {
         self.store = store
         self.secret = secret
         self.accounts = accounts
@@ -78,7 +78,7 @@ public actor WorkerService {
         }
     }
 
-    private func send(_ job: WorkerJob, _ client: GmailClient, now: Date) async throws {
+    private func send(_ job: WorkerJob, _ client: any WorkerMailProvider, now: Date) async throws {
         guard let draft = job.draft else { return }
         if job.due < now.addingTimeInterval(-Self.stale) {
             try store.move(job.id, from: .waiting, to: .failed, error: "missed")
@@ -92,8 +92,8 @@ public actor WorkerService {
         // Written down before the request, and only if no cancel came in between.
         guard try store.move(job.id, from: .waiting, to: .sending) else { return }
         do {
-            try await client.sendDraft(id: draft)
-        } catch GmailError.badRequest(let reason) {
+            try await client.send(draftID: draft) { throw ProviderError.notSent("the worker holds no copy") }
+        } catch ProviderError.badRequest(let reason) {
             try store.move(job.id, from: .sending, to: .failed, error: reason)
             return
         }
@@ -101,30 +101,30 @@ public actor WorkerService {
     }
 
     /// A send whose answer never came: only a message in Sent proves it went out.
-    private func resolve(_ job: WorkerJob, _ client: GmailClient) async throws {
+    private func resolve(_ job: WorkerJob, _ client: any WorkerMailProvider) async throws {
         guard let draft = job.draft, let id = job.rfcMessageID else { return }
-        if try await client.draftExists(draft) {
-            try store.move(job.id, from: .sending, to: .waiting)
-            return
+        switch try await client.sendStatus(draftID: draft, rfcMessageID: id) {
+        case .notSent: try store.move(job.id, from: .sending, to: .waiting)
+        case .sent: try store.move(job.id, from: .sending, to: .done)
+        case .unknown: try store.move(job.id, from: .sending, to: .failed, error: "unconfirmed")
         }
-        let found = try await client.listMessages(query: "rfc822msgid:\(id) in:sent", pageToken: nil, pageSize: 1)
-        if found.messages?.isEmpty == false { try store.move(job.id, from: .sending, to: .done) }
-        else { try store.move(job.id, from: .sending, to: .failed, error: "unconfirmed") }
     }
 
-    private func wake(_ job: WorkerJob, _ client: GmailClient) async throws {
+    private func wake(_ job: WorkerJob, _ client: any WorkerMailProvider) async throws {
         guard let thread = job.thread else { return }
         do {
             let messages = try await client.threadLabels(thread)
             let live = messages.filter { $0.labels.isDisjoint(with: ["TRASH", "SPAM", "DRAFT"]) }
             // A thread that is back by itself is left alone.
             if !live.contains(where: { $0.labels.contains("INBOX") }) {
-                for message in live { _ = try await client.modify(message.id, add: ["INBOX"], remove: []) }
+                for message in live {
+                    _ = try await client.apply(PendingChange(messageID: message.id, add: ["INBOX"], remove: [], throughSequence: 0))
+                }
                 if let last = live.last(where: { !$0.labels.contains("SENT") }) ?? live.last {
-                    _ = try await client.modify(last.id, add: ["UNREAD"], remove: [])
+                    _ = try await client.apply(PendingChange(messageID: last.id, add: ["UNREAD"], remove: [], throughSequence: 0))
                 }
             }
-        } catch GmailError.notFound {}
+        } catch ProviderError.notFound {}
         try store.move(job.id, from: .waiting, to: .done)
     }
 }

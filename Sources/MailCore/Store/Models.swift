@@ -33,7 +33,7 @@ public struct Attachment: Sendable, Equatable {
     }
 }
 
-/// One message as the server has it. `labelIDs` are exactly what Gmail returned.
+/// One message as the server has it. `labelIDs` are the server labels; `id` is local and stable.
 public struct Message: Sendable, Equatable {
     public var id: String
     public var threadID: String
@@ -95,12 +95,21 @@ public struct MailLabel: Sendable, Equatable {
     public var name: String
     public var isSystem: Bool
     public var kind: LabelKind
+    /// Kept on this Mac only; the server never hears of it.
+    public var isLocal = false
 
     public init(id: String, name: String, isSystem: Bool, kind: LabelKind) {
         self.id = id
         self.name = name
         self.isSystem = isSystem
         self.kind = kind
+    }
+
+    /// A label of an account whose server has none.
+    public static func local(_ name: String, kind: LabelKind) -> MailLabel {
+        var label = MailLabel(id: "local:\(UUID().uuidString)", name: name, isSystem: false, kind: kind)
+        label.isLocal = true
+        return label
     }
 
     /// Names are how labels of different accounts are told apart and merged.
@@ -123,6 +132,9 @@ public struct Account: Sendable, Equatable {
     public var agent = false
     /// Whether the worker does this account's snoozes and later sends while the Mac is off.
     public var worker = false
+    /// Set when the account is added and never changed.
+    public var kind = ProviderKind.gmail
+    public var server = ServerSettings()
 }
 
 public struct ThreadSummary: Sendable, Equatable {
