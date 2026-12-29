@@ -497,6 +497,10 @@ struct Polish: Strings {
     let snippetDeleted = "Usunięto wstawkę. Z przywraca."
     let nextBlank = "Następne pole"
     let noAttachment = "Brak załącznika. Wysłać?"
+    func agentAdded(_ who: String) -> String { "Agent dodał adresata: \(who). Wysłać?" }
+    func newToThread(_ who: String) -> String { "Nowa firma w wątku: \(who). Wysłać?" }
+    func forwardOutside(_ who: String) -> String { "Przekazujesz do: \(who). Wysłać?" }
+    func severalCompanies(_ who: String) -> String { "Różne firmy: \(who). Wysłać?" }
     let backToMessage = "Wróć do wiadomości"
     let sendAnyway = "Wyślij mimo to"
     let sendLaterAnyway = "Wybierz czas mimo to"

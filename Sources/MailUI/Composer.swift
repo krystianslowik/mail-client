@@ -380,7 +380,7 @@ extension MailModel {
 
     /// Without a time the message goes after the seconds in which it can be taken back.
     func send(at date: Date?) {
-        guard readyToSend(), !asksForAttachment(later: date != nil), let content = composer?.content else { return }
+        guard readyToSend(), !asksBeforeSending(later: date != nil, then: { self.send(at: date) }), let content = composer?.content else { return }
         let due = date ?? now().addingTimeInterval(Double(undoSeconds))
         attempt {
             try store.saveDraft(content)

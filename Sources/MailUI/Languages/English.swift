@@ -491,6 +491,10 @@ struct English: Strings {
     let snippetDeleted = "Snippet deleted. Z restores it."
     let nextBlank = "Next blank"
     let noAttachment = "No file attached. Send?"
+    func agentAdded(_ who: String) -> String { "An agent added \(who). Send?" }
+    func newToThread(_ who: String) -> String { "\(who) is new to this thread. Send?" }
+    func forwardOutside(_ who: String) -> String { "Forwarding to \(who). Send?" }
+    func severalCompanies(_ who: String) -> String { "Different companies: \(who). Send?" }
     let backToMessage = "Back to message"
     let sendAnyway = "Send anyway"
     let sendLaterAnyway = "Pick a time anyway"

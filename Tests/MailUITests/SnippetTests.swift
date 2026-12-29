@@ -153,7 +153,7 @@ struct SnippetTests {
         let h = try composing()
         h.model.edit(.body, "Przesyłam umowę w załączniku.")
         h.model.send()
-        #expect(h.model.overlay == .missingAttachment && h.model.composer != nil)
+        #expect(h.model.overlay == .sendCheck && h.model.composer != nil)
         h.model.handle(.enter, typing: true) // the first row goes back
         #expect(h.model.overlay == nil && h.model.composer != nil)
         h.model.send()
@@ -164,7 +164,7 @@ struct SnippetTests {
         let h = try composing()
         h.model.edit(.body, "See the attached log.")
         h.model.handle(.enter, command: true, shift: true, typing: true)
-        #expect(h.model.overlay == .missingAttachment)
+        #expect(h.model.overlay == .sendCheck)
         h.press("2")
         #expect(h.model.overlay == .sendLater)
         h.press("1")

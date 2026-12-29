@@ -18,7 +18,7 @@ public enum LoginState: Equatable, Sendable {
 }
 
 public enum Overlay: Equatable, Sendable {
-    case commands, folders, labels, snooze, sendLater, followUp, aiDraft, shortcuts, snippetName, missingAttachment
+    case commands, folders, labels, snooze, sendLater, followUp, aiDraft, shortcuts, snippetName, sendCheck
 }
 
 /// Work the model cannot do itself: network, timers, other apps.
@@ -187,8 +187,11 @@ public final class MailModel {
     var deletedSnippet: (Int, Snippet)?
     var insertionSerial = 0
     /// Drafts whose missing attachment was asked about, and which send the question held back.
-    var attachmentAsked: Set<String> = []
-    var attachmentLater = false
+    /// What was already asked before a send, and the question on screen.
+    var sendAsked: Set<String> = []
+    var sendQuestion = ""
+    /// What the send goes on with once the question is answered.
+    var sendOn: (later: Bool, run: () -> Void)?
     var addressBook = AddressBook()
     /// Grows when a signature arrives from outside its box, so the page shows it.
     public internal(set) var signatureImports = 0
@@ -1178,7 +1181,7 @@ public final class MailModel {
     // MARK: Overlay
 
     public func show(_ kind: Overlay) {
-        if ![.commands, .sendLater, .followUp, .aiDraft, .shortcuts, .snippetName, .missingAttachment].contains(kind) && targets.isEmpty { return }
+        if ![.commands, .sendLater, .followUp, .aiDraft, .shortcuts, .snippetName, .sendCheck].contains(kind) && targets.isEmpty { return }
         // Trash and spam only give back or keep.
         if bin != nil && [.folders, .labels, .snooze].contains(kind) { return }
         overlay = kind
@@ -1208,7 +1211,7 @@ public final class MailModel {
         case .followUp: customTime ? text.typeDays : text.remindMe
         case .aiDraft: text.wishHint
         case .snippetName: text.snippetName
-        case .missingAttachment: text.noAttachment
+        case .sendCheck: sendQuestion
         case .shortcuts: text.keyboardShortcuts
         default: text.commands
         }
@@ -1330,8 +1333,8 @@ public final class MailModel {
             return laterEntries
         case .snippetName:
             return snippetNameEntries
-        case .missingAttachment:
-            return attachmentEntries
+        case .sendCheck:
+            return sendCheckEntries
         case .followUp:
             return followUpEntries
         case .shortcuts:
@@ -1449,7 +1452,7 @@ public final class MailModel {
             case .up where count > 0: overlayIndex = (overlayIndex + count - 1) % count
             case .enter: choose(overlayIndex)
             // A digit picks a time at once.
-            case .character(let c) where overlay == .missingAttachment
+            case .character(let c) where overlay == .sendCheck
                 || (overlay == .snooze || overlay == .sendLater || overlay == .followUp) && !customTime:
                 guard let digit = c.wholeNumberValue, (1...count).contains(digit) else { return true }
                 choose(digit - 1)

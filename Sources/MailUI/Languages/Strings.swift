@@ -444,6 +444,10 @@ public protocol Strings: Sendable {
     var snippetDeleted: String { get }
     var nextBlank: String { get }
     var noAttachment: String { get }
+    func agentAdded(_ who: String) -> String
+    func newToThread(_ who: String) -> String
+    func forwardOutside(_ who: String) -> String
+    func severalCompanies(_ who: String) -> String
     var backToMessage: String { get }
     var sendAnyway: String { get }
     var sendLaterAnyway: String { get }

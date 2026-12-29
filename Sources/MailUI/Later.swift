@@ -91,7 +91,8 @@ extension MailModel {
     }
 
     public func showSendLater() {
-        guard composer != nil, readyToSend(), !asksForAttachment(later: true) else { return }
+        guard composer != nil, readyToSend(),
+              !asksBeforeSending(later: true, then: { self.showSendLater() }) else { return }
         rescheduling = nil
         customTime = false
         show(.sendLater)

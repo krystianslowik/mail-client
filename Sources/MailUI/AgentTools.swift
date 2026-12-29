@@ -161,6 +161,7 @@ extension MailModel {
                              subject: oneLine(input["subject"] as? String ?? ""), body: body + signature(account.id))
             }
             let saved = try store.saveDraft(next)
+            try noteAgentAdded(saved, before: [])
             agentWrote(saved)
             return (shown(saved), account.id, saved.id)
         case "edit_draft":
@@ -179,15 +180,26 @@ extension MailModel {
                     next.body = next.body.replacingOccurrences(of: old, with: new)
                 }
             }
+            let before = next.to + next.cc + next.bcc
             if let subject = input["subject"] as? String { next.subject = oneLine(subject) }
             if let to = try addresses("to") { next.to = to }
             if let cc = try addresses("cc") { next.cc = cc }
             let saved = try store.saveDraft(next, expected: version)
+            try noteAgentAdded(saved, before: before)
             agentWrote(saved)
             return (shown(saved), saved.accountID, saved.id)
         default:
             throw Refused(why: "Unknown tool.")
         }
+    }
+
+    /// Who the agent added: not those the draft had, and not those already in the thread.
+    private func noteAgentAdded(_ draft: Draft, before: [Address]) throws {
+        let thread = try draft.threadID.map { try store.thread(ThreadKey(draft.accountID, $0)) } ?? []
+        let had = Set((before + thread.filter { !$0.labelIDs.contains("DRAFT") }
+            .flatMap { $0.participants.values.flatMap { $0 } }).map { $0.email.lowercased() })
+        let now = Set((draft.to + draft.cc + draft.bcc).map { $0.email.lowercased() })
+        try store.noteAgentRecipients(draft.id, now.subtracting(had))
     }
 
     private func summary(_ thread: ThreadSummary) -> [String: Any] {
