@@ -15,6 +15,8 @@ final class AppController: NSObject, NSWindowDelegate {
     let window: MainWindow
     private let demo: Bool
     private let transport = URLSessionTransport()
+    /// For list links from strangers: no token, no cookies, no redirects.
+    private let bare = URLSessionTransport(followsRedirects: false)
     private let tokens = KeychainTokenStore()
     private let keys = KeychainTokenStore(service: "dev.slowik.mail-client.ai")
     private static let keyName = "anthropic"
@@ -286,10 +288,9 @@ final class AppController: NSObject, NSWindowDelegate {
             }
         case .unsubscribe(let url):
             guard !demo else { return }
-            Task { [weak self] in
+            Task { [weak self, bare] in
                 do {
-                    // Its own transport: no token, no cookies, no redirects.
-                    try await UnsubscribeLinks.oneClick(url, transport: URLSessionTransport(followsRedirects: false))
+                    try await UnsubscribeLinks.oneClick(url, transport: bare)
                     self?.model.unsubscribed(true)
                 } catch {
                     self?.model.unsubscribed(false)

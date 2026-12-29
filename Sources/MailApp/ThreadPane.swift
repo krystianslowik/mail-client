@@ -209,7 +209,11 @@ final class ThreadPaneView: NSView {
             column.add(Paragraph.make(thread.subject.isEmpty ? model.text.noSubject : thread.subject, size: 20, weight: .semibold))
             column.add(Paragraph.make(model.threadMeta, size: 12, color: Theme.ink2), gap: 8)
             if let offer = state.offer {
-                column.add(state.asksUnsubscribe ? unsubscribeCard(offer) : unsubscribeRow(), gap: 8)
+                if state.asksUnsubscribe {
+                    column.add(unsubscribeCard(offer), gap: 8)
+                } else {
+                    column.add(unsubscribeRow(), gap: 8)
+                }
             }
             if !state.labels.isEmpty { column.add(chips(state.labels, folders: state.folders), gap: 10) }
             if state.folders.count > 1 {
@@ -322,7 +326,7 @@ final class ThreadPaneView: NSView {
         switch content {
         case .html(let html):
             let images = model.remoteImages || showImages.contains(message.id)
-            let page = model.withPictures(html, of: message)
+            let page = model.withPictures(html, of: message, whole: message.bodyHTML)
             hidden = page.hidden
             let cacheKey = "\(message.id)|\(images)|\(model.picturesReady.contains(message.id))|\(quoteOpen)"
             let view = htmlViews[cacheKey] ?? htmlView(page.html, designed: designed, images: images, replacing: message.id)

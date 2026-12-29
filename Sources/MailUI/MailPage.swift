@@ -34,7 +34,8 @@ public enum MailPage {
         let type = "html{font:15px/1.55 -apple-system,system-ui,sans-serif}body{margin:0;overflow-wrap:break-word}"
             + "pre{white-space:pre-wrap}"
         if designed {
-            return "<style>:root{color-scheme:light}\(type)html{background:#fff;color:#000}body{padding:12px}</style>"
+            return "<style>:root{color-scheme:light}\(type)html{background:#fff;color:#000}body{padding:12px}"
+                + "img:not([width]){max-width:100%}</style>"
         }
         // In the dark the mail's colours, chosen for white paper, would not be readable.
         // A phone photo must not shrink the whole mail when the page is fitted to the column.

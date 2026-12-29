@@ -109,6 +109,16 @@ struct PictureTests {
         #expect(model.picturesReady.isEmpty)
     }
 
+    @Test func aPictureInHiddenHistoryIsNoChip() throws {
+        let model = MailModel(store: try DemoMail.store())
+        model.reload()
+        let message = Message(id: "p", threadID: "p", date: Date(), subject: "s", attachments: [part("1", "a")])
+        let whole = #"<p>x</p><blockquote><img src="cid:a"></blockquote>"#
+        #expect(model.withPictures("<p>x</p>", of: message, whole: whole).hidden == ["1"])
+        model.imagesLoaded("p", ["1": Data("abc".utf8)])
+        #expect(model.withPictures("<p>x</p>", of: message, whole: whole).hidden == ["1"])
+    }
+
     @Test func remoteImagesAreNoticed() {
         #expect(MailPage.hasRemoteImages(#"<img width="1" src="https://example.org/a.gif">"#))
         #expect(MailPage.hasRemoteImages("<div style=\"background:url(//example.org/a.png)\">"))

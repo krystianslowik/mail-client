@@ -40,9 +40,11 @@ extension MailModel {
 
 extension MailModel {
     /// The HTML of a message with its own pictures in it, asking for those not here yet. `hidden`
-    /// are the parts the page shows, so they need no chip.
-    public func withPictures(_ html: String, of message: Message) -> (html: String, hidden: Set<String>) {
-        let wanted = InlineImages.wanted(html, message.attachments)
+    /// are the parts that need no chip. `whole` is the mail when `html` is only what is above its
+    /// quote: a picture in the hidden history is no attachment either.
+    public func withPictures(_ html: String, of message: Message, whole: String? = nil)
+        -> (html: String, hidden: Set<String>) {
+        let wanted = InlineImages.wanted(whole ?? html, message.attachments)
         guard !wanted.isEmpty, let cursor else { return (html, []) }
         guard let data = pictures[message.id] else {
             if picturesAsked.insert(message.id).inserted {
@@ -52,7 +54,9 @@ extension MailModel {
         }
         // What did not come, or is too big after all, stays a chip.
         let page = InlineImages.embed(html, message.attachments, data: data)
-        return (page.html, page.shown)
+        let here = Set(InlineImages.wanted(html, message.attachments).map(\.partID))
+        let quoted = wanted.map(\.partID).filter { !here.contains($0) && data[$0] != nil }
+        return (page.html, page.shown.union(quoted))
     }
 
     /// Messages whose pictures arrived.
