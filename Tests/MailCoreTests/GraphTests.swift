@@ -43,7 +43,7 @@ struct GraphTests {
     private func seed() {
         server.add(.init(id: "a", folder: "f-inbox", header: "<a@example.com>", unread: true))
         server.add(.init(id: "b", folder: "f-sent", header: "<b@example.com>", references: "<a@example.com>",
-                         asProperties: true))
+                         asProperties: true, from: "me@example.com"))
         server.add(.init(id: "c", folder: "f-sub", header: "<c@example.com>"))
         server.add(.init(id: "d", folder: "f-deleted", header: "<d@example.com>"))
     }
@@ -217,6 +217,73 @@ struct GraphTests {
         #expect(try store.message(me, "i")?.attachments.count == 1)
         #expect(part.contentID == "logo" && part.mimeType == "image/png")
         #expect(try await provider.attachment(part, of: "i").data == Data("plik p1".utf8))
+    }
+
+    @Test func aFileThatDoesNotFitARequestGoesApart() async throws {
+        let file = OutgoingMIME.File(filename: "a.bin", mimeType: "application/octet-stream", data: Data(count: 2_400_000))
+        let saved = try await provider.saveDraft(id: nil, message: outgoing([file]))
+        #expect(!server.mails[saved.id]!.mime.contains("a.bin"))
+        #expect(server.requests.allSatisfy { ($0.body?.count ?? 0) < 4_000_000 })
+        #expect(server.mails[saved.id]!.attachments.count == 1)
+    }
+
+    @Test func aBinnedFolderRelabelsItsMailEvenAfterAFailedRun() async throws {
+        seed()
+        try await sync()
+        let index = server.folders.firstIndex { $0.id == "f-sub" }!
+        server.folders[index].parent = "f-deleted"
+        server.failures = [("f-sub/messages/delta", HTTPResponse(status: 418))]
+        await #expect(throws: ProviderError.self) { try await sync() }
+        try await sync()
+        #expect(try labels("c") == ["TRASH"])
+        server.folders[index].parent = "f-proj"
+        try await sync()
+        #expect(try labels("c") == ["f-sub"])
+    }
+
+    @Test func aThreadIsFiledTrashedAndUndoneWithoutLosingTheReply() async throws {
+        seed()
+        try await sync()
+        let actions = MailActions(store: store)
+        let key = ThreadKey(me, try #require(try store.message(me, "a")).threadID)
+        _ = try actions.move([key], toFolder: "Projekty")
+        try await sync()
+        #expect(server.mails["a"]!.folder == "f-proj" && server.mails["b"]!.folder == "f-sent")
+        let trashed = try actions.trash([key])
+        try await sync()
+        #expect(server.mails["a"]!.folder == "f-deleted" && server.mails["b"]!.folder == "f-deleted")
+        #expect(try labels("b") == ["TRASH", "SENT"])
+        try store.revert(trashed)
+        try await sync()
+        #expect(server.mails["a"]!.folder == "f-proj" && server.mails["b"]!.folder == "f-sent")
+    }
+
+    @Test func goneParentsReadTheFolderTreeOnce() async throws {
+        for index in 0..<30 { server.add(.init(id: "g\(index)", folder: "f-inbox", header: "<g\(index)@example.com>")) }
+        _ = try await provider.labels()
+        for index in 0..<30 { server.mails["g\(index)"]!.folder = "f-recoverable" }
+        server.requests = []
+        #expect(try await provider.currentLabels((0..<30).map { "g\($0)" }).isEmpty)
+        #expect(server.requests.filter { $0.url.path == "/v1.0/me/mailFolders" }.count == 1)
+    }
+
+    @Test func aFullListingNeedsNoSecondFetchAndSurvivesRefusals() async throws {
+        server.add(.init(id: "o", folder: "f-inbox", header: "<o@example.com>", received: "2020-01-01T00:00:00Z"))
+        server.failures = [("f-inbox/messages/delta", HTTPResponse(status: 400))]
+        try await sync()
+        #expect(try store.message(me, "o") != nil)
+        server.requests = []
+        _ = try await provider.list(.all, pageToken: nil, pageSize: 10)
+        let sent = server.requests.count
+        #expect(try await provider.messages(["o"], includeBody: false).map(\.id) == ["o"])
+        #expect(server.requests.count == sent)
+        server.failures = [("fileAttachment", HTTPResponse(status: 400))]
+        server.mails["o"]!.attachments = [["id": "p1", "name": "a.png", "isInline": false]]
+        #expect(try await provider.messages(["o"], includeBody: true).first?.attachments.count == 1)
+        server.failures = [("$deltatoken", HTTPResponse(status: 403, body: Data("SyncStateNotFound".utf8)))]
+        await #expect(throws: ProviderError.historyExpired) {
+            _ = try await provider.changes(since: try #require(store.syncState(me).historyID))
+        }
     }
 
     @Test func searchSendsKQLAndFiltersTheRest() async throws {

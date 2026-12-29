@@ -118,3 +118,5 @@ consent is `AuthError.reauthorizationRequired`. Any other error keeps the queue 
 - Sent mail and drafts have no `internetMessageHeaders`: References and In-Reply-To come from the
   MAPI properties 0x1039 and 0x1042.
 - Links are followed to `graph.microsoft.com` only. Upload links go to Outlook and get no token.
+- `SENT` is also given by the sender, so it survives filing and the bin. What is in Sent Items or
+  Drafts is not moved by filing, only by trash; undo returns it.

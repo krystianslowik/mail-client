@@ -1,25 +1,30 @@
 import Foundation
 
-/// At most four requests of one mailbox run at a time, which is Outlook's limit, and all of them
-/// wait out a `Retry-After`.
+/// At most four requests of one mailbox run at a time, which is Outlook's limit. A batch runs four
+/// of its own, so it takes every place. First come, first served.
 private actor GraphGate {
     private var free = 4
-    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private var waiting: [(cost: Int, turn: CheckedContinuation<Void, Never>)] = []
 
-    func enter() async {
-        if free > 0 {
-            free -= 1
+    func enter(_ cost: Int) async {
+        if waiting.isEmpty && free >= cost {
+            free -= cost
             return
         }
-        await withCheckedContinuation { waiting.append($0) }
+        await withCheckedContinuation { waiting.append((cost, $0)) }
     }
 
-    func leave() {
-        if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() }
+    func leave(_ cost: Int) {
+        free += cost
+        while let next = waiting.first, next.cost <= free {
+            free -= next.cost
+            waiting.removeFirst().turn.resume()
+        }
     }
 }
 
-/// Microsoft Graph over HTTP: token, immutable ids, throttling, and which addresses may be followed.
+/// Microsoft Graph over HTTP: token, immutable ids, throttling (the throttled request waits), and
+/// which addresses may be followed.
 struct GraphClient: Sendable {
     static let base = "https://graph.microsoft.com/v1.0"
     /// The hosts an upload session may point to. It gets no token.
@@ -82,16 +87,23 @@ struct GraphClient: Sendable {
             if body != nil { headers["Content-Type"] = contentType }
             var request = HTTPRequest(method: method, url: url, headers: headers, body: body)
             if (body?.count ?? 0) > 1_000_000 { request.timeout = 180 }
-            await gate.enter()
+            let cost = address == "/$batch" ? 4 : 1
+            await gate.enter(cost)
             let response: HTTPResponse
             do {
                 response = try await transport.send(request)
-                await gate.leave()
+                await gate.leave(cost)
             } catch {
-                await gate.leave()
+                await gate.leave(cost)
                 throw error
             }
             let text = String(decoding: response.body.prefix(2000), as: UTF8.self)
+            // An expired delta state comes as one of several 4xx.
+            let lower = text.lowercased()
+            if (400..<500).contains(response.status), response.status != 429,
+               lower.contains("syncstate") || lower.contains("resyncrequired") {
+                throw ProviderError.historyExpired
+            }
             switch response.status {
             case 200..<300:
                 return response.body
@@ -101,8 +113,6 @@ struct GraphClient: Sendable {
             case 404:
                 throw ProviderError.notFound
             case 410:
-                throw ProviderError.historyExpired
-            case 400 where text.lowercased().contains("syncstate"):
                 throw ProviderError.historyExpired
             case 400, 413:
                 throw ProviderError.badRequest(text)

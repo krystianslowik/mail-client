@@ -16,7 +16,8 @@ actor GraphProvider: MailProvider {
         var listed: Bool
     }
 
-    private struct Cursor: Codable { var since: Double }
+    /// When the last round started, and the newest mail received that it saw.
+    private struct Cursor: Codable { var since: Double; var seen: Double? }
     private struct ListToken: Codable { var folder: String; var link: String? }
 
     /// Well-known folder names; display names are in the mailbox's language.
@@ -25,14 +26,13 @@ actor GraphProvider: MailProvider {
         ("junkemail", .spam), ("archive", .archive), ("outbox", .other),
     ]
     private static let recent: TimeInterval = 90 * 86_400
-    private static let stateFields = "id,parentFolderId,isRead,isDraft,flag"
-    private static let deltaFields = "id,parentFolderId,isRead,isDraft,flag,receivedDateTime"
+    private static let stateFields = "id,parentFolderId,isRead,isDraft,flag,from"
     private static let fields = stateFields + ",hasAttachments,receivedDateTime,sentDateTime,subject,bodyPreview,"
         + "from,sender,toRecipients,ccRecipients,bccRecipients,replyTo,internetMessageId,internetMessageHeaders"
     /// PidTagInternetReferences and PidTagInReplyToId.
     private static let threadProperties = "singleValueExtendedProperties($filter=id eq 'String 0x1039' or id eq 'String 0x1042')"
-    /// Above this the files go to the draft one by one: a request may carry 4 MB.
-    static let inlineLimit = 2_500_000
+    /// A request may carry 4 MB. Above this, with the MIME in base64, files go to the draft one by one.
+    static let requestLimit = 3_500_000
     static let singleLimit = 3_000_000
     static let fileLimit = 150_000_000
     /// A part of an upload; Outlook takes less than 4 MB at a time.
@@ -45,8 +45,12 @@ actor GraphProvider: MailProvider {
     private let graph: GraphClient
     private let now: @Sendable () -> Date
     private var folders: [String: Folder] = [:]
-    /// Folders whose messages must be looked at again: moved into or out of the bin.
-    private var relabel: Set<String> = []
+    /// Parents that are in no folder shown, as the recoverable items.
+    private var unknown: Set<String> = []
+    /// Where a message was before it was binned, for undo.
+    private var origin: [String: String] = [:]
+    /// The last page of a full listing, which already says what a header fetch would ask.
+    private var page: [String: GraphMessage] = [:]
 
     init(accountID: String, email: String, capabilities: ProviderCapabilities, store: MailStore,
          transport: any HTTPTransport, tokens: any AccessTokenProvider,
@@ -114,7 +118,9 @@ actor GraphProvider: MailProvider {
         let saved = Dictionary(try store.mailboxes(accountID).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for folder in result.values {
             var box = saved[folder.id] ?? ServerMailbox(id: folder.id, name: folder.name, role: folder.role)
-            if box.role != folder.role { relabel.insert(folder.id) }
+            // Moved into or out of the bin: its messages change labels without changing themselves, so
+            // it is listed again. Stored, so a failed run does it again.
+            if box.role != folder.role { box.cursor = nil }
             box.name = folder.name
             box.role = folder.role
             try store.saveMailbox(accountID, box)
@@ -138,18 +144,31 @@ actor GraphProvider: MailProvider {
     /// The labels of a message; nil when it is somewhere that is not shown, as the recoverable items.
     private func labelIDs(_ message: GraphMessage) async throws -> Set<String>? {
         guard let parent = message.parentFolderId else { return nil }
-        if try await known()[parent] == nil { try await refreshFolders() }
+        if try await known()[parent] == nil, !unknown.contains(parent) {
+            try await refreshFolders()
+            if folders[parent] == nil { unknown.insert(parent) }
+        }
         guard let folder = folders[parent] else { return nil }
         var labels: Set<String> = []
         if let label = folder.label { labels.insert(label) }
-        if message.isDraft == true { labels.insert("DRAFT") }
+        if message.isDraft == true {
+            labels.insert("DRAFT")
+        } else if isMine(message) {
+            // Wherever it is filed or thrown, as with Gmail.
+            labels.insert("SENT")
+        }
         if message.isRead == false { labels.insert("UNREAD") }
         if message.flag?.flagStatus == "flagged" { labels.insert("STARRED") }
         return labels
     }
 
+    private func isMine(_ message: GraphMessage) -> Bool {
+        message.from?.emailAddress?.address?.caseInsensitiveCompare(email) == .orderedSame
+    }
+
     func labels() async throws -> [MailLabel] {
-        try await refreshFolders().values.filter(\.listed).sorted { $0.name < $1.name }
+        unknown = []
+        return try await refreshFolders().values.filter(\.listed).sorted { $0.name < $1.name }
             .map { MailLabel(id: $0.id, name: $0.name, isSystem: false, kind: .folder) }
     }
 
@@ -172,8 +191,10 @@ actor GraphProvider: MailProvider {
         String(decoding: (try? JSONEncoder().encode(value)) ?? Data(), as: UTF8.self)
     }
 
-    private static func deltaPath(_ folder: String) -> String {
-        "/me/mailFolders/\(GraphClient.segment(folder))/messages/delta" + GraphClient.query([("$select", deltaFields)])
+    private static func deltaPath(_ folder: String, headers: Bool = true) -> String {
+        "/me/mailFolders/\(GraphClient.segment(folder))/messages/delta" + GraphClient.query(
+            headers ? [("$select", fields), ("$expand", threadProperties)]
+                : [("$select", stateFields + ",receivedDateTime")])
     }
 
     func list(_ scope: ListScope, pageToken: String?, pageSize: Int) async throws -> MessagePage {
@@ -216,7 +237,14 @@ actor GraphProvider: MailProvider {
                   folders[stored.folder] != nil else { throw ProviderError.badRequest("unknown page") }
             token = stored
         }
-        let page: GraphPage<GraphMessage> = try await graph.get(token.link ?? Self.deltaPath(token.folder), pageSize: pageSize)
+        let page: GraphPage<GraphMessage>
+        do {
+            page = try await graph.get(token.link ?? Self.deltaPath(token.folder), pageSize: pageSize)
+        } catch ProviderError.badRequest where token.link == nil {
+            // Should delta refuse the headers, they are fetched one by one instead.
+            page = try await graph.get(Self.deltaPath(token.folder, headers: false), pageSize: pageSize)
+        }
+        self.page = Dictionary(page.value.filter { $0.removed == nil }.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
         let ids = page.value.filter { $0.removed == nil }.map(\.id)
         if let next = page.nextLink {
             return MessagePage(ids: ids, nextPageToken: Self.json(ListToken(folder: token.folder, link: next)))
@@ -232,9 +260,10 @@ actor GraphProvider: MailProvider {
     }
 
     func changes(since cursor: String) async throws -> ChangeSet {
-        guard let since = try? JSONDecoder().decode(Cursor.self, from: Data(cursor.utf8)).since else {
+        guard let last = try? JSONDecoder().decode(Cursor.self, from: Data(cursor.utf8)) else {
             throw ProviderError.historyExpired
         }
+        unknown = []
         let started = now().timeIntervalSince1970
         let folders = try await refreshFolders()
         let boxes = try store.mailboxes(accountID)
@@ -257,24 +286,24 @@ actor GraphProvider: MailProvider {
                 }
             }
         }
-        for box in boxes {
-            let gone = folders[box.id] == nil
-            guard gone || relabel.contains(box.id) else { continue }
+        for box in boxes where folders[box.id] == nil {
             let binned = box.role == .trash ? "TRASH" : box.role == .spam ? "SPAM" : nil
             let stored = try store.messageIDs(accountID, labeled: binned ?? box.id)
             changed.formUnion(stored)
             // Kept until no message carries its label, so that a failed run looks again.
-            if gone && (stored.isEmpty || binned != nil) { try store.removeMailbox(accountID, box.id) }
+            if stored.isEmpty || binned != nil { try store.removeMailbox(accountID, box.id) }
         }
-        relabel = []
 
-        // New: not stored yet, or stored by a search with headers only, and received lately.
-        let recent = present.values.filter { $0.receivedDateTime != nil && $0.date.timeIntervalSince1970 >= since - 600 }
-            .map(\.id)
-        let stored = try store.knownIDs(accountID, among: recent)
+        // New: received after the newest one seen, or lately and not stored with its body.
+        let watermark = last.seen ?? last.since
+        let dated = present.values.filter { $0.receivedDateTime != nil }
+        let lately = dated.filter { $0.date.timeIntervalSince1970 >= last.since - 600 }.map(\.id)
+        let stored = try store.knownIDs(accountID, among: lately)
         let headers = try store.headersOnly(accountID, among: Array(stored))
-        let added = Set(recent).subtracting(stored.subtracting(headers))
-        return ChangeSet(added: added, changed: changed, cursor: Self.json(Cursor(since: started)),
+        let added = Set(lately).subtracting(stored.subtracting(headers))
+            .union(dated.filter { $0.date.timeIntervalSince1970 > watermark }.map(\.id))
+        let seen = dated.map { $0.date.timeIntervalSince1970 }.reduce(watermark, max)
+        return ChangeSet(added: added, changed: changed, cursor: Self.json(Cursor(since: started, seen: seen)),
                          mailboxCursors: cursors)
     }
 
@@ -286,7 +315,14 @@ actor GraphProvider: MailProvider {
 
     func messages(_ ids: [String], includeBody: Bool) async throws -> [Message] {
         let items = [("$select", Self.fields + (includeBody ? ",body" : "")), ("$expand", Self.threadProperties)]
-        let found: [GraphMessage?] = try await graph.batch(ids.map { Self.messagePath($0, items) })
+        var cached: [String: GraphMessage] = [:]
+        if !includeBody {
+            for id in ids { if let item = page[id], item.internetMessageHeaders != nil { cached[id] = item } }
+        }
+        let missing = ids.filter { cached[$0] == nil }
+        let fetched: [GraphMessage?] = try await graph.batch(missing.map { Self.messagePath($0, items) })
+        for (id, item) in zip(missing, fetched) { if let item { cached[id] = item } }
+        let found = ids.map { cached[$0] }
         var result: [Message] = []
         for raw in found.compactMap({ $0 }) {
             guard let labels = try await labelIDs(raw) else { continue }
@@ -350,27 +386,45 @@ actor GraphProvider: MailProvider {
         return message
     }
 
+    private static let attachmentFields = "id,name,contentType,size,isInline"
+
     private func attachments(_ id: String) async throws -> [Attachment] {
-        var result: [Attachment] = []
-        var link: String? = "/me/messages/\(GraphClient.segment(id))/attachments" + GraphClient.query([
-            ("$select", "id,name,contentType,size,isInline,microsoft.graph.fileAttachment/contentId"),
+        let base = "/me/messages/\(GraphClient.segment(id))/attachments"
+        var cast = true
+        var link: String? = base + GraphClient.query([
+            ("$select", Self.attachmentFields + ",microsoft.graph.fileAttachment/contentId"),
         ])
+        var items: [GraphAttachment] = []
         while let next = link {
-            let page: GraphPage<GraphAttachment> = try await graph.get(next)
-            for item in page.value {
-                // A link to a file in the cloud has no bytes here.
-                if item.type?.hasSuffix("referenceAttachment") == true { continue }
-                let isItem = item.type?.hasSuffix("itemAttachment") == true
-                var name = item.name ?? ""
-                if name.isEmpty { name = "attachment.bin" }
-                if isItem && !name.lowercased().hasSuffix(".eml") { name += ".eml" }
-                result.append(Attachment(
-                    partID: item.id, filename: name,
-                    mimeType: isItem ? "message/rfc822" : (item.contentType ?? "application/octet-stream").lowercased(),
-                    size: item.size ?? 0, attachmentID: item.id,
-                    contentID: (item.contentId ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "<> "))))
+            let page: GraphPage<GraphAttachment>
+            do {
+                page = try await graph.get(next)
+            } catch ProviderError.badRequest where cast && items.isEmpty {
+                // Without the cast; the ids of inline pictures are then asked for one by one.
+                cast = false
+                link = base + GraphClient.query([("$select", Self.attachmentFields)])
+                continue
             }
+            items += page.value
             link = page.nextLink
+        }
+        var result: [Attachment] = []
+        for var item in items {
+            // A link to a file in the cloud has no bytes here.
+            if item.type?.hasSuffix("referenceAttachment") == true { continue }
+            let isItem = item.type?.hasSuffix("itemAttachment") == true
+            if !cast && !isItem && item.isInline == true {
+                let whole: GraphAttachment = try await graph.get(base + "/" + GraphClient.segment(item.id))
+                item.contentId = whole.contentId
+            }
+            var name = item.name ?? ""
+            if name.isEmpty { name = "attachment.bin" }
+            if isItem && !name.lowercased().hasSuffix(".eml") { name += ".eml" }
+            result.append(Attachment(
+                partID: item.id, filename: name,
+                mimeType: isItem ? "message/rfc822" : (item.contentType ?? "application/octet-stream").lowercased(),
+                size: item.size ?? 0, attachmentID: item.id,
+                contentID: (item.contentId ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "<> "))))
         }
         return result
     }
@@ -402,14 +456,29 @@ actor GraphProvider: MailProvider {
 
         let folders = try await known()
         let current = raw.parentFolderId.flatMap { folders[$0] }
+        // What was sent or is being written stays there: a thread is filed without one's replies
+        // leaving Sent Items. It can still be thrown away, and comes back.
+        let fixed = current?.role == .sent || current?.role == .drafts
+        let binned = current?.role == .trash || current?.role == .spam
         var destination: String?
         if add.contains("TRASH") {
             destination = try await folder(.trash).id
+        } else if fixed {
+            destination = nil
         } else if add.contains("SPAM") {
             destination = try await folder(.spam).id
+        } else if binned && (remove.contains("TRASH") || remove.contains("SPAM")) {
+            let mine = isMine(raw)
+            if add.contains("INBOX") && !mine {
+                destination = try await folder(.inbox).id
+            } else if let before = origin[change.messageID], folders[before] != nil {
+                destination = before
+            } else {
+                destination = try await folder(mine ? .sent : .inbox).id
+            }
         } else if let other = change.add.first(where: { folders[$0]?.listed == true }) {
             destination = other
-        } else if add.contains("INBOX") || remove.contains("TRASH") || remove.contains("SPAM") {
+        } else if add.contains("INBOX") {
             destination = try await folder(.inbox).id
         } else if change.add.contains(where: { !["UNREAD", "STARRED", "SENT", "DRAFT"].contains($0) }) {
             // A folder that is no longer there.
@@ -418,6 +487,7 @@ actor GraphProvider: MailProvider {
                     || (current?.listed == true && remove.contains(current!.id)) {
             destination = try await folder(.archive).id
         }
+        if let current, !binned, add.contains("TRASH") || add.contains("SPAM") { origin[change.messageID] = current.id }
         if let destination, destination != raw.parentFolderId {
             do {
                 raw = try await graph.send("POST", "/me/messages/\(GraphClient.segment(change.messageID))/move",
@@ -458,8 +528,13 @@ actor GraphProvider: MailProvider {
         if message.files.contains(where: { $0.data.count > Self.fileLimit }) {
             throw ProviderError.badRequest("an attachment is larger than 150 MB")
         }
-        let inline = size <= Self.inlineLimit
-        let mime = OutgoingMessage(draft: message.draft, from: message.from, files: inline ? message.files : []).data()
+        // Measured as sent; the first test only spares building a huge message.
+        var inline = size <= Self.requestLimit
+        var mime = OutgoingMessage(draft: message.draft, from: message.from, files: inline ? message.files : []).data()
+        if inline && !message.files.isEmpty && (mime.count + 2) / 3 * 4 > Self.requestLimit {
+            inline = false
+            mime = OutgoingMessage(draft: message.draft, from: message.from, files: []).data()
+        }
         let data = try await graph.perform("POST", "/me/messages", body: Data(mime.base64EncodedString().utf8),
                                            contentType: "text/plain", repeatable: false)
         let created = try JSONDecoder().decode(GraphMessage.self, from: data)

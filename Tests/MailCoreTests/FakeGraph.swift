@@ -13,6 +13,7 @@ final class FakeGraph: HTTPTransport, @unchecked Sendable {
         var unread = false
         var flagged = false
         var draft = false
+        var from = "Ola@example.com"
         var received = "2026-12-20T10:00:00Z"
         var html = "<p>tekst</p>"
         var attachments: [[String: Any]] = []
@@ -84,7 +85,7 @@ final class FakeGraph: HTTPTransport, @unchecked Sendable {
             "flag": ["flagStatus": mail.flagged ? "flagged" : "notFlagged"], "receivedDateTime": mail.received,
             "subject": "Temat", "bodyPreview": "tekst", "hasAttachments": mail.attachments.contains { $0["isInline"] as? Bool != true },
             "internetMessageId": mail.header,
-            "from": ["emailAddress": ["name": "Ola Test", "address": "Ola@example.com"]],
+            "from": ["emailAddress": ["name": "Ola Test", "address": mail.from]],
             "toRecipients": [["emailAddress": ["name": "me@example.com", "address": "me@example.com"]]],
             "body": ["contentType": "html", "content": mail.html],
         ]
