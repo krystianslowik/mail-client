@@ -51,6 +51,8 @@ public enum Effect: Equatable, Sendable {
     case open(URL)
     /// Fetch pictures shown inside a mail, then call `imagesLoaded` with what came.
     case loadImages(accountID: String, messageID: String, [Attachment])
+    /// Fetch the calendar part of an invitation, then call `invitationLoaded`.
+    case loadInvitation(accountID: String, messageID: String, Attachment)
     /// Ask whether the list takes a one-click POST, then call `leave`.
     case checkUnsubscribe(accountID: String, messageID: String, UnsubscribeLinks)
     /// POST to the list, then call `unsubscribed`.
@@ -208,6 +210,9 @@ public final class MailModel {
     /// Pictures inside the mails of the thread on screen, by message and part.
     var pictures: [String: [String: Data]] = [:]
     var picturesAsked: [String: Set<String>] = [:]
+    /// Calendar parts of the thread on screen; a nil value is a part that could not be read.
+    var invitations: [String: CalendarEvent?] = [:]
+    var invitationsAsked: Set<String> = []
     /// Messages already asked for again because a picture of theirs was not stored.
     var partsAsked: Set<String> = []
     var quoteCache: [String: (html: String, own: String?)] = [:]
@@ -371,6 +376,8 @@ public final class MailModel {
             showAll = false
             pictures = [:]
             picturesAsked = [:]
+            invitations = [:]
+            invitationsAsked = []
             quoteCache = [:]
             unsubscribeAsked = nil
         }

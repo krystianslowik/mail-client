@@ -31,6 +31,7 @@ final class ThreadPaneView: NSView {
         var silent: Bool
         var summarizes: Bool
         var pictures: Set<String>
+        var invitations: Set<String>
         var quotes: Set<String>
         var offer: UnsubscribeOffer?
         var asksUnsubscribe: Bool
@@ -125,7 +126,7 @@ final class ThreadPaneView: NSView {
             review: model.currentReview, scheduled: model.scheduled, snoozed: model.mailbox == .snoozed,
             bin: model.bin, writingList: model.listsWriting,
             icons: model.senderIcons, summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize,
-            pictures: model.picturesReady, quotes: openQuotes,
+            pictures: model.picturesReady, invitations: model.invitationsReady, quotes: openQuotes,
             offer: model.unsubscribeOffer, asksUnsubscribe: model.asksUnsubscribe)
         let opening = composer.isHidden
         composer.update()
@@ -388,13 +389,17 @@ final class ThreadPaneView: NSView {
         if case .html = content { isHTML = true }
         // Designed or written is decided by the whole mail, not by what is left of it.
         var designed = false
-        if case .html(let html) = content { designed = MailModel.isDesigned(html, of: message) }
+        if case .html(let html) = content { designed = MailModel.isDesigned(html, of: message) && !MailModel.isDocsNotice(message) }
         let unquoted = model.unquoted(content, of: message)
         let quoteOpen = openQuotes.contains(message.id)
         if let unquoted, !quoteOpen { content = unquoted }
         // Designed mail gets the full column width; written mail lines up under the name.
         var hidden: Set<String> = []
         body.insets = NSEdgeInsets(top: 2, left: designed ? 0 : 44, bottom: 20, right: 0)
+        // Lined up under the name, also above a mail that takes the full width.
+        if let invitation = model.invitation(message) {
+            body.add(invitationCard(invitation, indent: designed ? 44 : 0), gap: 4)
+        }
         switch content {
         case .html(let html):
             let images = model.loadsImages || showImages.contains(message.id)

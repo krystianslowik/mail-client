@@ -384,6 +384,46 @@ struct English: Strings {
     let keyboardShortcuts = "Keyboard shortcuts"
     let dockBadgeLabel = "Unread count in the Dock"
 
+    let inviteNew = "New invitation"
+    let inviteUpdated = "Updated"
+    let inviteCancelled = "Cancelled"
+    let inviteEvent = "Event"
+    let allDay = "all day"
+    let repeatsSomehow = "Repeats"
+    let oneOccurrence = "One date of a series"
+    let answerYes = "Yes"
+    let answerMaybe = "Maybe"
+    let answerNo = "No"
+    let joinMeeting = "Join"
+    let answerInGmail = "Answer in Gmail"
+    let opensGoogleCalendar = "An answer opens Google Calendar."
+    func inviteReply(_ name: String, status: String) -> String {
+        switch status {
+        case "ACCEPTED": "\(name) accepted"
+        case "DECLINED": "\(name) declined"
+        case "TENTATIVE": "\(name) said maybe"
+        default: "\(name) replied"
+        }
+    }
+    func yourAnswer(_ status: String) -> String {
+        "Your answer: " + (status == "ACCEPTED" ? "yes" : status == "DECLINED" ? "no" : "maybe")
+    }
+    func organizedBy(_ name: String) -> String { "Organizer: \(name)" }
+    func guests(_ names: String, more: Int) -> String { "Guests: \(names)" + (more > 0 ? " and \(more) more" : "") }
+    func repeats(_ rule: Recurrence) -> String {
+        let n = rule.interval
+        var result = switch rule.frequency {
+        case .daily: n == 1 ? "Daily" : "Every \(n) days"
+        case .weekly: n == 1 ? "Weekly" : "Every \(n) weeks"
+        case .monthly: n == 1 ? "Monthly" : "Every \(n) months"
+        case .yearly: n == 1 ? "Yearly" : "Every \(n) years"
+        }
+        if !rule.weekdays.isEmpty { result += " on " + rule.weekdays.map(weekday).joined(separator: ", ") }
+        if let count = rule.count { result += count == 1 ? ", once" : ", \(count) times" }
+        if let until = rule.until { result += ", until " + fullDate(until.day!, until.month!, until.year!) }
+        return result
+    }
+
     func nothingIn(_ title: String) -> String { "Nothing waiting in \(title)" }
     func to(_ names: String) -> String { "to \(names)" }
     func cc(_ names: String) -> String { "cc \(names)" }

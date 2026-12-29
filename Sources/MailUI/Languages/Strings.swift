@@ -362,6 +362,26 @@ public protocol Strings: Sendable {
     var keyboardShortcuts: String { get }
     var dockBadgeLabel: String { get }
 
+    var inviteNew: String { get }
+    var inviteUpdated: String { get }
+    var inviteCancelled: String { get }
+    var inviteEvent: String { get }
+    var allDay: String { get }
+    var repeatsSomehow: String { get }
+    var oneOccurrence: String { get }
+    var answerYes: String { get }
+    var answerMaybe: String { get }
+    var answerNo: String { get }
+    var joinMeeting: String { get }
+    var answerInGmail: String { get }
+    var opensGoogleCalendar: String { get }
+    /// `status` is the calendar's PARTSTAT.
+    func inviteReply(_ name: String, status: String) -> String
+    func yourAnswer(_ status: String) -> String
+    func organizedBy(_ name: String) -> String
+    func guests(_ names: String, more: Int) -> String
+    func repeats(_ rule: Recurrence) -> String
+
     func nothingIn(_ title: String) -> String
     func to(_ names: String) -> String
     func cc(_ names: String) -> String

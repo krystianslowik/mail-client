@@ -374,6 +374,12 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
                     if let self { model.reportProblem(model.text.downloadFailed) }
                 }
             }
+        case .loadInvitation(let accountID, let messageID, let part):
+            guard !demo else { return }
+            Task { [weak self] in
+                let data = try? await self?.engine(accountID).attachment(messageID, part)
+                self?.model.invitationLoaded(messageID, data)
+            }
         case .loadImages(let accountID, let messageID, let parts):
             guard !demo else { return }
             Task { [weak self] in
