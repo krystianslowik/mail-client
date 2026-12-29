@@ -20,7 +20,23 @@ public enum MailPage {
     public static func document(_ html: String, designed: Bool, remoteImages: Bool) -> String {
         let source = remoteImages ? "https: data:" : "data:"
         return "<!DOCTYPE html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; "
-            + "style-src 'unsafe-inline'; img-src \(source)\">" + style(designed: designed) + html
+            + "style-src 'unsafe-inline'; img-src \(source)\">" + style(designed: designed)
+            + (designed ? html : unforced(html))
+    }
+
+    /// A written mail without `!important` in its styles: an inline one beats any stylesheet, and in
+    /// the dark would leave its dark text on our dark paper. Only styles are touched, not the text.
+    static func unforced(_ html: String) -> String {
+        let styles = #"(?is)<style\b[^>]*>.*?(?:</style>|$)|(?<=[\s"'/])style\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)"#
+        guard html.contains("!"), let pattern = try? NSRegularExpression(pattern: styles) else { return html }
+        var result = html
+        for match in pattern.matches(in: html, range: NSRange(html.startIndex..., in: html)).reversed() {
+            guard let range = Range(match.range, in: result) else { continue }
+            let kept = result[range].replacingOccurrences(of: #"!(?:\s|/\*.*?\*/)*important"#, with: "",
+                                                          options: [.regularExpression, .caseInsensitive])
+            result.replaceSubrange(range, with: kept)
+        }
+        return result
     }
 
     /// Whether blocking remote images leaves something out.
@@ -46,6 +62,7 @@ public enum MailPage {
         let pictures = "img:not(table img){max-width:100%}img[width]:not(table img){height:auto}"
         return "<style>:root{color-scheme:light dark}\(type)\(pictures)body{color:rgba(14,15,16,.9)}"
             + "@media (prefers-color-scheme:dark){body,body *{color:rgba(255,255,255,.86)!important;"
+            + "-webkit-text-fill-color:currentcolor!important;"
             + "background:transparent!important;border-color:rgba(255,255,255,.2)!important}"
             + "a,a *{color:#d9b56a!important}}</style>"
     }
