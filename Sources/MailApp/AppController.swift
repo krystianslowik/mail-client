@@ -58,7 +58,14 @@ final class AppController: NSObject, NSWindowDelegate {
         }
         window.delegate = self
         root.onLayout = { [weak self] in self?.placeWindowButtons() }
-        root.pane.onLink = { url in NSWorkspace.shared.open(url) }
+        root.pane.onLink = { [weak self] url in
+            guard url.scheme?.lowercased() == "mailto" else {
+                NSWorkspace.shared.open(url)
+                return
+            }
+            // Written from the account that received the mail.
+            self?.model.compose(link: url, account: self?.model.cursor?.accountID)
+        }
         model.onChange = { [weak self] in self?.render() }
         model.onEffect = { [weak self] in self?.perform($0) }
         model.background = { work, done in
@@ -99,6 +106,14 @@ final class AppController: NSObject, NSWindowDelegate {
                 self?.perform(.sync)
             }
         }
+    }
+
+    /// Links the system handed to the app. Only the first mailto: opens a message.
+    func open(links: [URL]) {
+        guard let url = links.first(where: { $0.scheme?.lowercased() == "mailto" }) else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        model.compose(link: url)
     }
 
     // MARK: Window buttons

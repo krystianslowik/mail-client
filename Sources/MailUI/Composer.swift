@@ -65,6 +65,18 @@ extension MailModel {
         open(composer: composer)
     }
 
+    /// A mailto: link, clicked in a mail or handed over by another app. It only fills the window;
+    /// nothing is stored until the user changes it, and sending is theirs.
+    public func compose(link: URL, account: String? = nil) {
+        guard let mailto = Mailto(link), let account = account ?? senderAccount else { return }
+        let signed = signature(account)
+        let draft = Draft(accountID: account, to: mailto.to, cc: mailto.cc, bcc: mailto.bcc,
+                          subject: mailto.subject, body: mailto.body + signed)
+        var composer = Composer(draft, inline: false)
+        composer.seed = signed
+        open(composer: composer)
+    }
+
     public func reply() { answer(.sender) }
     public func replyAll() { answer(.all) }
     public func forward() { answer(.forward) }
