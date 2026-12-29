@@ -9,7 +9,9 @@ public enum Providers {
         case .gmail:
             GmailClient(transport: transport,
                         tokens: AccountTokens(accountID: account.id, oauth: try oauth(), store: tokens))
-        case .imap, .microsoft:
+        case .imap:
+            IMAPProvider(account: account, store: store, tokens: tokens)
+        case .microsoft:
             throw ProviderError.badRequest("\(account.kind.rawValue) accounts are not supported yet")
         }
     }

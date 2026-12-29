@@ -29,6 +29,8 @@ public struct SearchQuery: Sendable, Equatable {
     }
 
     private(set) var terms: [Term] = []
+    /// The value of each term as typed, accents and all, in the order of `terms`.
+    private(set) var written: [String] = []
     public private(set) var scope = Scope.live
     /// The same search for Gmail's `q`: dates become seconds, which Gmail does not read as Pacific time.
     public private(set) var gmail = ""
@@ -42,12 +44,15 @@ public struct SearchQuery: Sendable, Equatable {
     public init(_ text: String, now: Date = Date(), calendar: Calendar = .current) {
         var sent: [String] = []
         for token in Self.tokens(text) {
-            var written = token.written
+            var forGmail = token.written
             if terms.count < Self.termLimit, let parsed = read(token, now: now, calendar: calendar) {
-                if let term = parsed.term { terms.append(term) }
-                if let rewritten = parsed.gmail { written = (token.negated ? "-" : "") + rewritten }
+                if let term = parsed.term {
+                    terms.append(term)
+                    written.append(token.value)
+                }
+                if let rewritten = parsed.gmail { forGmail = (token.negated ? "-" : "") + rewritten }
             }
-            sent.append(written)
+            sent.append(forGmail)
         }
         gmail = sent.joined(separator: " ")
     }

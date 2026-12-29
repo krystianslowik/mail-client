@@ -150,6 +150,23 @@ extension MailStore {
         }
     }
 
+    /// The server labels stored for every message of one mailbox, without what is queued here.
+    public func serverLabels(_ accountID: String, mailbox: String) throws -> [String: Set<String>] {
+        try db.read { db in
+            var labels: [String: Set<String>] = [:]
+            for row in try Row.fetchAll(db, sql: """
+                SELECT l.message_id, ml.label_id FROM message_location l
+                JOIN message m ON m.account_id = l.account_id AND m.id = l.message_id
+                LEFT JOIN message_label ml ON ml.account_id = l.account_id AND ml.message_id = l.message_id
+                WHERE l.account_id = ? AND l.mailbox_id = ?
+                """, arguments: [accountID, mailbox]) {
+                let id: String = row[0]
+                labels[id, default: []].formUnion((row[1] as String?).map { [$0] } ?? [])
+            }
+            return labels
+        }
+    }
+
     private static func location(_ row: Row) -> ServerLocation {
         ServerLocation(mailboxID: row["mailbox_id"], uidValidity: row["uid_validity"], uid: row["uid"],
                        remoteID: row["remote_id"], changeKey: row["change_key"], flags: row["flags"])
