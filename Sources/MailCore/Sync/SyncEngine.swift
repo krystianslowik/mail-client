@@ -87,8 +87,8 @@ public actor SyncEngine {
 
     /// Puts the attachments of a message into a draft, as a forward does.
     public func copyAttachments(of messageID: String, to draftID: String) async throws {
-        // Asked for again: what an earlier build stored lacks the parts without a name.
-        try await loadBody(messageID)
+        // Asked for again only when what is stored may lack parts.
+        if try store.message(accountID, messageID)?.partsComplete != true { try await loadBody(messageID) }
         guard let message = try store.message(accountID, messageID) else { throw GmailError.notFound }
         var files: [(filename: String, mimeType: String, data: Data)] = []
         for part in message.attachments {

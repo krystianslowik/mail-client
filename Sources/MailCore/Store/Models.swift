@@ -54,6 +54,11 @@ public struct Message: Sendable, Equatable {
     public var bodyText: String?
     public var bodyHTML: String?
     public var attachments: [Attachment]
+    /// Read by a full parse, so `attachments` lists every part. False for headers only, and for
+    /// what an earlier build stored.
+    public var partsComplete = false
+    /// The METHOD of the text/calendar part, in capitals; empty when there is none.
+    public var calendarMethod = ""
 
     public init(id: String, threadID: String, date: Date, subject: String = "", snippet: String = "",
                 labelIDs: Set<String> = [], participants: [ParticipantRole: [Address]] = [:],

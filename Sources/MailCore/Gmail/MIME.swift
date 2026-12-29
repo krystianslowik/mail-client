@@ -77,6 +77,7 @@ enum MIME {
             let whole = type == "message/rfc822" && !filename.isEmpty
                 && (part.body?.attachmentId != nil || (part.body?.size ?? 0) > 0)
             if !whole { queue.insert(contentsOf: part.parts ?? [], at: 0) }
+            if type == "text/calendar" && message.calendarMethod.isEmpty { message.calendarMethod = method(part) }
             if filename.isEmpty && type == "text/calendar" {
                 invite = Attachment(partID: part.partId ?? "", filename: "invite.ics", mimeType: type,
                                     size: part.body?.size ?? 0, attachmentID: part.body?.attachmentId)
@@ -103,7 +104,19 @@ enum MIME {
         }
         message.bodyHTML = html.isEmpty ? nil : html.joined(separator: "\n")
         message.bodyText = plain.isEmpty ? HTMLText.plain(message.bodyHTML ?? "") : plain.joined(separator: "\n")
+        message.partsComplete = true
         return message
+    }
+
+    /// Said by the part's Content-Type or, where the bytes came inside the message, by the calendar.
+    private static func method(_ part: GmailMessage.Part) -> String {
+        func value(_ text: String, _ pattern: String) -> String? {
+            guard let found = text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) else { return nil }
+            return String(text[found].reversed().prefix { $0.isLetter }.reversed()).uppercased()
+        }
+        if let said = value(part.header("Content-Type"), #";\s*method\s*=\s*"?[a-z]+"#) { return said }
+        guard let data = part.body?.data.flatMap({ Data(base64URL: $0) }) else { return "" }
+        return value(String(decoding: data, as: UTF8.self), #"(?<![^\r\n])METHOD:[a-z]+"#) ?? ""
     }
 
     static func decode(_ data: Data, contentType: String) -> String {

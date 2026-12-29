@@ -259,26 +259,29 @@ public final class MailStore: Sendable {
 
     static func message(_ db: Database, _ accountID: String, _ id: String, bodies: Bool = true) throws -> Message? {
         // Bodies can be large; callers that look at headers only do not read them.
-        let columns = "id, thread_id, date, subject, snippet, message_id_header, reference_ids, list_id, "
-            + "list_unsubscribe, auto_submitted, precedence" + (bodies ? ", body_text, body_html" : "")
-        guard let row = try Row.fetchOne(db, sql: "SELECT \(columns) FROM message WHERE account_id = ? AND id = ?",
+        // All columns by `*`, never by name: old migrations read messages before newer columns exist.
+        let columns = bodies ? "*" : "id, thread_id, date, subject, snippet, message_id_header, reference_ids, "
+            + "list_id, list_unsubscribe, auto_submitted, precedence"
+        // Cached: a long thread reads these once for each of its messages.
+        func cached(_ sql: String) throws -> Statement { try db.cachedStatement(sql: sql) }
+        guard let row = try Row.fetchOne(cached("SELECT \(columns) FROM message WHERE account_id = ? AND id = ?"),
                                          arguments: [accountID, id]) else { return nil }
         var participants: [ParticipantRole: [Address]] = [:]
-        for p in try Row.fetchAll(db, sql: """
+        for p in try Row.fetchAll(cached("""
             SELECT * FROM participant WHERE account_id = ? AND message_id = ? ORDER BY role, position
-            """, arguments: [accountID, id]) {
+            """), arguments: [accountID, id]) {
             guard let role = ParticipantRole(rawValue: p["role"]) else { continue }
             participants[role, default: []].append(Address(name: p["name"], email: p["email"]))
         }
-        let attachments = try Row.fetchAll(db, sql: """
+        let attachments = try Row.fetchAll(cached("""
             SELECT * FROM attachment WHERE account_id = ? AND message_id = ? ORDER BY part_id
-            """, arguments: [accountID, id]).map {
+            """), arguments: [accountID, id]).map {
             Attachment(partID: $0["part_id"], filename: $0["filename"], mimeType: $0["mime_type"],
                        size: $0["size"], attachmentID: $0["attachment_id"], contentID: $0["content_id"])
         }
-        let labels = try String.fetchSet(db, sql: """
+        let labels = try String.fetchSet(cached("""
             SELECT label_id FROM effective_label WHERE account_id = ? AND message_id = ?
-            """, arguments: [accountID, id])
+            """), arguments: [accountID, id])
         let date: Double = row["date"]
         var message = Message(id: row["id"], threadID: row["thread_id"], date: Date(timeIntervalSince1970: date),
                        subject: row["subject"], snippet: row["snippet"], labelIDs: labels,
@@ -288,6 +291,8 @@ public final class MailStore: Sendable {
                        bodyHTML: bodies ? row["body_html"] : nil, attachments: attachments)
         message.autoSubmitted = row["auto_submitted"]
         message.precedence = row["precedence"]
+        message.partsComplete = (row["parts_complete"] as Bool?) ?? false
+        message.calendarMethod = (row["calendar_method"] as String?) ?? ""
         return message
     }
 
@@ -295,19 +300,26 @@ public final class MailStore: Sendable {
         // A metadata-only refetch must not erase a stored body.
         let rowID = try Int64.fetchOne(db, sql: """
             INSERT INTO message (account_id, id, thread_id, date, subject, snippet, message_id_header,
-              reference_ids, list_id, list_unsubscribe, body_text, body_html, generation, auto_submitted, precedence)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              reference_ids, list_id, list_unsubscribe, body_text, body_html, generation, auto_submitted, precedence,
+              parts_complete, calendar_method)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(account_id, id) DO UPDATE SET thread_id = excluded.thread_id, date = excluded.date,
               subject = excluded.subject, snippet = excluded.snippet,
               message_id_header = excluded.message_id_header, reference_ids = excluded.reference_ids,
               list_id = excluded.list_id, list_unsubscribe = excluded.list_unsubscribe,
               body_text = COALESCE(excluded.body_text, body_text),
               body_html = COALESCE(excluded.body_html, body_html), generation = excluded.generation,
-              auto_submitted = excluded.auto_submitted, precedence = excluded.precedence
+              auto_submitted = excluded.auto_submitted, precedence = excluded.precedence,
+              -- With a body the parts are replaced too; headers alone say nothing about them.
+              parts_complete = CASE WHEN COALESCE(excluded.body_text, excluded.body_html) IS NULL
+                THEN parts_complete ELSE excluded.parts_complete END,
+              calendar_method = CASE WHEN COALESCE(excluded.body_text, excluded.body_html) IS NULL
+                THEN calendar_method ELSE excluded.calendar_method END
             RETURNING rowid
             """, arguments: [accountID, m.id, m.threadID, m.date.timeIntervalSince1970, m.subject, m.snippet,
                              m.messageIDHeader, m.references, m.listID, m.listUnsubscribe, m.bodyText,
-                             m.bodyHTML, generation, m.autoSubmitted, m.precedence])!
+                             m.bodyHTML, generation, m.autoSubmitted, m.precedence,
+                             m.partsComplete, m.calendarMethod])!
         try db.execute(sql: "DELETE FROM participant WHERE account_id = ? AND message_id = ?",
                        arguments: [accountID, m.id])
         for (role, addresses) in m.participants {
@@ -402,17 +414,17 @@ public final class MailStore: Sendable {
                               add: Set<String>, remove: Set<String>) throws {
         // Whatever puts a thread back in the inbox (an undo, a rule, a move) ends its snooze.
         if add.contains("INBOX") {
-            try db.execute(sql: """
+            try db.cachedStatement(sql: """
                 DELETE FROM snooze WHERE account_id = ?1
                   AND thread_id = (SELECT thread_id FROM message WHERE account_id = ?1 AND id = ?2)
-                """, arguments: [accountID, id])
+                """).execute(arguments: [accountID, id])
         }
         for (label, present) in add.map({ ($0, true) }) + remove.map({ ($0, false) }) {
             // REPLACE assigns a new seq, so a change made during an upload is not acknowledged with it.
-            try db.execute(sql: """
+            try db.cachedStatement(sql: """
                 INSERT OR REPLACE INTO pending_label (account_id, message_id, label_id, present)
                 VALUES (?, ?, ?, ?)
-                """, arguments: [accountID, id, label, present])
+                """).execute(arguments: [accountID, id, label, present])
         }
     }
 
@@ -713,11 +725,11 @@ public final class MailStore: Sendable {
                        remove: Set<String>, source: ChangeSource?, batch: String) throws -> [LabelChange] {
         var changes: [LabelChange] = []
         for id in messageIDs {
-            guard try Int.fetchOne(db, sql: "SELECT 1 FROM message WHERE account_id = ? AND id = ?",
+            guard try Int.fetchOne(db.cachedStatement(sql: "SELECT 1 FROM message WHERE account_id = ? AND id = ?"),
                                    arguments: [accountID, id]) != nil else { continue }
-            let current = try String.fetchSet(db, sql: """
+            let current = try String.fetchSet(db.cachedStatement(sql: """
                 SELECT label_id FROM effective_label WHERE account_id = ? AND message_id = ?
-                """, arguments: [accountID, id])
+                """), arguments: [accountID, id])
             let added = add.subtracting(current), removed = remove.intersection(current)
             if added.isEmpty && removed.isEmpty { continue }
             try queue(db, accountID, id, add: added, remove: removed)

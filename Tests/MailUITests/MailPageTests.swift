@@ -26,4 +26,25 @@ struct InvitationStyleTests {
         mail.subject = "Invitation: sync @ Tue Dec 1, 2026"
         #expect(!MailModel.isDesigned(painted, of: mail))
     }
+
+    @MainActor
+    @Test func aCalendarFileAloneDoesNotStripTheDesign() {
+        let painted = "<table bgcolor=\"#f4f4f4\"><tr><td>Bilet</td></tr></table>"
+        var mail = Message(id: "m", threadID: "t", date: .distantPast, subject: "Twój bilet", attachments: [
+            MailCore.Attachment(partID: "1", filename: "lot.ics", mimeType: "text/calendar", size: 1, attachmentID: "a"),
+        ])
+        #expect(MailModel.isDesigned(painted, of: mail))
+        mail.calendarMethod = "PUBLISH"
+        #expect(MailModel.isDesigned(painted, of: mail))
+        mail.calendarMethod = "REQUEST"
+        #expect(!MailModel.isDesigned(painted, of: mail))
+    }
+
+    @Test func aWrittenMailCannotForceItsColours() {
+        let mail = #"<style>p{color:#000 !important}</style><p style="color:#111!IMPORTANT">To !important</p>"#
+            + "<div style='background:#fff ! /**/ important'>a</div>"
+        #expect(MailPage.unforced(mail) == #"<style>p{color:#000 }</style><p style="color:#111">To !important</p>"#
+            + "<div style='background:#fff '>a</div>")
+        #expect(MailPage.document(mail, designed: true, remoteImages: false).hasSuffix(mail))
+    }
 }

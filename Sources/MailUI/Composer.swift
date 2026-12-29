@@ -108,9 +108,9 @@ extension MailModel {
         let draft = replyDraft(kind, to: message, thread: thread.key)
         var composer = Composer(draft, inline: kind != .forward)
         composer.seed = composer.body
-        // Every forward: what is stored cannot tell a mail without files from one whose files an
-        // earlier build did not keep.
-        if kind == .forward {
+        // A mail stored with all its parts and none of them a file has nothing to wait for. What an
+        // earlier build stored may lack some, so it is asked for.
+        if kind == .forward && (!message.partsComplete || !message.attachments.isEmpty) {
             // The draft must exist before its attachments can be added.
             guard let saved = saved(composer.content) else { return }
             attempt { try store.setAwaiting(saved.id, message.id) }

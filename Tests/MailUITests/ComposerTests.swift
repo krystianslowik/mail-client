@@ -171,6 +171,24 @@ struct ForwardTests {
         #expect(h.effects.contains { if case .copyAttachments = $0 { true } else { false } })
     }
 
+    @Test func aForwardOfAWholeMailWithoutFilesWaitsForNothing() throws {
+        let h = try Harness()
+        var found: Message?
+        for thread in h.model.threads {
+            h.model.open(thread.key, byUser: false)
+            if let last = h.model.messages.last, last.attachments.isEmpty, last.bodyText != nil { found = last; break }
+        }
+        var whole = try #require(found)
+        whole.partsComplete = true
+        try h.model.store.save(try #require(h.model.cursor).accountID, whole)
+        h.model.reload()
+        h.press("f")
+        #expect(!h.effects.contains { if case .copyAttachments = $0 { true } else { false } })
+        h.model.edit(.to, "ala@example.com")
+        h.model.send()
+        #expect(h.model.composer?.problem == nil)
+    }
+
     @Test func filesCanBeGivenUp() throws {
         let h = try Harness()
         let id = try forwardWithFile(h)

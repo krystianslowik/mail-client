@@ -49,6 +49,14 @@ final class SidebarView: NSView {
         return (found.row, found.view)
     }
 
+    /// For the smoke run: where in the window each row in sight can be let go on.
+    var dropPoints: [(row: SidebarRow, point: NSPoint)] {
+        dropRows.compactMap { view, row in
+            let point = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+            return dropRow(at: point)?.view === view ? (row, point) : nil
+        }
+    }
+
     override var isFlipped: Bool { true }
 
     private var panel: NSRect {

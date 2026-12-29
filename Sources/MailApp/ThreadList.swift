@@ -428,13 +428,19 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         case .label: (title, symbol, color) = (model.text.labels, "tag", .systemGray)
         case .none: return []
         }
-        let swipe = NSTableViewRowAction(style: .regular, title: title) { [weak self, weak tableView] _, _ in
-            tableView?.rowActionsVisible = false
-            self?.quietly { self?.model.swipe(thread.key, action) }
+        let swipe = NSTableViewRowAction(style: .regular, title: title) { [weak self] _, _ in
+            self?.swiped(thread.key, action)
         }
         swipe.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
         swipe.backgroundColor = color
         return [swipe]
+    }
+
+    /// The system has shown the row leaving. Also what the smoke run calls: a row action cannot be
+    /// run from outside.
+    func swiped(_ key: ThreadKey, _ action: SwipeAction) {
+        table.rowActionsVisible = false
+        quietly { model.swipe(key, action) }
     }
 
     @objc private func clickedRow() { activate(table.clickedRow) }

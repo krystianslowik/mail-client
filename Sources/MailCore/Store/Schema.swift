@@ -340,6 +340,13 @@ enum Schema {
             """)
             try ThreadIndex.flush(db)
         }
+        migrator.registerMigration("v10") { db in
+            // 0: the stored parts may be incomplete, and whoever needs them all asks again.
+            try db.execute(sql: """
+            ALTER TABLE message ADD COLUMN parts_complete INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE message ADD COLUMN calendar_method TEXT NOT NULL DEFAULT '';
+            """)
+        }
         return migrator
     }
 }

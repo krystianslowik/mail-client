@@ -166,6 +166,12 @@ struct BinTests {
                 INSERT INTO pending_label (account_id, message_id, label_id, present) VALUES ('me', 'm1', 'STARRED', 1);
                 DELETE FROM thread_dirty;
                 """)
+            // With a split, the rebuild of v9 reads whole messages while v10's
+            // columns do not exist yet: a condition on the body makes it read them.
+            let split = Split(id: "s", name: "s", conditions: [Condition(.body, "nikt")])
+            try db.execute(sql: "INSERT INTO split VALUES ('s', 0, ?)",
+                           arguments: [String(decoding: try JSONEncoder().encode(split), as: UTF8.self)])
+            try db.execute(sql: "INSERT INTO thread_dirty VALUES ('me', 't1')")
         }
         try old.close()
     }

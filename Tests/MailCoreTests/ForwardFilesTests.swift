@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import GRDB
 @testable import MailCore
 
 struct ForwardFilesTests {
@@ -40,7 +41,10 @@ struct ForwardFilesTests {
         let engine = SyncEngine(accountID: "me", store: store,
                                 client: GmailClient(transport: gmail, tokens: StaticToken(), sleep: { _ in }))
         try await engine.sync()
-        try store.write { db in try db.execute(sql: "DELETE FROM attachment") }
+        // As an earlier build left it: parts missing and nothing saying they are all there.
+        try store.write { db in
+            try db.execute(sql: "DELETE FROM attachment; UPDATE message SET parts_complete = 0")
+        }
 
         let draft = try store.saveDraft(Draft(accountID: "me", subject: "Fwd: s"))
         try store.setAwaiting(draft.id, "m1")
@@ -48,6 +52,80 @@ struct ForwardFilesTests {
 
         #expect(try #require(try store.draft(draft.id)).files.map(\.filename) == ["image.png", "message.eml"])
         #expect(try store.message("me", "m1")?.attachments.count == 2)
+    }
+
+    @Test func aFullParseIsNotAskedForAgain() async throws {
+        let gmail = FakeGmail()
+        let store = try MailStore()
+        try store.addAccount(id: "me", email: "me@example.com")
+        gmail.deliver(.init(id: "m1", thread: "t1", body: "zwykły tekst"))
+        let engine = SyncEngine(accountID: "me", store: store,
+                                client: GmailClient(transport: gmail, tokens: StaticToken(), sleep: { _ in }))
+        try await engine.sync()
+        var stored = try #require(try store.message("me", "m1"))
+        #expect(stored.partsComplete)
+        // Headers alone say nothing about the parts.
+        stored.bodyText = nil
+        stored.partsComplete = false
+        try store.save("me", stored)
+        #expect(try store.message("me", "m1")?.partsComplete == true)
+
+        let draft = try store.saveDraft(Draft(accountID: "me", subject: "Fwd: s"))
+        try store.setAwaiting(draft.id, "m1")
+        gmail.requests = []
+        try await engine.copyAttachments(of: "m1", to: draft.id)
+        #expect(gmail.requests.isEmpty)
+    }
+
+    @Test(arguments: [
+        ("text/calendar; charset=UTF-8; method=REQUEST", "BEGIN:VCALENDAR", "REQUEST"),
+        ("text/calendar; method=\"cancel\"", "BEGIN:VCALENDAR", "CANCEL"),
+        ("text/calendar", "BEGIN:VCALENDAR\r\nMETHOD:PUBLISH\r\nEND:VCALENDAR", "PUBLISH"),
+        ("text/calendar", "BEGIN:VCALENDAR\r\nX-METHOD:REQUEST\r\nEND:VCALENDAR", ""),
+    ])
+    func theCalendarsMethodIsStored(type: String, calendar: String, method: String) async throws {
+        let gmail = FakeGmail()
+        let store = try MailStore()
+        try store.addAccount(id: "me", email: "me@example.com")
+        let data: [String: Any] = ["data": Data(calendar.utf8).base64EncodedString(), "size": calendar.utf8.count]
+        // Beside an attached copy, which carries no method, as Google sends it.
+        gmail.deliver(.init(id: "m1", thread: "t1", body: "x", parts: [
+            ["partId": "1", "mimeType": "text/calendar", "body": data,
+             "headers": [["name": "Content-Type", "value": type]]],
+            ["partId": "2", "mimeType": "application/ics", "filename": "invite.ics", "body": data],
+        ]))
+        try await SyncEngine(accountID: "me", store: store,
+                             client: GmailClient(transport: gmail, tokens: StaticToken(), sleep: { _ in })).sync()
+        #expect(try store.message("me", "m1")?.calendarMethod == method)
+    }
+
+    @Test func upgradingAUsedV9DatabaseKeepsItAndTrustsNoStoredParts() throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("v9-\(UUID().uuidString).db").path
+        defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) } }
+        do {
+            let old = try DatabaseQueue(path: path)
+            try Schema.migrator.migrate(old, upTo: "v9")
+            try old.write { db in
+                try db.execute(sql: """
+                    INSERT INTO account (id, email) VALUES ('me', 'me@example.com');
+                    INSERT INTO sync_state (account_id, history_id, bins_listed) VALUES ('me', '5', 1);
+                    INSERT INTO message (account_id, id, thread_id, date, subject, snippet, message_id_header,
+                      reference_ids, list_id, list_unsubscribe, body_text, generation) VALUES
+                      ('me', 'm1', 't1', 1, 's', 's', '', '', '', '', 'tekst', 1);
+                    INSERT INTO message_label VALUES ('me', 'm1', 'INBOX');
+                    INSERT INTO pending_label (account_id, message_id, label_id, present) VALUES ('me', 'm1', 'STARRED', 1);
+                    INSERT INTO attachment VALUES ('me', 'm1', '1', 'a.pdf', 'application/pdf', 1, NULL, '');
+                    DELETE FROM thread_dirty;
+                    """)
+            }
+            try old.close()
+        }
+        let store = try MailStore(path: path)
+        let message = try #require(try store.message("me", "m1"))
+        #expect(message.bodyText == "tekst" && message.attachments.map(\.filename) == ["a.pdf"])
+        #expect(!message.partsComplete && message.calendarMethod.isEmpty)
+        #expect(try store.pendingChanges("me").map(\.add) == [["STARRED"]])
+        #expect(try store.syncState("me").historyID == "5" && store.binsListed("me"))
     }
 
     @Test func anAttachedMailStaysWholeAndALoneInvitationIsKept() async throws {

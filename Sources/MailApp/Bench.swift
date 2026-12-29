@@ -75,7 +75,54 @@ enum Bench {
         time("show 50 more", 10) { model.showMore() }
         try await settle("memory with 550 rows in the list")
         time("database alone, 550 rows", 10) { _ = try? model.store.threads(.inbox, limit: 550) }
+        // The long thread is the open one and the first to go, so it is said apart from the rest.
+        archivePhases("100 message thread", 1, controller)
         time("archive (E), 550 rows loaded", 10) { model.archive() }
+        archivePhases("550 rows loaded", 10, controller)
+    }
+
+    /// Archive taken apart: the same steps as the key, one at a time, means over `count`.
+    private static func archivePhases(_ name: String, _ count: Int, _ controller: AppController) {
+        let model = controller.model, root = controller.root
+        var spent: [(phase: String, total: Double)] = []
+        func measure(_ index: Int, _ phase: String, _ work: () -> Void) {
+            let start = ContinuousClock.now
+            autoreleasepool { work() }
+            let time = milliseconds(since: start)
+            if index == 0 { spent.append((phase, time)) }
+            else if let at = spent.firstIndex(where: { $0.phase == phase }) { spent[at].total += time }
+        }
+        for index in 0..<count {
+            guard let key = model.cursor else { return }
+            let render = model.onChange
+            measure(index, "database write") { _ = try? MailActions(store: model.store).archive([key]) }
+            // Reads the list and the counts and loads the next thread, without showing any of it.
+            model.onChange = {}
+            measure(index, "reload") { model.reload() }
+            model.onChange = render
+            // Both are part of the reload above, run again to show their share.
+            measure(index, "(of it counts)") {
+                _ = try? model.store.unreadCountsByLabel()
+                _ = try? model.store.unreadThreadCount()
+                _ = try? model.store.unreadCountsBySplit()
+            }
+            measure(index, "(of it list query)") { _ = try? model.store.threads(.inbox, limit: 550) }
+            measure(index, "list diff and draw") {
+                root.list.update()
+                draw(controller)
+            }
+            measure(index, "next thread open and draw") {
+                root.pane.update()
+                draw(controller)
+            }
+            measure(index, "rest of the window") {
+                render()
+                draw(controller)
+            }
+        }
+        for part in spent {
+            print("bench archive, \(name), \(part.phase): \((part.total / Double(count) * 10).rounded() / 10) ms")
+        }
     }
 
     private static func draw(_ controller: AppController) {

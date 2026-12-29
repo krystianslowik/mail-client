@@ -192,8 +192,9 @@ extension MailStore {
                        batch: String = UUID().uuidString, date: Date = Date()) throws {
         var threads: [ThreadKey: (added: Set<String>, removed: Set<String>)] = [:]
         for change in changes {
-            guard let thread = try String.fetchOne(db, sql: "SELECT thread_id FROM message WHERE account_id = ? AND id = ?",
-                                                   arguments: [change.accountID, change.messageID]) else { continue }
+            guard let thread = try String.fetchOne(
+                db.cachedStatement(sql: "SELECT thread_id FROM message WHERE account_id = ? AND id = ?"),
+                arguments: [change.accountID, change.messageID]) else { continue }
             let key = ThreadKey(change.accountID, thread)
             threads[key, default: ([], [])].added.formUnion(change.added)
             threads[key, default: ([], [])].removed.formUnion(change.removed)

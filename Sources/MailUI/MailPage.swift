@@ -20,7 +20,26 @@ public enum MailPage {
     public static func document(_ html: String, designed: Bool, remoteImages: Bool) -> String {
         let source = remoteImages ? "https: data:" : "data:"
         return "<!DOCTYPE html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; "
-            + "style-src 'unsafe-inline'; img-src \(source)\">" + style(designed: designed) + html
+            + "style-src 'unsafe-inline'; img-src \(source)\">" + style(designed: designed)
+            + (designed ? html : unforced(html))
+    }
+
+    /// A written mail without `!important` in its styles: an inline one beats any stylesheet, and in
+    /// the dark would leave its dark text on our dark paper. Only styles are touched, not the text.
+    static func unforced(_ html: String) -> String {
+        let styles = #"(?is)<style\b[^>]*>.*?(?:</style>|$)|(?<=[\s"'/])style\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)"#
+        guard html.range(of: "important", options: .caseInsensitive) != nil,
+              let pattern = try? NSRegularExpression(pattern: styles) else { return html }
+        // Put together piece by piece: a long mail has thousands of styles.
+        var result = "", done = html.startIndex
+        for match in pattern.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+            guard let range = Range(match.range, in: html) else { continue }
+            result += html[done..<range.lowerBound]
+            result += html[range].replacingOccurrences(of: #"!(?:\s|/\*.*?\*/)*important"#, with: "",
+                                                      options: [.regularExpression, .caseInsensitive])
+            done = range.upperBound
+        }
+        return result + html[done...]
     }
 
     /// Whether blocking remote images leaves something out.
@@ -45,7 +64,8 @@ public enum MailPage {
         // A phone photo must not shrink the whole mail when the page is fitted to the column.
         let pictures = "img:not(table img){max-width:100%}img[width]:not(table img){height:auto}"
         return "<style>:root{color-scheme:light dark}\(type)\(pictures)body{color:rgba(14,15,16,.9)}"
-            + "@media (prefers-color-scheme:dark){body,body *{color:rgba(255,255,255,.86)!important;"
+            + "@media (prefers-color-scheme:dark){html{background:transparent!important}body,body *{color:rgba(255,255,255,.86)!important;"
+            + "-webkit-text-fill-color:currentcolor!important;"
             + "background:transparent!important;border-color:rgba(255,255,255,.2)!important}"
             + "a,a *{color:#d9b56a!important}}</style>"
     }
