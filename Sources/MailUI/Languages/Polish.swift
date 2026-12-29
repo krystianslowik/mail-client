@@ -320,10 +320,11 @@ struct Polish: Strings {
     let cannotBundle = "Grupować można tylko pocztę automatyczną"
     let bundleTitle = "Zgrupować?"
     let bundleYes = "Grupuj"
+    let bundleHelp = "Spacja rozwija. E archiwizuje całość, U oznacza jako przeczytane."
     func bundled(_ name: String) -> String { "Grupuję: \(name)" }
     func unbundled(_ name: String) -> String { "Już nie grupuję: \(name)" }
     func bundleOffer(_ name: String) -> String { "Pokazuj pocztę od \(name) w jednym wierszu" }
-    func bundleCount(_ count: Int) -> String { "Na tej liście: \(count)" }
+    func bundleCount(_ count: Int) -> String { "Wątki: \(count)" }
     func bundleRow(_ name: String, _ count: Int, open: Bool) -> String {
         "\(name), grupa: \(count), \(open ? "rozwinięta" : "zwinięta")"
     }

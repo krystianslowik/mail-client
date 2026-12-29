@@ -320,10 +320,11 @@ struct English: Strings {
     let cannotBundle = "Only automated mail can be bundled"
     let bundleTitle = "Bundle these?"
     let bundleYes = "Bundle"
+    let bundleHelp = "Space opens it. E archives all, U marks all read."
     func bundled(_ name: String) -> String { "Bundling \(name)" }
     func unbundled(_ name: String) -> String { "No longer bundling \(name)" }
     func bundleOffer(_ name: String) -> String { "Show mail from \(name) as one row" }
-    func bundleCount(_ count: Int) -> String { "In this list: \(count)" }
+    func bundleCount(_ count: Int) -> String { "Threads: \(count)" }
     func bundleRow(_ name: String, _ count: Int, open: Bool) -> String {
         "\(name), bundle of \(count), \(open ? "expanded" : "collapsed")"
     }

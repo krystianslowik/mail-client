@@ -68,6 +68,58 @@ struct BundleTests {
         }
     }
 
+    @Test func peopleOnAListInvitationsAndAskingMailStayOut() throws {
+        let h = try harness(bundle: false)
+        func add(_ id: String, _ from: String, precedence: String = "", calendar: String = "",
+                 subject: String = "news", auto: String = "") throws {
+            var message = Message(id: id, threadID: id, date: h.now, subject: subject, labelIDs: ["INBOX"],
+                                  participants: [.from: [Address(email: from)]],
+                                  listUnsubscribe: "<https://example.org/u>")
+            message.precedence = precedence
+            message.calendarMethod = calendar
+            message.autoSubmitted = auto
+            try h.model.store.save("praca", message)
+        }
+        try add("post", "ola@example.com", precedence: "list")
+        try add("invite", "cal@example.com", calendar: "REQUEST", auto: "auto-generated")
+        #expect(try h.model.store.bundleSource(of: ThreadKey("praca", "post")) == nil)
+        #expect(try h.model.store.bundleSource(of: ThreadKey("praca", "invite")) == nil)
+        for (id, subject) in [("j1", "Ola mentioned you in ABC-1"), ("j2", "ABC-2 assigned to you"),
+                              ("j3", "Kuba przypisał ci zadanie"), ("j4", "ABC-4 moved"), ("j5", "ABC-5 moved")] {
+            try add(id, "jira@tracker.example", subject: subject, auto: "auto-generated")
+        }
+        var settings = BundleSettings()
+        settings.on = [BundleSource(id: "jira@tracker.example", name: "Jira")]
+        try h.model.store.save(settings)
+        h.model.reload()
+        #expect(members(h, .bundle("praca", "jira@tracker.example")).sorted() == ["j4", "j5"])
+    }
+
+    @Test func aNarrowWindowShowsTheListWhenABundleIsNext() throws {
+        let h = try harness()
+        h.model.setNarrow(true)
+        h.model.open(ThreadKey("praca", "gh6"), byUser: false)
+        #expect(h.model.threadInFront)
+        h.model.open(github, byUser: false)
+        #expect(!h.model.threadInFront && h.model.shownBundle?.messageCount == 5)
+    }
+
+    @Test func aMarkedBundleIsNotReportedAsSpam() throws {
+        let h = try harness()
+        h.model.open(github, byUser: false)
+        h.press("x!")
+        #expect(members(h, github).count == 5)
+    }
+
+    @Test func notNowIsRemembered() throws {
+        let h = try harness(bundle: false)
+        let id = try #require(h.model.bundleOffer?.source.id)
+        h.model.answerOffer(.later)
+        h.model.go(to: .inbox)
+        #expect(h.model.bundleOffer?.source.id != id)
+        #expect(try h.model.store.bundleSettings().later[id] != nil)
+    }
+
     @Test func spaceAndArrowsOpenAndCloseWithoutReading() throws {
         let h = try harness()
         h.model.open(github, byUser: false)

@@ -444,6 +444,7 @@ public protocol Strings: Sendable {
     var cannotBundle: String { get }
     var bundleTitle: String { get }
     var bundleYes: String { get }
+    var bundleHelp: String { get }
     func bundled(_ name: String) -> String
     func unbundled(_ name: String) -> String
     func bundleOffer(_ name: String) -> String

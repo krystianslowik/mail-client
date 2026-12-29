@@ -32,7 +32,12 @@ extension MailModel {
     }
 
     /// The cursor is on the row of a bundle, and nothing is marked.
-    var onBundle: Bool { marked.isEmpty && cursor?.isBundle == true }
+    var onBundle: Bool { marked.isEmpty ? cursor?.isBundle == true : marked.contains(where: \.isBundle) }
+
+    /// The row of the bundle under the cursor, for the pane beside the list.
+    public var shownBundle: ThreadSummary? {
+        cursor?.isBundle == true ? threads.first { $0.key == cursor } : nil
+    }
 
     /// The threads a key of the list stands for.
     func unfolded(_ keys: [ThreadKey]) -> [ThreadKey] {
@@ -179,10 +184,9 @@ extension MailModel {
         guard keys != bundleLooked else { return }
         bundleLooked = keys
         let found = FoundBundle()
-        let except = bundlesPutOff
-        background({ [store] in found.value = try store.bundleSuggestion(among: keys, except: except) }) { [weak self] error in
-            guard let self, error == nil, bundleOffer == nil, let value = found.value,
-                  !bundlesPutOff.contains(value.source.id) else { return }
+        let now = now()
+        background({ [store] in found.value = try store.bundleSuggestion(among: keys, now: now) }) { [weak self] error in
+            guard let self, error == nil, bundleOffer == nil, let value = found.value else { return }
             bundleOffer = BundleOffer(source: value.source, count: value.count)
             onChange()
         }
@@ -197,6 +201,10 @@ extension MailModel {
                          yes: text.habitCreate, later: text.habitLater, never: text.habitNever)
         }
         guard let offer = bundleOffer, search == nil else { return nil }
+        switch mailbox {
+        case .inbox, .split: break
+        default: return nil
+        }
         return Offer(id: "bundle:" + offer.source.id, title: text.bundleTitle,
                      body: text.bundleOffer(offer.source.name), detail: text.bundleCount(offer.count),
                      yes: text.bundleYes, later: text.habitLater, never: text.habitNever)
@@ -215,7 +223,9 @@ extension MailModel {
         bundleOffer = nil
         switch answer {
         case .yes: return setBundled(source, true)
-        case .later: bundlesPutOff.insert(source.id)
+        case .later:
+            let until = now().addingTimeInterval(Habits.putOff)
+            changeBundles { $0.later[source.id] = until }
         case .never: changeBundles { $0.never.insert(source.id) }
         }
         onChange()

@@ -17,6 +17,8 @@ public struct BundleSettings: Codable, Sendable, Equatable {
     public var on: [BundleSource] = []
     /// Never offered again.
     public var never: Set<String> = []
+    /// "Not now": not offered before this time.
+    public var later: [String: Date] = [:]
     public init() {}
 }
 
@@ -52,11 +54,27 @@ enum Bundling {
         return urgent.contains { subject.contains($0) }
     }
 
-    /// Signs that no person wrote it. A mailing list header is not one: people write to lists.
+    /// Words by which a tracker or an editor says that it waits for the reader.
+    private static let asking = [
+        "mentioned you", "assigned to you", "assigned you", "requested your review", "review requested",
+        "action required", "wspomniał o tobie", "wspomniała o tobie", "wspomniano o tobie", "przypisano ci",
+        "przypisał ci", "przypisała ci", "przypisano do ciebie", "prosi o recenzj", "prośba o recenzj",
+        "wymagane działanie", "wymaga działania",
+    ].map(Folding.fold)
+
+    static func asksForYou(_ text: String) -> Bool {
+        let text = Folding.fold(text)
+        return asking.contains { text.contains($0) }
+    }
+
+    /// Signs that no person wrote it. A mailing list header is not one: people write to lists, and
+    /// their posts carry List-Unsubscribe next to "Precedence: list".
     static func isMachine(from: String, listUnsubscribe: String, autoSubmitted: String, precedence: String) -> Bool {
         let auto = autoSubmitted.lowercased()
-        if !listUnsubscribe.isEmpty || (!auto.isEmpty && auto != "no") { return true }
-        if ["bulk", "junk", "auto_reply"].contains(precedence.lowercased()) { return true }
+        let precedence = precedence.lowercased()
+        if !auto.isEmpty && auto != "no" { return true }
+        if !listUnsubscribe.isEmpty && precedence != "list" { return true }
+        if ["bulk", "junk", "auto_reply"].contains(precedence) { return true }
         let local = from.lowercased().prefix { $0 != "@" }.filter { $0.isLetter }
         return ["noreply", "donotreply", "notifications", "notification", "notify", "builds", "ci", "alerts",
                 "mailer", "automated"].contains(String(local))
@@ -78,13 +96,14 @@ enum Bundling {
     /// The source of a thread, from its newest message. nil when a person seems to have written that.
     static func source(_ db: Database, _ key: ThreadKey) throws -> BundleSource? {
         let statement = try db.cachedStatement(sql: """
-            SELECT p.email, p.name, m.list_id, m.list_unsubscribe, m.auto_submitted, m.precedence FROM thread t
+            SELECT p.email, p.name, m.list_id, m.list_unsubscribe, m.auto_submitted, m.precedence,
+              m.calendar_method FROM thread t
               CROSS JOIN message m ON m.account_id = t.account_id AND m.id = t.latest_id
               CROSS JOIN participant p ON p.account_id = m.account_id AND p.message_id = m.id AND p.role = 'from'
             WHERE t.account_id = ? AND t.thread_id = ?
             """)
         guard let row = try Row.fetchOne(statement, arguments: [key.accountID, key.threadID]),
-              isMachine(from: row["email"], listUnsubscribe: row["list_unsubscribe"],
+              (row["calendar_method"] as String).isEmpty, isMachine(from: row["email"], listUnsubscribe: row["list_unsubscribe"],
                         autoSubmitted: row["auto_submitted"], precedence: row["precedence"]) else { return nil }
         return source(email: row["email"], name: row["name"], listID: row["list_id"])
     }
@@ -98,7 +117,8 @@ enum Bundling {
         let thread: StatementArguments = [key.accountID, key.threadID]
         if try Int.fetchOne(flagged, arguments: thread) != nil { return false }
         let messages = try db.cachedStatement(sql: """
-            SELECT m.id, m.subject, m.list_unsubscribe, m.auto_submitted, m.precedence FROM message m
+            SELECT m.id, m.subject, m.snippet, m.list_unsubscribe, m.auto_submitted, m.precedence,
+              m.calendar_method FROM message m
             WHERE m.account_id = ? AND m.thread_id = ? AND \(ThreadIndex.liveSQL)
             """)
         let people = try db.cachedStatement(sql: """
@@ -106,7 +126,10 @@ enum Bundling {
             """)
         var sender: String?
         for message in try Row.fetchAll(messages, arguments: thread) {
-            if isUrgent(message["subject"]) { return false }
+            // An invitation waits for an answer, whoever sent it.
+            if !(message["calendar_method"] as String).isEmpty { return false }
+            let subject: String = message["subject"], snippet: String = message["snippet"]
+            if isUrgent(subject) || asksForYou(subject) || asksForYou(snippet) { return false }
             var from = ""
             var reasons: [String] = []
             for row in try Row.fetchAll(people, arguments: [key.accountID, message["id"] as String]) {
@@ -163,19 +186,44 @@ extension MailStore {
             let enabled = Dictionary(try Self.bundleSettings(db).on.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             guard !enabled.isEmpty else { return [] }
             var result: [MailBundle] = []
-            // From the inbox index, so archived mail of a busy sender costs nothing.
-            let inbox = try db.cachedStatement(sql: """
-                SELECT t.thread_id, p.email, m.list_id FROM thread_label l
-                  CROSS JOIN thread t ON t.account_id = l.account_id AND t.thread_id = l.thread_id
+            // Only rows of the senders in question come out of SQLite. Participants are stored in lowercase.
+            let senders = Set(enabled.keys.map { $0.hasPrefix("github:") ? "notifications@github.com" : $0 }).sorted()
+            // Read from whichever is smaller: all mail of these senders, or the inbox (or split).
+            let fromInbox = split == nil ? """
+                thread_label l CROSS JOIN thread t ON t.account_id = l.account_id AND t.thread_id = l.thread_id
                   CROSS JOIN message m ON m.account_id = t.account_id AND m.id = t.latest_id
                   CROSS JOIN participant p ON p.account_id = m.account_id AND p.message_id = m.id AND p.role = 'from'
-                WHERE l.account_id = ?1 AND l.label_id = 'INBOX' AND (?2 IS NULL OR t.split = ?2)
-                ORDER BY l.latest DESC
+                WHERE l.account_id = ?1 AND l.label_id = 'INBOX'
+                """ : """
+                thread t CROSS JOIN message m ON m.account_id = t.account_id AND m.id = t.latest_id
+                  CROSS JOIN participant p ON p.account_id = m.account_id AND p.message_id = m.id AND p.role = 'from'
+                WHERE t.account_id = ?1 AND t.split = ?2 AND t.split IS NOT NULL
+                """
+            let fromSender = """
+                participant p CROSS JOIN message m ON m.account_id = p.account_id AND m.id = p.message_id
+                  CROSS JOIN thread t ON t.account_id = m.account_id AND t.thread_id = m.thread_id AND t.latest_id = m.id
+                  CROSS JOIN thread_label l ON l.account_id = t.account_id AND l.thread_id = t.thread_id
+                    AND l.label_id = 'INBOX'
+                WHERE p.account_id = ?1 AND p.role = 'from' AND (?2 IS NULL OR t.split = ?2)
+                """
+            // ?1 is the account, ?2 the split, the senders follow.
+            let wanted = "p.email IN (\(senders.indices.map { "?\($0 + 3)" }.joined(separator: ",")))"
+            let sent = try db.cachedStatement(sql: """
+                SELECT COUNT(*) FROM participant p WHERE p.account_id = ?1 AND \(wanted)
+                """)
+            let held = try db.cachedStatement(sql: """
+                SELECT COUNT(*) FROM thread_label WHERE account_id = ? AND label_id = 'INBOX'
                 """)
             for account in try Self.accountIDs(db, accountID) {
                 var found: [String: [ThreadKey]] = [:]
                 var order: [String] = []
-                let rows = try Row.fetchCursor(inbox, arguments: [account, split])
+                let arguments = StatementArguments([account, split] + senders.map { $0 })
+                let few = try Int.fetchOne(sent, arguments: arguments)! < Int.fetchOne(held, arguments: [account])!
+                let inbox = try db.cachedStatement(sql: """
+                    SELECT t.thread_id, p.email, m.list_id FROM \(few ? fromSender : fromInbox) AND \(wanted)
+                    ORDER BY t.latest DESC
+                    """)
+                let rows = try Row.fetchCursor(inbox, arguments: arguments)
                 var candidates: [(ThreadKey, String)] = []
                 while let row = try rows.next() {
                     let source = Bundling.source(email: row["email"], name: "", listID: row["list_id"]).id
@@ -200,11 +248,11 @@ extension MailStore {
 
     /// The source among these threads with the most mail worth one row, to be offered. nil below
     /// `atLeast`, and for what is already bundled or was refused.
-    public func bundleSuggestion(among keys: [ThreadKey], atLeast: Int = 5,
-                                 except: Set<String> = []) throws -> (source: BundleSource, count: Int)? {
+    public func bundleSuggestion(among keys: [ThreadKey], atLeast: Int = 5, now: Date = Date()) throws -> (source: BundleSource, count: Int)? {
         try db.read { db in
             let settings = try Self.bundleSettings(db)
-            let taken = except.union(settings.never).union(settings.on.map(\.id))
+            let taken = settings.never.union(settings.on.map(\.id))
+                .union(settings.later.filter { $0.value > now }.keys)
             var found: [String: (source: BundleSource, count: Int)] = [:]
             for key in keys {
                 guard let source = try Bundling.source(db, key), !taken.contains(source.id),

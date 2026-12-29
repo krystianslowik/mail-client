@@ -63,10 +63,26 @@ struct Benchmark {
         }
         try time("list inbox, all accounts") { _ = try store.threads(.inbox) }
         try time("list inbox, one account") { _ = try store.threads(.inbox, accountID: "b") }
+        // 600 single threads of build mail on top of the inbox, as a source to bundle.
+        try store.write { db in
+            try db.execute(sql: """
+                CREATE TEMP TABLE n AS WITH RECURSIVE r(i) AS
+                  (SELECT 1 UNION ALL SELECT i + 1 FROM r WHERE i < 600) SELECT i FROM r;
+                INSERT INTO message (account_id, id, thread_id, date, subject, snippet, message_id_header,
+                  reference_ids, list_id, list_unsubscribe, generation)
+                SELECT 'a', 'b' || i, 'b' || i, 60000 + i, 'build ' || i, 'passed', '', '', '', '', 1 FROM n;
+                INSERT INTO participant SELECT 'a', 'b' || i, 'from', 0, 'builds@ci.example.org', 'CI' FROM n;
+                INSERT INTO message_label SELECT 'a', 'b' || i, 'INBOX' FROM n;
+                DROP TABLE n;
+                """)
+        }
         var bundling = BundleSettings()
-        bundling.on = [BundleSource(id: "p7@example.com", name: "p7")]
+        bundling.on = [BundleSource(id: "builds@ci.example.org", name: "CI")]
         try store.save(bundling)
-        try time("bundles, 150k in the inbox") { _ = try store.bundles(.inbox) }
+        var folded = 0
+        try time("bundles, 60k threads in the inbox") { folded = try store.bundles(.inbox).first?.threads.count ?? 0 }
+        #expect(folded == 600)
+        try time("list beside them") { _ = try store.threads(.inbox, limit: 650) }
         try store.save(BundleSettings())
         try time("list rare label") { _ = try store.threads(.named("Temat-40")) }
         try time("search, broad") { _ = try store.search("skrot") }

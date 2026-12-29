@@ -273,7 +273,6 @@ public final class MailModel {
     var openBundles: Set<ThreadKey> = []
     var bundlesTruncated = false
     public internal(set) var bundleOffer: BundleOffer?
-    var bundlesPutOff: Set<String> = []
     var bundleLooked: [ThreadKey] = []
     private(set) var labels: [String: [MailLabel]] = [:]
     private(set) var unreadByLabel: [String: Int] = [:]
@@ -418,6 +417,8 @@ public final class MailModel {
             unsubscribeAsked = nil
         }
         cursor = key
+        // A bundle has nothing to show in front of the list.
+        if key?.isBundle == true { threadInFront = false }
         if key != revealed { revealed = nil }
         attempt { try loadMessages() }
     }
@@ -580,6 +581,7 @@ public final class MailModel {
         limit = 50
         openBundles = []
         bundleLooked = []
+        bundleOffer = nil
         cursor = nil
         threadInFront = false
         drawerOpen = false
@@ -816,7 +818,7 @@ public final class MailModel {
         let targets = keys ?? targets
         guard !targets.isEmpty else { return false }
         var done = false
-        let bundled = marked.isEmpty ? cursor?.isBundle == true : marked.contains(where: \.isBundle)
+        let bundled = onBundle
         attempt {
             let changes = try work(targets)
             guard !changes.isEmpty else { return }
