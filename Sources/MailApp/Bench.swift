@@ -13,6 +13,12 @@ enum Bench {
         try seed(MailStore(path: path))
         report("memory after seeding, before the window")
 
+        // A connection that has read nothing yet.
+        let cold = try MailStore(path: path)
+        let asked = ContinuousClock.now
+        _ = try cold.threads(.inbox, limit: 50)
+        print("bench first list query, cold \(milliseconds(since: asked)) ms")
+
         let start = ContinuousClock.now
         let model = MailModel(store: try MailStore(path: path))
         let controller = AppController(model: model, demo: true)
@@ -52,7 +58,18 @@ enum Bench {
         model.open(ThreadKey("a", "long"), byUser: false)
         draw(controller)
         try await settle("memory with a 100 message thread")
+        // The HTML newsletter alone: what the model does, then what the pane does with it.
+        let render = model.onChange
+        model.onChange = {}
+        var opened = ContinuousClock.now
         model.open(ThreadKey("a", "news"), byUser: false)
+        print("bench open news, model \(milliseconds(since: opened)) ms")
+        opened = ContinuousClock.now
+        controller.root.pane.update()
+        draw(controller)
+        print("bench open news, pane and draw \(milliseconds(since: opened)) ms")
+        model.onChange = render
+        render()
         draw(controller)
         try await settle("memory with an HTML mail (WebKit processes not included)")
         reportWebKit("with an HTML mail")
@@ -99,6 +116,8 @@ enum Bench {
             // Reads the list and the counts and loads the next thread, without showing any of it.
             model.onChange = {}
             measure(index, "reload") { model.reload() }
+            // Says whether the cost above is only that of the first read after a write.
+            measure(index, "reload again") { model.reload() }
             model.onChange = render
             // Both are part of the reload above, run again to show their share.
             measure(index, "(of it counts)") {

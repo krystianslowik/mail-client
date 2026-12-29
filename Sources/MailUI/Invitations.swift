@@ -23,7 +23,38 @@ public struct InviteCard: Equatable, Sendable {
     public var answerInGmail = false
 }
 
+/// An invitation whose mail only repeats its card.
+public struct InviteFold: Equatable, Sendable {
+    /// What the organizer wrote, which the card does not say. It stays in sight.
+    public var note: String?
+}
+
 extension MailModel {
+    /// The headings under which Google's mail begins to repeat the event. Whole lines only: a note
+    /// may well begin with one of these words.
+    private static let detailHeadings: Set<String> = [
+        "when", "kiedy", "join with google meet", "dołącz przez google meet", "dołącz w google meet",
+    ]
+
+    /// Nil: the whole mail is shown. It is folded only under a card that has all three answers, and
+    /// only when the place where the details begin is known, so nothing written above them is lost.
+    public func invitationFold(_ card: InviteCard, of message: Message) -> InviteFold? {
+        guard card.answers.count == 3, let html = message.bodyHTML, html.utf8.count <= 600_000,
+              let event = invitations[message.id] ?? nil else { return nil }
+        // A preview line that no one sees is not a note.
+        let seen = html.replacingOccurrences(of: "(?is)<(div|span)\\b[^>]*display\\s*:\\s*none[^>]*>.*?</\\1\\s*>",
+                                             with: "", options: .regularExpression)
+        let lines = HTMLText.plain(seen).split(separator: "\n", omittingEmptySubsequences: false)
+        guard let details = lines.firstIndex(where: {
+            Self.detailHeadings.contains($0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " :\u{a0}")))
+        }) else { return nil }
+        let above = lines[..<details].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard above.count <= 4_000 else { return nil }
+        var parts = above.isEmpty ? [] : [above]
+        if !event.note.isEmpty && !above.contains(event.note) { parts.append(event.note) }
+        return InviteFold(note: parts.isEmpty ? nil : parts.joined(separator: "\n\n"))
+    }
+
     private static func calendarPart(_ message: Message) -> MailCore.Attachment? {
         let parts = message.attachments
         return parts.first { $0.mimeType.lowercased() == "text/calendar" }

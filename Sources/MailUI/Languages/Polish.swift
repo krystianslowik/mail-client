@@ -425,6 +425,8 @@ struct Polish: Strings {
     let joinMeeting = "Dołącz"
     let answerInGmail = "Odpowiedz w Gmailu"
     let opensGoogleCalendar = "Odpowiedź otwiera Kalendarz Google."
+    let showInviteMail = "Pokaż oryginał"
+    let hideInviteMail = "Ukryj oryginał"
     func inviteReply(_ name: String, status: String) -> String {
         switch status {
         case "ACCEPTED": "\(name): tak"

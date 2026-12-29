@@ -391,6 +391,8 @@ public protocol Strings: Sendable {
     var joinMeeting: String { get }
     var answerInGmail: String { get }
     var opensGoogleCalendar: String { get }
+    var showInviteMail: String { get }
+    var hideInviteMail: String { get }
     /// `status` is the calendar's PARTSTAT.
     func inviteReply(_ name: String, status: String) -> String
     func yourAnswer(_ status: String) -> String

@@ -84,6 +84,51 @@ struct InvitationTests {
         }
     }
 
+    /// The shape Google sends: a hidden preview, a note, then headings over the details and answers.
+    private func googleHTML(note: String, heading: String = "When") -> String {
+        let answers = [("Yes", 1), ("No", 2), ("Maybe", 3)].map { word, rst in
+            "<a href=\"https://calendar.google.com/calendar/event?action=RESPOND&amp;eid=x&amp;rst=\(rst)\">\(word)</a>"
+        }.joined(separator: " ")
+        return "<div style=\"display: none\">Invitation preview</div>\(note)<table><tr><td><h2>\(heading)</h2>"
+            + "<p>Thursday Jan 14</p><h2>Guests</h2><p>Marta</p></td></tr></table><p>Reply for Alex</p>\(answers)"
+    }
+
+    @Test func theMailUnderACardIsFoldedAndTheNoteStays() throws {
+        var (model, message) = try opened()
+        message.bodyHTML = googleHTML(note: "<p>When you come, bring the annex.</p>")
+        var card = try #require(model.invitation(message, calendar: warsaw))
+        #expect(model.invitationFold(card, of: message) == InviteFold(note: "When you come, bring the annex."))
+        message.bodyHTML = googleHTML(note: "", heading: "Kiedy")
+        #expect(model.invitationFold(card, of: message) == InviteFold(note: nil))
+        // A layout that is not known is shown whole.
+        message.bodyHTML = googleHTML(note: "<p>Hello</p>", heading: "Agenda")
+        #expect(model.invitationFold(card, of: message) == nil)
+        // So is a mail whose card lacks an answer.
+        message.bodyHTML = googleHTML(note: "")
+        card.answers.removeLast()
+        #expect(model.invitationFold(card, of: message) == nil)
+    }
+
+    @Test func theDescriptionStaysAsTheNote() throws {
+        var (model, message) = try opened()
+        message.bodyHTML = googleHTML(note: "")
+        let ics = "BEGIN:VCALENDAR\nMETHOD:REQUEST\nBEGIN:VEVENT\nDTSTART:20270114T090000Z\n"
+            + "ATTENDEE:mailto:praca@example.com\n"
+            + "DESCRIPTION:Bring the annex\\, please.\\n\\n-::~:~::-\\nJoin with Google Meet\\n-::~:~::-\n"
+            + "END:VEVENT\nEND:VCALENDAR"
+        model.invitationLoaded(message.id, Data(ics.utf8))
+        let card = try #require(model.invitation(message, calendar: warsaw))
+        #expect(model.invitationFold(card, of: message) == InviteFold(note: "Bring the annex, please."))
+    }
+
+    @Test func nothingIsFoldedWithoutAReadableCalendar() throws {
+        var (model, message) = try opened()
+        let card = try #require(model.invitation(message, calendar: warsaw))
+        message.bodyHTML = googleHTML(note: "")
+        model.invitationLoaded(message.id, Data("garbage".utf8))
+        #expect(model.invitationFold(card, of: message) == nil)
+    }
+
     @Test func aDocsNoticeIsWrittenMatterAndANewsletterIsNot() {
         func designed(_ sender: String) -> Bool {
             let message = Message(id: "d", threadID: "d", date: Date(), subject: "s",

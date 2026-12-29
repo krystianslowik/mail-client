@@ -30,7 +30,8 @@ extension DemoMail {
             snippet: "Przegląd umowy", labelIDs: ["INBOX"],
             participants: [.from: [Address(name: "Marta Zielińska", email: "marta@example.com")],
                            .to: [Address(email: "praca@example.com")]],
-            bodyHTML: "<p>Marta zaprasza na przegląd umowy.</p><p><a href=\"\(link(1))\">Tak</a> "
+            bodyHTML: "<p>Przynieś, proszę, podpisany aneks.</p><h2>Kiedy</h2><p>czwartek, 14 stycznia, 10:00</p>"
+                + "<p><a href=\"\(link(1))\">Tak</a> "
                 + "<a href=\"\(link(3))\">Może</a> <a href=\"\(link(2))\">Nie</a></p>",
             attachments: [Attachment(partID: "1", filename: "invite.ics", mimeType: "text/calendar",
                                      size: 2_048, attachmentID: "a")]))

@@ -40,6 +40,8 @@ public struct CalendarEvent: Equatable, Sendable {
     public var method = ""
     public var title = ""
     public var location = ""
+    /// The organizer's own text about the event, as plain lines.
+    public var note = ""
     public var start: CalendarTime
     public var end: CalendarTime?
     public var repeats = false
@@ -97,6 +99,7 @@ public enum ICalendar {
         event.method = String(method.prefix(20))
         event.title = clean(first("SUMMARY")?.value ?? "")
         event.location = clean(first("LOCATION")?.value ?? "")
+        event.note = note(first("DESCRIPTION")?.value ?? "")
         event.end = first("DTEND").flatMap(time) ?? first("DURATION").flatMap { later(start, by: $0.value) }
         event.oneOccurrence = first("RECURRENCE-ID") != nil
         if let rule = first("RRULE") {
@@ -202,6 +205,36 @@ public enum ICalendar {
         }
         let text = String(result).trimmingCharacters(in: .whitespaces)
         return text.count > textLimit ? String(text.prefix(textLimit)) + "…" : text
+    }
+
+    static let noteLimit = 4_000
+
+    /// The description without the block Google writes about its video call.
+    private static func note(_ value: String) -> String {
+        var text = unescape(String(value.prefix(noteLimit * 8)))
+        // Google writes HTML here when the organizer formatted the text.
+        if text.range(of: "<(br|p|a|b|i|u|ul|ol|li|div|span)\\b[^>]*>", options: [.regularExpression, .caseInsensitive]) != nil {
+            text = HTMLText.plain(text)
+        }
+        var inside = false
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).filter { line in
+            if line.hasPrefix("-::~") {
+                inside.toggle()
+                return false
+            }
+            return !inside
+        }
+        var result = String.UnicodeScalarView()
+        for scalar in lines.joined(separator: "\n").unicodeScalars {
+            switch scalar.value {
+            case 10: result.append(scalar)
+            case 9: result.append(" ")
+            case 0..<32, 127..<160, 0x061C, 0x200B, 0x200E, 0x200F, 0x2028...0x202E, 0x2060...0x2069, 0xFEFF: continue
+            default: result.append(scalar)
+            }
+        }
+        let trimmed = String(result).trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.count > noteLimit ? String(trimmed.prefix(noteLimit)) + "…" : trimmed
     }
 
     private static func person(_ line: Line) -> CalendarPerson? {

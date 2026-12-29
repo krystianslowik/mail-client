@@ -34,6 +34,7 @@ final class ThreadPaneView: NSView {
         var pictures: Set<String>
         var invitations: Set<String>
         var quotes: Set<String>
+        var originals: Set<String>
         var offer: UnsubscribeOffer?
         var asksUnsubscribe: Bool
     }
@@ -51,6 +52,8 @@ final class ThreadPaneView: NSView {
     private var chosenViews: [String: Bool] = [:]
     /// Messages whose quoted history was asked for.
     private var openQuotes: Set<String> = []
+    /// Invitations whose mail was asked for under the card.
+    private var openOriginals: Set<String> = []
     private(set) var htmlViews: [String: HTMLView] = [:]
     var compact = false
     /// Too little room for key caps; the shortcuts are listed in ⌘K.
@@ -128,6 +131,7 @@ final class ThreadPaneView: NSView {
             bin: model.bin, writingList: model.listsWriting,
             icons: model.senderIcons, photos: model.photos, summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize,
             pictures: model.picturesReady, invitations: model.invitationsReady, quotes: openQuotes,
+            originals: openOriginals,
             offer: model.unsubscribeOffer, asksUnsubscribe: model.asksUnsubscribe)
         let opening = composer.isHidden
         composer.update()
@@ -146,6 +150,7 @@ final class ThreadPaneView: NSView {
             showImages = []
             chosenViews = [:]
             openQuotes = []
+            openOriginals = []
             htmlViews = [:]
         }
         updateToolbar(thread)
@@ -398,37 +403,45 @@ final class ThreadPaneView: NSView {
         var hidden: Set<String> = []
         body.insets = NSEdgeInsets(top: 2, left: designed ? 0 : 44, bottom: 20, right: 0)
         // Lined up under the name, also above a mail that takes the full width.
-        if let invitation = model.invitation(message) {
+        let invitation = model.invitation(message)
+        if let invitation {
             body.add(invitationCard(invitation, indent: designed ? 44 : 0), gap: 4)
         }
-        switch content {
-        case .html(let html):
-            let images = model.loadsImages || showImages.contains(message.id)
-            let page = model.withPictures(html, of: message, whole: message.bodyHTML)
-            hidden = page.hidden
-            let cacheKey = "\(message.id)|\(images)|\(model.picturesReady.contains(message.id))|\(message.attachments.count)|\(quoteOpen)"
-            let view = htmlViews[cacheKey] ?? htmlView(page.html, designed: designed, images: images, replacing: message.id)
-            view.onHeight = { [weak self] in
-                self?.scroller.column.needsLayout = true
-                self?.scroller.column.subviews.forEach { $0.needsLayout = true }
-                self?.scroller.relayout()
-                self?.loadVisibleMail()
+        let fold = invitation.flatMap { model.invitationFold($0, of: message) }
+        let folded = fold != nil && !openOriginals.contains(message.id)
+        if folded {
+            if let note = fold?.note { body.add(Paragraph.make(note, size: 15, lineSpacing: 5), gap: 4) }
+        } else {
+            switch content {
+            case .html(let html):
+                let images = model.loadsImages || showImages.contains(message.id)
+                let page = model.withPictures(html, of: message, whole: message.bodyHTML)
+                hidden = page.hidden
+                let cacheKey = "\(message.id)|\(images)|\(model.picturesReady.contains(message.id))|\(message.attachments.count)|\(quoteOpen)"
+                let view = htmlViews[cacheKey] ?? htmlView(page.html, designed: designed, images: images, replacing: message.id)
+                view.onHeight = { [weak self] in
+                    self?.scroller.column.needsLayout = true
+                    self?.scroller.column.subviews.forEach { $0.needsLayout = true }
+                    self?.scroller.relayout()
+                    self?.loadVisibleMail()
+                }
+                view.onLink = onLink
+                htmlViews[cacheKey] = view
+                body.add(view)
+                if !images && MailPage.hasRemoteImages(html) {
+                    body.add(imagesRow(message.id), gap: 10)
+                }
+            case .text(let text):
+                body.add(Paragraph.make(text.trimmingCharacters(in: .whitespacesAndNewlines), size: 15, lineSpacing: 5))
+            case .loading:
+                body.add(Paragraph.make(model.text.loadingBody, size: 13, color: Theme.ink2))
             }
-            view.onLink = onLink
-            htmlViews[cacheKey] = view
-            body.add(view)
-            if !images && MailPage.hasRemoteImages(html) {
-                body.add(imagesRow(message.id), gap: 10)
+            if unquoted != nil { body.add(quoteSwitch(message.id, open: quoteOpen), gap: 8) }
+            if !(message.bodyHTML ?? "").isEmpty && HTMLView.isAvailable {
+                body.add(viewSwitch(message.id, toHTML: !isHTML), gap: 8)
             }
-        case .text(let text):
-            body.add(Paragraph.make(text.trimmingCharacters(in: .whitespacesAndNewlines), size: 15, lineSpacing: 5))
-        case .loading:
-            body.add(Paragraph.make(model.text.loadingBody, size: 13, color: Theme.ink2))
         }
-        if unquoted != nil { body.add(quoteSwitch(message.id, open: quoteOpen), gap: 8) }
-        if !(message.bodyHTML ?? "").isEmpty && HTMLView.isAvailable {
-            body.add(viewSwitch(message.id, toHTML: !isHTML), gap: 8)
-        }
+        if fold != nil { body.add(originalSwitch(message.id, open: !folded), gap: 8) }
         for attachment in message.attachments where !hidden.contains(attachment.partID) { body.add(chip(attachment, of: message.id), gap: 12) }
         if draft {
             let row = Fixed.make(28)
@@ -474,13 +487,24 @@ final class ThreadPaneView: NSView {
 
     /// Small and dimmed: the other view of this one message.
     private func viewSwitch(_ id: String, toHTML: Bool) -> Fixed {
-        let title = toHTML ? model.text.viewOriginal : model.text.viewAsText
-        let width = Draw.width(title, Theme.font(11)) + 2
-        let row = Fixed.make(18)
-        let button = Canvas(label: title, action: { [weak self] in
+        textSwitch(toHTML ? model.text.viewOriginal : model.text.viewAsText) { [weak self] in
             self?.chosenViews[id] = toHTML
             self?.update()
-        }) { bounds in
+        }
+    }
+
+    /// The mail an invitation came in, which the card stands for.
+    private func originalSwitch(_ id: String, open: Bool) -> Fixed {
+        textSwitch(open ? model.text.hideInviteMail : model.text.showInviteMail) { [weak self] in
+            if open { self?.openOriginals.remove(id) } else { self?.openOriginals.insert(id) }
+            self?.update()
+        }
+    }
+
+    private func textSwitch(_ title: String, action: @escaping () -> Void) -> Fixed {
+        let width = Draw.width(title, Theme.font(11)) + 2
+        let row = Fixed.make(18)
+        let button = Canvas(label: title, action: action) { bounds in
             Draw.text(title, in: bounds, font: Theme.font(11), color: Theme.ink2)
         }
         button.frame = NSRect(x: 0, y: 0, width: width, height: 18)
