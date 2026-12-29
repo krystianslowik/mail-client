@@ -16,7 +16,8 @@ extension MailModel {
     }
 
     public var canSummarize: Bool {
-        guard let thread = current, marked.isEmpty, !messages.isEmpty else { return false }
+        // A model never reads trash or spam.
+        guard let thread = current, marked.isEmpty, !messages.isEmpty, bin == nil else { return false }
         return canWrite(thread.accountID)
     }
 

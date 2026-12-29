@@ -2,7 +2,7 @@ import Foundation
 import MailCore
 
 public enum SwipeAction: String, CaseIterable, Sendable {
-    case archive, snooze, toggleRead, folder, label, none
+    case archive, snooze, toggleRead, trash, folder, label, none
 }
 
 public enum AfterArchive: String, CaseIterable, Sendable {
@@ -81,10 +81,26 @@ extension MailModel {
         case .archive: text.archive
         case .snooze: text.snooze
         case .toggleRead: text.readToggle
+        case .trash: text.trashAction
         case .folder: text.folder
         case .label: text.labels
         case .none: text.nothing
         }
+    }
+
+    public func importSignature(_ accountID: String) {
+        onEffect(.importSignature(accountID: accountID))
+    }
+
+    /// Gmail keeps it as HTML; here it is plain text. An empty one leaves what is written.
+    public func importedSignature(_ accountID: String, _ html: String) {
+        let plain = HTMLText.plain(html)
+        guard !plain.isEmpty else {
+            toast = Toast(text: text.noGmailSignature, canUndo: false)
+            return onChange()
+        }
+        signatureImports += 1
+        update(account: accountID) { $0.signature = plain }
     }
 
     public func savePreferences() {

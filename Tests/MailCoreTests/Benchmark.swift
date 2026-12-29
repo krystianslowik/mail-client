@@ -23,6 +23,9 @@ struct Benchmark {
                       '', '', '', '', CASE WHEN i % 10 = 0 THEN hex(zeroblob(4000)) END, 1 FROM n;
                     INSERT INTO participant SELECT '\(account)', 'm' || i, 'from', 0,
                       'p' || (i % 200) || '@example.com', 'Osoba ' || (i % 200) FROM n;
+                    INSERT INTO participant SELECT '\(account)', 'm' || i, 'to', 0,
+                      'q' || (i % 5000) || '@example.com', 'Adresat ' || (i % 5000) FROM n;
+                    INSERT INTO message_label SELECT '\(account)', 'm' || i, 'SENT' FROM n WHERE i % 10 = 0;
                     INSERT INTO message_label SELECT '\(account)', 'm' || i, 'INBOX' FROM n;
                     INSERT INTO message_label SELECT '\(account)', 'm' || i, 'L' || (1 + i % 39) FROM n;
                     INSERT INTO message_label SELECT '\(account)', 'm' || i, 'L40' FROM n WHERE i % 5000 = 0;
@@ -60,6 +63,12 @@ struct Benchmark {
         try time("search, narrow") { _ = try store.search("49999") }
         try time("unread inbox count") { _ = try store.unreadThreadCount() }
         try time("unread counts per label") { _ = try store.unreadCountsByLabel() }
+        try time("contacts for completion") { _ = try store.contacts() }
+        for sql in [MailStore.writtenContactsSQL, MailStore.seenContactsSQL] {
+            try store.db.read { db in
+                for row in try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + sql) { print("BENCH plan \(row["detail"] as String)") }
+            }
+        }
         try time("open thread") { _ = try store.thread(ThreadKey("a", "t100")) }
         for n in 1...5 {
             start = Date()

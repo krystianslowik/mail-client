@@ -62,11 +62,18 @@ enum MIME {
             let part = queue.removeFirst()
             queue.insert(contentsOf: part.parts ?? [], at: 0)
             let type = (part.mimeType ?? "").lowercased()
-            if let filename = part.filename, !filename.isEmpty {
+            var filename = part.filename ?? ""
+            let contentID = part.header("Content-ID").trimmingCharacters(in: CharacterSet(charactersIn: "<> "))
+            // A picture shown inside the text often has no name.
+            if filename.isEmpty && type.hasPrefix("image/") && !contentID.isEmpty {
+                let kind = type.dropFirst(6).prefix { $0.isLetter || $0.isNumber }
+                filename = "image.\(kind)"
+            }
+            if !filename.isEmpty {
                 message.attachments.append(Attachment(
                     partID: part.partId ?? "", filename: filename, mimeType: type,
                     size: part.body?.size ?? 0, attachmentID: part.body?.attachmentId,
-                    contentID: part.header("Content-ID").trimmingCharacters(in: CharacterSet(charactersIn: "<> "))))
+                    contentID: contentID))
                 continue
             }
             guard type == "text/plain" || type == "text/html" else { continue }

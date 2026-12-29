@@ -24,9 +24,17 @@ extension Address {
         }
     }
 
+    /// A name from outside, without what could break out of a field or reorder what is read.
+    public static func plainName(_ name: String) -> String {
+        String(String.UnicodeScalarView(name.unicodeScalars.map { scalar in
+            scalar.properties.generalCategory == .control || scalar.properties.isBidiControl ? " " : scalar
+        })).trimmingCharacters(in: .whitespaces)
+    }
+
     public var isValid: Bool {
         let parts = email.split(separator: "@", omittingEmptySubsequences: false)
         return parts.count == 2 && !parts[0].isEmpty && !parts[1].isEmpty && !email.contains { $0.isWhitespace || "<>,;\"".contains($0) }
+            && !email.unicodeScalars.contains { $0.properties.generalCategory == .control || $0.properties.isBidiControl }
     }
 
     /// How the address is written back into a field.

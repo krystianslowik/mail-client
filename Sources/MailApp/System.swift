@@ -5,7 +5,20 @@ import UserNotifications
 
 /// System notifications. They need an app bundle, so a bare `swift run` has none.
 final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
-    @MainActor var onClick: (ThreadKey?) -> Void = { _ in }
+    static let shared = Notifier()
+
+    /// Set once the mail is loaded; a click made earlier waits for it.
+    @MainActor var onClick: ((ThreadKey?) -> Void)? {
+        didSet { deliver() }
+    }
+    @MainActor private var clicked: ThreadKey??
+
+    @MainActor
+    private func deliver() {
+        guard let onClick, let key = clicked else { return }
+        clicked = nil
+        onClick(key)
+    }
 
     private var center: UNUserNotificationCenter? {
         Bundle.main.bundleIdentifier == nil ? nil : .current()
@@ -37,9 +50,17 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchecked Sen
         let info = response.notification.request.content.userInfo
         let account = info["account"] as? String, thread = info["thread"] as? String
         Task { @MainActor in
-            self.onClick(account.flatMap { a in thread.map { ThreadKey(a, $0) } })
+            self.clicked = .some(account.flatMap { a in thread.map { ThreadKey(a, $0) } })
+            self.deliver()
         }
         completionHandler()
+    }
+
+    /// Without this nothing is shown while the app is in front, as it is after closing its window.
+    /// What is already on screen is not posted at all.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound])
     }
 }
 
@@ -88,6 +109,9 @@ enum Preferences {
         model.reading = ReadingMode(rawValue: defaults.string(forKey: "reading") ?? "") ?? .auto
         model.notifications = defaults.object(forKey: "notifications") as? Bool ?? true
         model.quoteReplies = defaults.object(forKey: "quoteReplies") as? Bool ?? true
+        model.dockBadge = defaults.object(forKey: "dockBadge") as? Bool ?? true
+        model.sidebarState = SidebarState(visible: !defaults.bool(forKey: "sidebarHidden"),
+                                          closed: Set(defaults.stringArray(forKey: "sidebarClosed") ?? []))
         model.remoteImages = defaults.bool(forKey: "remoteImages")
         model.senderIcons = defaults.bool(forKey: "senderIcons")
         model.undoSeconds = defaults.object(forKey: "undoSeconds") as? Int ?? 10
@@ -100,6 +124,7 @@ enum Preferences {
     static func save(_ model: MailModel) {
         let defaults = UserDefaults.standard
         defaults.set(model.quoteReplies, forKey: "quoteReplies")
+        defaults.set(model.dockBadge, forKey: "dockBadge")
         defaults.set(model.remoteImages, forKey: "remoteImages")
         defaults.set(model.senderIcons, forKey: "senderIcons")
         defaults.set(model.undoSeconds, forKey: "undoSeconds")
@@ -107,5 +132,10 @@ enum Preferences {
         defaults.set(model.defaultSender, forKey: "defaultSender")
         defaults.set(model.swipeRight.rawValue, forKey: "swipeRight")
         defaults.set(model.swipeLeft.rawValue, forKey: "swipeLeft")
+    }
+
+    static func save(_ sidebar: SidebarState) {
+        UserDefaults.standard.set(!sidebar.visible, forKey: "sidebarHidden")
+        UserDefaults.standard.set(sidebar.closed.sorted(), forKey: "sidebarClosed")
     }
 }

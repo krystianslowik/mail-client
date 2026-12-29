@@ -84,6 +84,8 @@ struct English: Strings {
     let subjectLabel = "Subject"
     let noRecipient = "Add a recipient"
     let tooLarge = "Attachments are limited to 25 MB"
+    let noFolders = "Folders cannot be attached"
+    let pastedImage = "image"
     let checkSent = "check Sent before sending again"
     let editDraft = "Edit draft"
     let removeFile = "Remove"
@@ -98,6 +100,14 @@ struct English: Strings {
         "---------- Forwarded message ----------\nFrom: \(from)\nDate: \(date)\nSubject: \(subject)\nTo: \(to)"
     }
 
+    let unsubscribe = "Unsubscribe"
+    func unsubscribeQuestion(_ sender: String) -> String { "Unsubscribe from \(sender)?" }
+    func unsubscribeVia(_ target: String) -> String { "Through \(target)" }
+    let keepSubscription = "Cancel"
+    let unsubscribed = "Unsubscribe request sent"
+    let unsubscribeFailed = "Could not unsubscribe"
+    let showQuoted = "Show quoted text"
+    let hideQuoted = "Hide quoted text"
     let saveToDownloads = "Save to Downloads"
     let open = "Open"
     let downloadFailed = "Could not download the file"
@@ -130,6 +140,9 @@ struct English: Strings {
     let defaultSender = "New mail from"
     let currentAccount = "first account"
     let signatureLabel = "Signature"
+    let importSignature = "Import from Gmail"
+    let noGmailSignature = "No signature in Gmail"
+    let signatureFailed = "Could not read the Gmail signature"
     let quoteSetting = "Quote the previous message"
     let remoteImagesLabel = "Remote images"
     let block = "Block"
@@ -243,6 +256,22 @@ struct English: Strings {
     let takeBackAnyway = "Back to draft"
     let swipeRightLabel = "Swipe right"
     let swipeLeftLabel = "Swipe left"
+    let trashAction = "Trash"
+    let trashTitle = "Trash"
+    let spamTitle = "Spam"
+    let reportSpam = "Report spam"
+    let restore = "Restore"
+    let notSpam = "Not spam"
+    let starredTitle = "Starred"
+    let allMail = "All mail"
+    let star = "Star"
+    let unstar = "Remove star"
+    let moreActions = "More"
+    func trashed(_ count: Int) -> String { count == 1 ? "Moved to trash" : "Moved to trash: \(count)" }
+    func reportedSpam(_ count: Int) -> String { count == 1 ? "Reported as spam" : "Reported as spam: \(count)" }
+    func restored(_ count: Int) -> String { count == 1 ? "Restored" : "Restored: \(count)" }
+    func starred(_ count: Int) -> String { count == 1 ? "Starred" : "Starred: \(count)" }
+    func unstarred(_ count: Int) -> String { count == 1 ? "Star removed" : "Star removed: \(count)" }
     let readToggle = "Read or unread"
     let markRead = "Read"
     let markUnread = "Unread"
@@ -343,6 +372,14 @@ struct English: Strings {
     let menuWindow = "Window"
     let menuMinimize = "Minimize"
     let menuClose = "Close"
+    let menuFile = "File"
+    let menuMessage = "Message"
+    let menuView = "View"
+    let menuGo = "Go"
+    let menuHelp = "Help"
+    let menuMainWindow = "Main Window"
+    let keyboardShortcuts = "Keyboard shortcuts"
+    let dockBadgeLabel = "Unread count in the Dock"
 
     func nothingIn(_ title: String) -> String { "Nothing waiting in \(title)" }
     func to(_ names: String) -> String { "to \(names)" }
@@ -377,6 +414,7 @@ struct English: Strings {
     func inManyFolders(_ count: Int) -> String { "This thread is in \(count) folders. Pick one (V)." }
     func syncFailed(_ account: String, _ error: String) -> String { "\(account): sync failed (\(error))" }
     func labelFailed(_ name: String, _ error: String) -> String { "Could not create label \(name): \(error)" }
+    func cannotRead(_ name: String) -> String { "Could not read \(name)" }
     func createFile(_ path: String) -> String { "Create \(path) as described in the README." }
     func dayMonth(_ day: Int, _ month: Int) -> String { "\(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][month - 1]) \(day)" }
     func fullDate(_ day: Int, _ month: Int, _ year: Int) -> String { "\(dayMonth(day, month)), \(year)" }

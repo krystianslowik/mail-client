@@ -79,8 +79,8 @@ final class SettingsView: NSView, FormHost {
         var all: [String] = ["\(model.hasKey)", "\(model.aiSpent)", "\(model.accounts.map(\.ai))",
                    "\(model.accounts.map(\.agent))", "\(model.agentServer)", "\(model.aiSettings)", "\(model.agentLog.map(\.date))",
                    "\(model.hasWorkerSecret)", "\(model.workerStatus)", "\(model.accounts.map(\.worker))",
-                   "\(model.notifications)", "\(model.quoteReplies)", "\(model.remoteImages)", "\(model.senderIcons)", model.afterArchive.rawValue, model.swipeRight.rawValue, model.swipeLeft.rawValue,
-                   "\(model.undoSeconds)", model.defaultSender ?? "", model.shownAccount?.id ?? ""]
+                   "\(model.notifications)", "\(model.dockBadge)", "\(model.quoteReplies)", "\(model.remoteImages)", "\(model.senderIcons)", model.afterArchive.rawValue, model.swipeRight.rawValue, model.swipeLeft.rawValue,
+                   "\(model.undoSeconds)", "\(model.signatureImports)", model.defaultSender ?? "", model.shownAccount?.id ?? ""]
         all += model.accounts.map { "\($0.id)|\($0.needsLogin)|\($0.color ?? -1)|\($0.symbol ?? -1)" }
         if section == .accounts { all.append(model.syncStatus ?? "") }
         if section == .labels { all += model.namedLabels.map { "\($0.name)|\($0.kind.rawValue)|\($0.accountIDs.count)" } }
@@ -119,8 +119,12 @@ final class SettingsView: NSView, FormHost {
             let notify = Segmented.make([text.on, text.off], selected: model.notifications ? 0 : 1) { [model] index in
                 model.setNotifications(index == 0)
             }
+            let badge = Segmented.make([text.on, text.off], selected: model.dockBadge ? 0 : 1) { [model] index in
+                model.setDockBadge(index == 0)
+            }
             column.add(group([row(text.languageLabel, control: languagePopUp()),
-                              row(text.notificationsLabel, control: notify)]))
+                              row(text.notificationsLabel, control: notify),
+                              row(text.dockBadgeLabel, control: badge)]))
         case .reading:
             let modes = ReadingMode.allCases
             let picker = Segmented.make([ "Auto", "HTML", text.textMode ],
@@ -158,13 +162,7 @@ final class SettingsView: NSView, FormHost {
             }
             column.add(group([row(text.swipeRightLabel, control: right), row(text.swipeLeftLabel, control: left)]), gap: 16)
         case .shortcuts:
-            let keys: [(String, String)] = [
-                (text.nextThread, "J  ↓"), (text.previousThread, "K  ↑"), (text.openThread, "↩"), (text.back, "Esc"),
-                (text.archive, "E"), (text.moveToFolder, "V"), (text.labels, "L"), (text.mark, "X"),
-                (text.expandThread, "O"), (text.undo, "Z  ⌘Z"), (text.searchMail, "/"), (text.toggleSidebar, "["),
-                (text.commands, "⌘K"), (text.refresh, "⌘R"), (text.settings, "⌘,"),
-            ]
-            column.add(group(keys.map { row($0.0, key: $0.1) }))
+            column.add(group(model.shortcutRows.map { row($0.title, key: $0.shortcut) }))
         case .accounts: accountsPage(column)
         case .labels: labelsPage(column)
         case .writing: writingPage(column)

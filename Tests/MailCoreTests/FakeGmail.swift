@@ -13,6 +13,8 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
         var recent = true
         var bodyInAttachment = false
         var date = 1_700_000_000
+        /// Extra MIME parts, as Gmail describes them.
+        var parts: [[String: Any]] = []
     }
 
     private let lock = NSLock()
@@ -133,6 +135,8 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
                                    + madeLabels.map { ["id": $0.key, "name": $0.value, "type": "user"] }])
         case "/messages":
             var ids = mail.keys.sorted()
+            if query["includeSpamTrash"] != "true" { ids = ids.filter { mail[$0]!.labels.isDisjoint(with: ["SPAM", "TRASH"]) } }
+            if let label = query["labelIds"] { ids = ids.filter { mail[$0]!.labels.contains(label) } }
             if let q = query["q"], q.hasPrefix("rfc822msgid:") {
                 let wanted = q.dropFirst("rfc822msgid:".count).prefix { $0 != " " }
                 ids = ids.filter { mail[$0]!.labels.contains("SENT") && raws[$0]?.contains("Message-ID: " + wanted) == true }
@@ -181,6 +185,11 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
                     payload["body"] = m.bodyInAttachment
                         ? ["attachmentId": "body", "size": m.body.utf8.count]
                         : ["data": data, "size": m.body.utf8.count]
+                }
+                if !m.parts.isEmpty {
+                    let text: [String: Any] = ["mimeType": "text/html", "body": payload.removeValue(forKey: "body") ?? [:]]
+                    payload["mimeType"] = "multipart/related"
+                    payload["parts"] = [text] + m.parts
                 }
                 result["payload"] = payload
             }

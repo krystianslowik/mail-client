@@ -4,8 +4,18 @@ import GRDB
 /// Keeps `thread`, `thread_label` and `label_unread` in step with the messages. Triggers note which threads a
 /// write touched; this recomputes exactly those, inside the same transaction.
 enum ThreadIndex {
+    /// True for a message `m` that is neither thrown away nor spam.
+    static let liveSQL = """
+        NOT EXISTS (SELECT 1 FROM message_label x WHERE x.account_id = m.account_id AND x.message_id = m.id
+          AND x.label_id IN ('SPAM', 'TRASH') AND NOT EXISTS (SELECT 1 FROM pending_label q
+            WHERE q.account_id = x.account_id AND q.message_id = x.message_id AND q.label_id = x.label_id))
+        AND NOT EXISTS (SELECT 1 FROM pending_label y WHERE y.account_id = m.account_id AND y.message_id = m.id
+          AND y.present = 1 AND y.label_id IN ('SPAM', 'TRASH'))
+        """
+
     // Spelled out instead of joining effective_label: through the view SQLite starts from
     // every label row of the account, which made each thread cost a scan of the mailbox.
+    // Labels of binned messages do not count: a trashed message keeps its thread nowhere.
     static let labelSQL = """
         INSERT OR IGNORE INTO thread_label (account_id, thread_id, label_id, latest)
         SELECT t.account_id, t.thread_id, l.label_id, t.latest
@@ -14,12 +24,13 @@ enum ThreadIndex {
           CROSS JOIN message_label l ON l.account_id = m.account_id AND l.message_id = m.id
         WHERE t.account_id = ?1 AND t.thread_id = ?2 AND NOT EXISTS (SELECT 1 FROM pending_label p
           WHERE p.account_id = l.account_id AND p.message_id = l.message_id AND p.label_id = l.label_id)
+          AND \(liveSQL)
         UNION ALL
         SELECT t.account_id, t.thread_id, p.label_id, t.latest
         FROM thread t
           CROSS JOIN message m ON m.account_id = t.account_id AND m.thread_id = t.thread_id
           CROSS JOIN pending_label p ON p.account_id = m.account_id AND p.message_id = m.id
-        WHERE t.account_id = ?1 AND t.thread_id = ?2 AND p.present = 1
+        WHERE t.account_id = ?1 AND t.thread_id = ?2 AND p.present = 1 AND \(liveSQL)
         """
 
     static func flush(_ db: Database) throws {
@@ -27,7 +38,8 @@ enum ThreadIndex {
         var keys: [(String, String)] = []
         while let row = try dirty.next() { keys.append((row[0], row[1])) }
         if keys.isEmpty { return }
-        // Deleting a thread row takes its labels with it.
+        // Migrations run without foreign keys, so the labels are not left to the cascade.
+        let removeLabels = try db.cachedStatement(sql: "DELETE FROM thread_label WHERE account_id = ? AND thread_id = ?")
         let remove = try db.cachedStatement(sql: "DELETE FROM thread WHERE account_id = ? AND thread_id = ?")
         // SQLite takes the bare id from the row holding MAX(date).
         let add = try db.cachedStatement(sql: """
@@ -49,6 +61,7 @@ enum ThreadIndex {
         let splits = try splits(db)
         for (account, thread) in keys {
             try count.execute(arguments: [account, thread, -1])
+            try removeLabels.execute(arguments: [account, thread])
             try remove.execute(arguments: [account, thread])
             try add.execute(arguments: [account, thread])
             try label.execute(arguments: [account, thread])

@@ -40,6 +40,30 @@ public struct Recipients: Equatable, Sendable {
         typed = ""
     }
 
+    /// Where the address being typed starts: after the last separator outside quotes.
+    private var start: String.Index {
+        var quoted = false, start = typed.startIndex
+        for index in typed.indices {
+            switch typed[index] {
+            case "\"": quoted.toggle()
+            case ",", ";": if !quoted { start = typed.index(after: index) }
+            default: break
+            }
+        }
+        return start
+    }
+
+    /// What completion looks for.
+    public var query: String {
+        String(typed[start...]).trimmingCharacters(in: CharacterSet(charactersIn: " \t\"<"))
+    }
+
+    /// A suggestion replaces what was being typed.
+    public mutating func take(_ address: Address) {
+        typed = String(typed[..<start]).trimmingCharacters(in: CharacterSet(charactersIn: " ,;"))
+        if !pills.contains(where: { $0.email.lowercased() == address.email.lowercased() }) { pills.append(address) }
+    }
+
     public mutating func remove(_ index: Int) {
         guard pills.indices.contains(index) else { return }
         pills.remove(at: index)

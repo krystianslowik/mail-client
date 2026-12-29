@@ -52,8 +52,12 @@ public struct GmailClient: Sendable {
         return (list.labels ?? []).map { MailLabel(id: $0.id, name: $0.name, isSystem: $0.type == "system", kind: .label) }
     }
 
-    func listMessages(query: String?, pageToken: String?, pageSize: Int) async throws -> MessageList {
+    /// Gmail leaves spam and trash out of a listing unless asked.
+    func listMessages(query: String?, pageToken: String?, pageSize: Int, label: String? = nil,
+                      includeSpamTrash: Bool = false) async throws -> MessageList {
         var items = [("maxResults", String(pageSize))]
+        if let label { items.append(("labelIds", label)) }
+        if includeSpamTrash { items.append(("includeSpamTrash", "true")) }
         if let query { items.append(("q", query)) }
         if let pageToken { items.append(("pageToken", pageToken)) }
         return try await get("/messages", items)
@@ -89,6 +93,16 @@ public struct GmailClient: Sendable {
         let payload = try JSONEncoder().encode(["name": name])
         let created: Created = try await request("POST", "/labels", [], payload)
         return MailLabel(id: created.id, name: created.name, isSystem: false, kind: .label)
+    }
+
+    /// The signature set in Gmail for this address, as HTML. `gmail.modify` covers reading it.
+    public func signature(_ email: String) async throws -> String {
+        struct SendAs: Decodable { var signature: String? }
+        guard let address = email.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else {
+            throw GmailError.badRequest(email)
+        }
+        let sendAs: SendAs = try await get("/settings/sendAs/\(address)")
+        return sendAs.signature ?? ""
     }
 
     // MARK: Drafts

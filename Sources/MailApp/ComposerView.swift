@@ -1,7 +1,6 @@
 import AppKit
 import MailCore
 import MailUI
-import UniformTypeIdentifiers
 
 /// The message being written. One instance sits under the thread for a reply, one in a window of
 /// its own for a new message. The text fields live as long as the view, so a sync never takes the
@@ -25,8 +24,9 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     private let ccField = RecipientField()
     private let bccField = RecipientField()
     private let subjectField = NSTextField()
+    private let suggestions = SuggestionList()
     private let textScroll = OverlayScrollView(frame: .zero)
-    private let textView = NSTextView(frame: .zero)
+    private let textView = ComposerTextView(frame: .zero)
     private var chrome: [NSView] = []
     private var signature: Signature?
     private var shown: String?
@@ -55,6 +55,24 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         for (field, which) in [(toField, Composer.Field.to), (ccField, .cc), (bccField, .bcc)] {
             field.changed = { [model] value in model.edit(which, value) }
             field.resized = { [weak self] in self?.needsLayout = true }
+            field.completing = { [weak self, model] query, taken in
+                model.complete(which, query, taken: taken)
+                self?.showSuggestions()
+            }
+            field.moveCompletion = { [weak self, model] step in
+                guard model.moveCompletion(step) else { return false }
+                self?.showSuggestions()
+                return true
+            }
+            field.takeCompletion = { [weak self, model] in
+                let address = model.takeCompletion()
+                if address != nil { self?.showSuggestions() }
+                return address
+            }
+            field.endCompletion = { [weak self, model] in
+                model.closeCompletion()
+                self?.showSuggestions()
+            }
             addSubview(field)
         }
         addSubview(subjectField)
@@ -73,8 +91,17 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         textView.textContainer?.widthTracksTextView = true
         textView.textContainer?.lineFragmentPadding = 0
         textView.delegate = self
+        textView.model = model
+        registerForDraggedTypes(Attachables.types)
         textScroll.documentView = textView
         addSubview(textScroll)
+        suggestions.isHidden = true
+        suggestions.picked = { [weak self, model] row in
+            guard let which = model.composer?.completion?.field, let address = model.takeCompletion(row),
+                  let self else { return }
+            field(which).take(address)
+            showSuggestions()
+        }
         isHidden = true
     }
 
@@ -82,6 +109,20 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
 
     func controlTextDidChange(_ notification: Notification) {
         model.edit(.subject, subjectField.stringValue)
+    }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        Attachables.accepts(sender) ? .copy : []
+    }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        Attachables.accepts(sender) ? .copy : []
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard Attachables.accepts(sender) else { return false }
+        Attachables.add(sender.draggingPasteboard, to: model)
+        return true
     }
 
     func textDidChange(_ notification: Notification) {
@@ -114,9 +155,38 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
             signature = next
             rebuild(composer)
         }
+        showSuggestions()
         needsLayout = true
         needsDisplay = true
         if new { window?.makeFirstResponder(composer.to.isEmpty ? toField.input : textView) }
+    }
+
+    private func field(_ which: Composer.Field) -> RecipientField {
+        which == .cc ? ccField : which == .bcc ? bccField : toField
+    }
+
+    private func showSuggestions() {
+        guard let list = model.composer?.completion, model.composer?.inline == inline, !list.rows.isEmpty else {
+            suggestions.isHidden = true
+            return
+        }
+        suggestions.show(list.rows, selected: list.selected)
+        suggestions.isHidden = false
+        // Over everything, the buttons rebuilt since included.
+        addSubview(suggestions)
+        needsLayout = true
+    }
+
+    private func placeSuggestions() {
+        guard !suggestions.isHidden, let which = model.composer?.completion?.field else { return }
+        let field = field(which)
+        let size = NSSize(width: min(440, field.frame.width), height: suggestions.fittingHeight)
+        var y = field.frame.minY + field.input.frame.maxY + 6
+        // Above the input when there is no room below: a click outside the view would miss.
+        if y + size.height > bounds.height {
+            y = max(0, field.frame.minY + field.input.frame.minY - 6 - size.height)
+        }
+        suggestions.frame = NSRect(origin: NSPoint(x: field.frame.minX, y: y), size: size)
     }
 
     private func rebuild(_ composer: Composer) {
@@ -273,6 +343,10 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         textScroll.frame = NSRect(x: side, y: y + 10, width: width, height: max(40, bottom - y - 18))
         textView.frame.size.width = textScroll.contentSize.width
         textView.minSize = NSSize(width: 0, height: textScroll.contentSize.height)
+        toField.layoutSubtreeIfNeeded()
+        ccField.layoutSubtreeIfNeeded()
+        bccField.layoutSubtreeIfNeeded()
+        placeSuggestions()
         needsDisplay = true
     }
 
@@ -301,16 +375,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         panel.canChooseDirectories = false
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let self else { return }
-            for url in panel.urls {
-                // Checked before reading, so a huge file is not loaded just to be refused.
-                let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-                guard size <= MailStore.attachmentLimit, let data = try? Data(contentsOf: url) else {
-                    self.model.reportProblem(self.model.text.tooLarge)
-                    continue
-                }
-                let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-                self.model.attach(filename: url.lastPathComponent, mimeType: type, data: data)
-            }
+            Attachables.add(panel.urls, to: model)
         }
     }
 }

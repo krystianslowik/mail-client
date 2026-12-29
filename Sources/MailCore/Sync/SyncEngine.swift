@@ -60,14 +60,25 @@ public actor SyncEngine {
         try store.save(accountID, message)
     }
 
+    /// List-Unsubscribe-Post is not stored; it is asked for when the reader wants out.
+    public func unsubscribePost(_ messageID: String) async throws -> String {
+        try await client.message(messageID, format: .metadata).payload?.header("List-Unsubscribe-Post") ?? ""
+    }
+
     /// The bytes of an attachment of a stored message.
     public func attachment(_ messageID: String, _ wanted: Attachment) async throws -> Data {
         if let id = wanted.attachmentID {
             do { return try await client.attachmentData(message: messageID, attachment: id) } catch GmailError.notFound {}
             catch GmailError.badRequest {}
         }
-        // The stored id went stale: ask for the message again and match the part.
-        guard let fresh = try await fetch([messageID], format: .full).first,
+        // The stored id went stale, or a small part came inside the message: ask for it again.
+        guard let item = try await raw([messageID], format: .full).first else { throw GmailError.notFound }
+        var queue = item.payload.map { [$0] } ?? []
+        while let part = queue.popLast() {
+            if part.partId == wanted.partID, let data = part.body?.data.flatMap({ Data(base64URL: $0) }) { return data }
+            queue += part.parts ?? []
+        }
+        guard let fresh = try await parse([item], format: .full).first,
               let part = fresh.attachments.first(where: { $0.partID == wanted.partID }), let id = part.attachmentID
         else { throw GmailError.notFound }
         try store.save(accountID, fresh)
@@ -132,6 +143,8 @@ public actor SyncEngine {
             await handOver()
             let fresh = try await pull()
             try await applyRules(then: fresh)
+            // After the new mail is announced: a large or failing listing must not hold that up.
+            try await listBins()
             try store.setNeedsLogin(accountID, false)
         } catch AuthError.reauthorizationRequired {
             try store.setNeedsLogin(accountID, true)
@@ -218,7 +231,8 @@ public actor SyncEngine {
             let list: GmailClient.MessageList
             do {
                 list = try await client.listMessages(
-                    query: phase == .recent ? "newer_than:90d" : nil, pageToken: token, pageSize: pageSize)
+                    query: phase == .recent ? "newer_than:90d" : nil, pageToken: token, pageSize: pageSize,
+                    includeSpamTrash: true)
             } catch GmailError.badRequest where token != nil {
                 token = nil // A stored page token expired: restart this phase.
                 continue
@@ -240,6 +254,25 @@ public actor SyncEngine {
             if finished { break }
         }
         try store.finishFullSync(accountID, sync: sync)
+    }
+
+    /// Once, for a mailbox synced before spam and trash were listed. The history cursor stays.
+    private func listBins() async throws {
+        guard try !store.binsListed(accountID) else { return }
+        for label in ["TRASH", "SPAM"] {
+            var token: String?
+            repeat {
+                let list = try await client.listMessages(query: nil, pageToken: token, pageSize: pageSize,
+                                                         label: label, includeSpamTrash: true)
+                let ids = (list.messages ?? []).map(\.id)
+                let known = try store.knownIDs(accountID, among: ids)
+                for message in try await fetch(ids.filter { !known.contains($0) }, format: .metadata) {
+                    try store.save(accountID, message)
+                }
+                token = list.nextPageToken
+            } while token != nil
+        }
+        try store.setBinsListed(accountID)
     }
 
     private func incremental(since: String) async throws -> [Message] {
@@ -276,8 +309,12 @@ public actor SyncEngine {
     }
 
     private func fetch(_ ids: [String], format: GmailClient.Format) async throws -> [Message] {
+        try await parse(try await raw(ids, format: format), format: format)
+    }
+
+    private func parse(_ items: [GmailMessage], format: GmailClient.Format) async throws -> [Message] {
         var messages: [Message] = []
-        for item in try await raw(ids, format: format) {
+        for item in items {
             let client = client
             do {
                 messages.append(try await MIME.message(from: item, includeBody: format == .full) {

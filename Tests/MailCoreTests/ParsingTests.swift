@@ -48,3 +48,13 @@ struct ParsingTests {
         #expect(try await waiting.value == ["state": "s", "code": "c/d"])
     }
 }
+
+struct NamelessPictureTests {
+    @Test func aPictureWithAContentIDNeedsNoName() async throws {
+        let json = #"{"id":"m","payload":{"mimeType":"multipart/related","parts":[{"partId":"1","mimeType":"image/png","filename":"","headers":[{"name":"Content-ID","value":"<logo@x>"}],"body":{"size":3,"data":"YWJj"}}]}}"#
+        let raw = try JSONDecoder().decode(GmailMessage.self, from: Data(json.utf8))
+        let message = try await MIME.message(from: raw, includeBody: true) { _ in Data() }
+        #expect(message.attachments.map(\.filename) == ["image.png"])
+        #expect(message.attachments.map(\.contentID) == ["logo@x"])
+    }
+}

@@ -97,6 +97,19 @@ public final class MailStore: Sendable {
         }
     }
 
+    func binsListed(_ accountID: String) throws -> Bool {
+        try db.read { db in
+            try Bool.fetchOne(db, sql: "SELECT bins_listed FROM sync_state WHERE account_id = ?",
+                              arguments: [accountID]) ?? true
+        }
+    }
+
+    func setBinsListed(_ accountID: String) throws {
+        try write { db in
+            try db.execute(sql: "UPDATE sync_state SET bins_listed = 1 WHERE account_id = ?", arguments: [accountID])
+        }
+    }
+
     public func beginFullSync(_ accountID: String, startHistoryID: String) throws -> SyncState.FullSync {
         try write { db in
             try db.execute(sql: """
@@ -146,7 +159,7 @@ public final class MailStore: Sendable {
                            arguments: [accountID, sync.generation])
             try db.execute(sql: """
                 UPDATE sync_state SET history_id = ?, full_start_history_id = NULL, full_phase = NULL,
-                  full_page_token = NULL, rules_since = NULL WHERE account_id = ?
+                  full_page_token = NULL, rules_since = NULL, bins_listed = 1 WHERE account_id = ?
                 """, arguments: [sync.startHistoryID, accountID])
         }
     }
@@ -436,9 +449,22 @@ public final class MailStore: Sendable {
         return try db.read { db in
             let labels: [(account: String, label: String)]
             switch mailbox {
-            case .inbox, .sent, .drafts:
-                let id = mailbox == .inbox ? "INBOX" : mailbox == .sent ? "SENT" : "DRAFT"
+            case .inbox, .sent, .drafts, .starred:
+                let id = mailbox == .inbox ? "INBOX" : mailbox == .sent ? "SENT"
+                    : mailbox == .drafts ? "DRAFT" : "STARRED"
                 labels = try Self.accountIDs(db, accountID).map { ($0, id) }
+            case .allMail:
+                var found: [(key: ThreadKey, latest: Double)] = []
+                for account in try Self.accountIDs(db, accountID) {
+                    for row in try Row.fetchAll(db, sql: """
+                        SELECT thread_id, latest FROM thread WHERE account_id = ? ORDER BY latest DESC LIMIT ?
+                        """, arguments: [account, limit]) {
+                        found.append((ThreadKey(account, row["thread_id"]), row["latest"]))
+                    }
+                }
+                return try Self.summaries(db, found.sorted { $0.latest > $1.latest }.prefix(limit).map(\.key))
+            case .spam, .trash:
+                return try Self.binned(db, mailbox.binLabel!, accountID: accountID, limit: limit)
             case .split:
                 labels = []
             case .snoozed:
@@ -473,6 +499,11 @@ public final class MailStore: Sendable {
         }
     }
 
+    /// One row of the list, wherever the thread is.
+    public func summary(_ key: ThreadKey) throws -> ThreadSummary? {
+        try db.read { db in try Self.summaries(db, [key]).first }
+    }
+
     public func threads(labelID: String, accountID: String? = nil, limit: Int = 50) throws -> [ThreadSummary] {
         try db.read { db in
             let labels = try Self.accountIDs(db, accountID).map { ($0, labelID) }
@@ -488,6 +519,8 @@ public final class MailStore: Sendable {
                   CROSS JOIN message x ON x.rowid = f.rowid
                   CROSS JOIN thread t ON t.account_id = x.account_id AND t.thread_id = x.thread_id
                 WHERE message_fts MATCH ?1 AND (?2 IS NULL OR t.account_id = ?2)
+                  AND NOT EXISTS (SELECT 1 FROM effective_label z WHERE z.account_id = x.account_id
+                    AND z.message_id = x.id AND z.label_id IN ('SPAM', 'TRASH'))
                 ORDER BY t.latest DESC LIMIT ?3
                 """, arguments: [match, accountID, limit])
                 .map { ThreadKey($0["account_id"], $0["thread_id"]) }
@@ -529,7 +562,9 @@ public final class MailStore: Sendable {
         let senders = try db.cachedStatement(sql: """
             SELECT p.name, p.email FROM message u CROSS JOIN participant p
               ON p.account_id = u.account_id AND p.message_id = u.id AND p.role = 'from'
-            WHERE u.account_id = ? AND u.thread_id = ? ORDER BY u.date
+            WHERE u.account_id = ? AND u.thread_id = ? AND NOT EXISTS (SELECT 1 FROM effective_label z
+              WHERE z.account_id = u.account_id AND z.message_id = u.id AND z.label_id IN ('SPAM', 'TRASH'))
+            ORDER BY u.date
             """)
         let labelIDs = try db.cachedStatement(sql: """
             SELECT label_id FROM thread_label WHERE account_id = ? AND thread_id = ?
@@ -566,6 +601,58 @@ public final class MailStore: Sendable {
         }
     }
 
+    /// Threads of the trash or of spam, made of the messages there only: the thread index does not
+    /// hold them. Gmail empties both after 30 days, so they stay small.
+    private static func binned(_ db: Database, _ label: String, accountID: String?,
+                               limit: Int) throws -> [ThreadSummary] {
+        // What is both counts as trash.
+        let messages = """
+            FROM effective_label z CROSS JOIN message m ON m.account_id = z.account_id AND m.id = z.message_id
+            WHERE z.label_id = ?1 AND NOT EXISTS (SELECT 1 FROM effective_label o WHERE o.account_id = m.account_id
+              AND o.message_id = m.id AND (o.label_id = 'DRAFT' OR (?1 = 'SPAM' AND o.label_id = 'TRASH')))
+            """
+        let threads = try Row.fetchAll(db, sql: """
+            SELECT m.account_id, m.thread_id, MAX(m.date) AS latest \(messages)
+              AND (?2 IS NULL OR m.account_id = ?2)
+            GROUP BY m.account_id, m.thread_id ORDER BY latest DESC LIMIT ?3
+            """, arguments: [label, accountID, limit])
+        var own: [String: String] = [:]
+        for row in try Row.fetchAll(db, sql: "SELECT id, lower(email) FROM account") { own[row[0]] = row[1] }
+        return try threads.compactMap { thread in
+            let key = ThreadKey(thread["account_id"], thread["thread_id"])
+            // From the thread's messages: starting at the label would walk the whole bin for each row.
+            let ids = try String.fetchAll(db, sql: """
+                SELECT m.id FROM message m WHERE m.account_id = ?2 AND m.thread_id = ?3
+                  AND EXISTS (SELECT 1 FROM effective_label z WHERE z.account_id = m.account_id
+                    AND z.message_id = m.id AND z.label_id = ?1)
+                  AND NOT EXISTS (SELECT 1 FROM effective_label o WHERE o.account_id = m.account_id
+                    AND o.message_id = m.id AND (o.label_id = 'DRAFT' OR (?1 = 'SPAM' AND o.label_id = 'TRASH')))
+                ORDER BY m.date, m.id
+                """, arguments: [label, key.accountID, key.threadID])
+            let all = try ids.compactMap { try message(db, key.accountID, $0, bodies: false) }
+            guard let last = all.last else { return nil }
+            var participants: [String] = []
+            var peer: Address?
+            for from in all.compactMap({ $0.participants[.from]?.first }) {
+                let name = from.name.isEmpty ? from.email : from.name
+                let mine = from.email == own[key.accountID]
+                if peer == nil && !mine { peer = Address(name: name, email: from.email) }
+                let short = mine ? ThreadSummary.me : String(name.split(separator: " ").first ?? "")
+                if !participants.contains(short) { participants.append(short) }
+            }
+            let labels = all.reduce(into: Set<String>()) { $0.formUnion($1.labelIDs) }
+            let from = last.participants[.from]?.first
+            var summary = ThreadSummary(accountID: key.accountID, threadID: key.threadID, subject: last.subject,
+                                        snippet: last.snippet,
+                                        from: from.map { $0.name.isEmpty ? $0.email : $0.name } ?? "", date: last.date,
+                                        messageCount: all.count, unread: labels.contains("UNREAD"),
+                                        participants: participants, labelIDs: labels)
+            summary.peerName = peer?.name
+            summary.peerEmail = peer?.email
+            return summary
+        }
+    }
+
     /// Unread threads in the inbox.
     public func unreadThreadCount(accountID: String? = nil) throws -> Int {
         try db.read { db in
@@ -595,6 +682,15 @@ public final class MailStore: Sendable {
     public func thread(_ key: ThreadKey) throws -> [Message] {
         try messageIDs(key).compactMap { try message(key.accountID, $0) }
             .filter { $0.labelIDs.isDisjoint(with: ["SPAM", "TRASH"]) }
+    }
+
+    /// Messages of a thread as the trash or spam shows it. Every other reader uses `thread(_:)`.
+    public func thread(_ key: ThreadKey, in bin: Mailbox) throws -> [Message] {
+        guard let label = bin.binLabel else { return try thread(key) }
+        return try messageIDs(key).compactMap { try message(key.accountID, $0) }.filter {
+            $0.labelIDs.contains(label) && !$0.labelIDs.contains("DRAFT")
+                && (label == "TRASH" || !$0.labelIDs.contains("TRASH"))
+        }
     }
 
     public func messageIDs(_ key: ThreadKey) throws -> [String] {

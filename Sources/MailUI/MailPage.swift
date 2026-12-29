@@ -15,15 +15,36 @@ public enum MailPage {
         }
     }
 
+    /// The page as it is loaded. Our doctype comes first: anything before the mail's own would switch
+    /// to quirks mode. A policy inside the mail can only tighten ours.
+    public static func document(_ html: String, designed: Bool, remoteImages: Bool) -> String {
+        let source = remoteImages ? "https: data:" : "data:"
+        return "<!DOCTYPE html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; "
+            + "style-src 'unsafe-inline'; img-src \(source)\">" + style(designed: designed) + html
+    }
+
+    /// Whether blocking remote images leaves something out.
+    public static func hasRemoteImages(_ html: String) -> Bool {
+        let remote = #"(?i)(?:<img\b[^>]*?\ssrc\s*=\s*["']?|url\(\s*["']?|\sbackground\s*=\s*["']?)\s*(?:https?:)?//"#
+        return html.range(of: remote, options: .regularExpression) != nil
+    }
+
+    /// A loose picture without a size is kept to the column. In a table cell the same rule would
+    /// squeeze logos, so those are left alone.
+    private static let loose = "img:not([width]):not([style*=\"width\"]):not(table img){max-width:100%}"
+
     /// Goes before the mail, so the mail's own rules win over the defaults.
     public static func style(designed: Bool) -> String {
         let type = "html{font:15px/1.55 -apple-system,system-ui,sans-serif}body{margin:0;overflow-wrap:break-word}"
             + "pre{white-space:pre-wrap}"
         if designed {
-            return "<style>:root{color-scheme:light}\(type)html{background:#fff;color:#000}body{padding:12px}</style>"
+            return "<style>:root{color-scheme:light}\(type)html{background:#fff;color:#000}body{padding:12px}"
+                + "\(loose)</style>"
         }
         // In the dark the mail's colours, chosen for white paper, would not be readable.
-        return "<style>:root{color-scheme:light dark}\(type)body{color:rgba(14,15,16,.9)}"
+        // A phone photo must not shrink the whole mail when the page is fitted to the column.
+        let pictures = "img:not(table img){max-width:100%}img[width]:not(table img){height:auto}"
+        return "<style>:root{color-scheme:light dark}\(type)\(pictures)body{color:rgba(14,15,16,.9)}"
             + "@media (prefers-color-scheme:dark){body,body *{color:rgba(255,255,255,.86)!important;"
             + "background:transparent!important;border-color:rgba(255,255,255,.2)!important}"
             + "a,a *{color:#d9b56a!important}}</style>"

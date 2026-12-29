@@ -23,11 +23,13 @@ struct ThreadIndexTests {
                 WITH t AS (\(visible)),
                 l AS (SELECT DISTINCT t.account_id, t.thread_id, e.label_id FROM t
                   JOIN message m ON m.account_id = t.account_id AND m.thread_id = t.thread_id
-                  JOIN effective_label e ON e.account_id = m.account_id AND e.message_id = m.id)
+                  JOIN effective_label e ON e.account_id = m.account_id AND e.message_id = m.id
+                  WHERE \(ThreadIndex.liveSQL))
                 SELECT account_id || ' ' || thread_id || ' ' || latest || ' ' || total FROM t
                 UNION ALL SELECT DISTINCT t.account_id || ' ' || t.thread_id || ' ' || e.label_id || ' ' || t.latest
                 FROM t JOIN message m ON m.account_id = t.account_id AND m.thread_id = t.thread_id
                   JOIN effective_label e ON e.account_id = m.account_id AND e.message_id = m.id
+                WHERE \(ThreadIndex.liveSQL)
                 UNION ALL SELECT account_id || ' unread ' || label_id || ' ' || COUNT(*) FROM l
                   WHERE EXISTS (SELECT 1 FROM l u WHERE u.account_id = l.account_id
                     AND u.thread_id = l.thread_id AND u.label_id = 'UNREAD')

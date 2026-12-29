@@ -197,7 +197,8 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         switch rows[row] {
         case .thread(let thread, let time, _):
             view.painter = painter(thread, time: time)
-            view.setAccessibilityLabel("\(model.sender(thread)), \(thread.subject)")
+            let star = thread.labelIDs.contains("STARRED") ? ", \(model.text.starredTitle)" : ""
+            view.setAccessibilityLabel("\(model.sender(thread)), \(thread.subject)\(star)")
         case .status(let text), .empty(let text):
             view.painter = { bounds in
                 Draw.text(text, in: bounds.insetBy(dx: 20, dy: 0), font: Theme.font(12), color: Theme.ink2)
@@ -223,12 +224,22 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         // The leading edge is uncovered by dragging to the right.
         let action = edge == .leading ? model.swipeRight : model.swipeLeft
         let title: String, symbol: String, color: NSColor
+        // Trash and spam only give back; spam can also be thrown away.
+        if let bin = model.bin, action != .toggleRead,
+           !(action == .archive || (action == .trash && bin == .spam)) { return [] }
         switch action {
-        case .archive: (title, symbol, color) = (model.text.archive, "archivebox", .systemGreen)
+        case .archive:
+            if let bin = model.bin {
+                (title, symbol, color) = (bin == .spam ? model.text.notSpam : model.text.restore,
+                                          "tray.and.arrow.down", .systemGreen)
+            } else {
+                (title, symbol, color) = (model.text.archive, "archivebox", .systemGreen)
+            }
+        case .trash: (title, symbol, color) = (model.text.trashAction, "trash", .systemRed)
         case .snooze: (title, symbol, color) = (model.text.snooze, "clock", .systemOrange)
         case .toggleRead:
-            (title, symbol, color) = thread.unread ? (model.text.markRead, "envelope.open", .systemBlue)
-                : (model.text.markUnread, "envelope.badge", .systemBlue)
+            (title, symbol, color) = thread.unread ? (model.text.markRead, "envelope.open", Theme.readTile)
+                : (model.text.markUnread, "envelope.badge", Theme.readTile)
         case .folder: (title, symbol, color) = (model.text.folder, "folder", .systemGray)
         case .label: (title, symbol, color) = (model.text.labels, "tag", .systemGray)
         case .none: return []
@@ -280,10 +291,16 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
             let timeWidth = Draw.width(time, Theme.font(12))
             Draw.text(time, in: NSRect(x: right - timeWidth, y: 11, width: timeWidth, height: 18),
                       font: Theme.font(12), color: Theme.ink2)
+            let starred = thread.labelIDs.contains("STARRED")
+            let starWidth: CGFloat = starred ? 16 : 0
+            if starred {
+                Draw.symbol("star.fill", in: NSRect(x: right - timeWidth - 16, y: 11, width: 12, height: 18),
+                            size: 10, color: Theme.star)
+            }
             let nameFont = Theme.font(13, thread.unread ? .bold : .medium)
             let badge = thread.messageCount > 1 ? String(thread.messageCount) : ""
             let badgeWidth = badge.isEmpty ? 0 : Draw.width(badge, Theme.font(11, .semibold)) + 12
-            let nameWidth = min(Draw.width(who, nameFont) + 2, right - x - timeWidth - badgeWidth - 16)
+            let nameWidth = min(Draw.width(who, nameFont) + 2, right - x - timeWidth - starWidth - badgeWidth - 16)
             Draw.text(who, in: NSRect(x: x, y: 11, width: nameWidth, height: 18), font: nameFont, color: Theme.ink)
             if !badge.isEmpty {
                 let box = NSRect(x: x + nameWidth + 6, y: 12, width: badgeWidth, height: 16)

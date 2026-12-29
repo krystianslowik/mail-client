@@ -151,6 +151,7 @@ extension SettingsView {
         }
         column.add(group([row(text.signatureLabel, control: picker)]), gap: 16)
         column.add(editor(account), gap: 8)
+        column.add(buttonRow([Buttons.make(text.importSignature) { [model] in model.importSignature(account.id) }]), gap: 8)
     }
 
     func dataPage(_ column: Column) {

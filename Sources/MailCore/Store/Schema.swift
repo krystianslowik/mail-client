@@ -325,6 +325,21 @@ enum Schema {
             END;
             """)
         }
+        migrator.registerMigration("v9") { db in
+            // Full syncs used to leave spam and trash out of the listing; 0 asks for them once.
+            try db.execute(sql: """
+            ALTER TABLE sync_state ADD COLUMN bins_listed INTEGER NOT NULL DEFAULT 0;
+            UPDATE sync_state SET full_page_token = NULL;
+            -- Binned messages no longer lend their labels to the thread.
+            INSERT INTO thread_dirty
+              SELECT DISTINCT m.account_id, m.thread_id FROM (
+                SELECT account_id, message_id FROM message_label WHERE label_id IN ('SPAM', 'TRASH')
+                UNION SELECT account_id, message_id FROM pending_label WHERE label_id IN ('SPAM', 'TRASH')
+              ) b CROSS JOIN message m ON m.account_id = b.account_id AND m.id = b.message_id
+              WHERE NOT EXISTS (SELECT 1 FROM thread_dirty d WHERE d.account_id = m.account_id AND d.thread_id = m.thread_id);
+            """)
+            try ThreadIndex.flush(db)
+        }
         return migrator
     }
 }

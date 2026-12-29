@@ -14,6 +14,7 @@ public struct Composer: Equatable, Sendable {
     /// A reply sits under its thread; a new message is a window of its own.
     public var inline: Bool
     public var problem: String?
+    public var completion: Completion?
     /// What the body held before anything was typed: the signature.
     var seed = ""
 
@@ -64,6 +65,24 @@ extension MailModel {
         open(composer: composer)
     }
 
+    /// A new message already filled in, from the account that got the mail. Nothing is sent.
+    func writeLetter(to: String, subject: String, body: String, from accountID: String) {
+        let draft = Draft(accountID: accountID, to: Address.list(from: to), subject: subject, body: body)
+        open(composer: Composer(saved(draft) ?? draft, inline: false))
+    }
+
+    /// A mailto: link, clicked in a mail or handed over by another app. It only fills the window;
+    /// nothing is stored until the user changes it, and sending is theirs.
+    public func compose(link: URL, account: String? = nil) {
+        guard let mailto = Mailto(link), let account = account ?? senderAccount else { return }
+        let signed = signature(account)
+        let draft = Draft(accountID: account, to: mailto.to, cc: mailto.cc, bcc: mailto.bcc,
+                          subject: mailto.subject, body: mailto.body + signed)
+        var composer = Composer(draft, inline: false)
+        composer.seed = signed
+        open(composer: composer)
+    }
+
     public func reply() { answer(.sender) }
     public func replyAll() { answer(.all) }
     public func forward() { answer(.forward) }
@@ -89,7 +108,7 @@ extension MailModel {
         let draft = replyDraft(kind, to: message, thread: thread.key)
         var composer = Composer(draft, inline: kind != .forward)
         composer.seed = composer.body
-        if kind == .forward, !message.attachments.isEmpty {
+        if kind == .forward, !message.attachments.isEmpty || message.bodyHTML?.contains("cid:") == true {
             // The draft must exist before its attachments can be added.
             guard let saved = saved(composer.content) else { return }
             attempt { try store.setAwaiting(saved.id, message.id) }

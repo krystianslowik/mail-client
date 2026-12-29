@@ -178,6 +178,19 @@ public enum Mailbox: Hashable, Sendable {
     case snoozed
     /// Messages waiting for their time to be sent.
     case scheduled
+    case starred
+    /// Everything except trash and spam.
+    case allMail
+    case spam, trash
+
+    /// The label of a mailbox that holds what every other view leaves out.
+    public var binLabel: String? {
+        switch self {
+        case .trash: "TRASH"
+        case .spam: "SPAM"
+        default: nil
+        }
+    }
 }
 
 /// What a local action actually changed, per message, so that undo is exact.

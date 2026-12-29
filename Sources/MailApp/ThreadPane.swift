@@ -24,10 +24,16 @@ final class ThreadPaneView: NSView {
         var review: ReviewItem?
         var scheduled: Draft?
         var snoozed: Bool
+        var bin: Mailbox?
+        var writingList: Bool
         var icons: Bool
         var summary: Summary?
         var silent: Bool
         var summarizes: Bool
+        var pictures: Set<String>
+        var quotes: Set<String>
+        var offer: UnsubscribeOffer?
+        var asksUnsubscribe: Bool
     }
 
     let model: MailModel
@@ -41,12 +47,24 @@ final class ThreadPaneView: NSView {
     private var showImages: Set<String> = []
     /// Messages switched by hand to HTML (true) or text (false).
     private var chosenViews: [String: Bool] = [:]
+    /// Messages whose quoted history was asked for.
+    private var openQuotes: Set<String> = []
     private(set) var htmlViews: [String: HTMLView] = [:]
     var compact = false
     /// Too little room for key caps; the shortcuts are listed in ⌘K.
     var narrow = false
     var leadingInset: CGFloat = 0
     var onLink: (URL) -> Void = { _ in }
+    /// The window is closed: no web view is kept, and none is made until it opens again.
+    var suspended = false {
+        didSet {
+            guard suspended else { return }
+            htmlViews.values.forEach { $0.setNearScreen(false) }
+            htmlViews = [:]
+            scroller.column.removeAll()
+            signature = nil
+        }
+    }
 
     var toolbarControls: [NSView] { toolbarLeft + toolbarRight }
 
@@ -96,6 +114,7 @@ final class ThreadPaneView: NSView {
     }
 
     func update() {
+        guard !suspended else { return }
         let thread = model.current
         let next = Signature(
             thread: thread, items: model.threadItems, images: showImages, problem: model.problem,
@@ -104,7 +123,10 @@ final class ThreadPaneView: NSView {
             language: model.language, reading: model.reading, views: chosenViews,
             writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages,
             review: model.currentReview, scheduled: model.scheduled, snoozed: model.mailbox == .snoozed,
-            icons: model.senderIcons, summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize)
+            bin: model.bin, writingList: model.listsWriting,
+            icons: model.senderIcons, summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize,
+            pictures: model.picturesReady, quotes: openQuotes,
+            offer: model.unsubscribeOffer, asksUnsubscribe: model.asksUnsubscribe)
         let opening = composer.isHidden
         composer.update()
         // The message being answered stays in sight above the reply.
@@ -121,6 +143,7 @@ final class ThreadPaneView: NSView {
         if !sameThread {
             showImages = []
             chosenViews = [:]
+            openQuotes = []
             htmlViews = [:]
         }
         updateToolbar(thread)
@@ -129,37 +152,76 @@ final class ThreadPaneView: NSView {
         needsLayout = true
     }
 
-    /// Key hints go first when the buttons do not fit side by side.
+    /// Key hints go first when the buttons do not fit side by side, then the words.
     private func updateToolbar(_ thread: ThreadSummary?) {
+        func overflows() -> Bool {
+            (toolbarLeft + toolbarRight).reduce(leadingInset + 32) { $0 + $1.frame.width + 6 } > bounds.width
+        }
         buildToolbar(thread, keys: !narrow)
-        let needed = (toolbarLeft + toolbarRight).reduce(leadingInset + 32) { $0 + $1.frame.width + 6 }
-        if !narrow && needed > bounds.width { buildToolbar(thread, keys: false) }
+        if !narrow && overflows() { buildToolbar(thread, keys: false) }
+        if overflows() { buildToolbar(thread, keys: false, words: false) }
     }
 
-    private func buildToolbar(_ thread: ThreadSummary?, keys: Bool) {
+    private func buildToolbar(_ thread: ThreadSummary?, keys: Bool, words: Bool = true) {
         (toolbarLeft + toolbarRight).forEach { $0.removeFromSuperview() }
         toolbarLeft = []
         toolbarRight = []
         guard thread != nil else { return }
+        func button(_ title: String, key: String? = nil, symbol: String, action: @escaping () -> Void) -> Fixed {
+            words ? Buttons.make(title, key: keys ? key : nil, symbol: symbol, action: action)
+                : Buttons.icon(symbol, label: title, action: action)
+        }
         if compact && model.marked.isEmpty {
             toolbarLeft.append(Buttons.make(model.text.list, key: keys ? "Esc" : nil, symbol: "chevron.left", kind: .quiet) { [model] in
                 model.back()
             })
         }
-        toolbarLeft.append(Buttons.make(model.text.archive, key: keys ? "E" : nil, symbol: "archivebox") { [model] in
+        if let bin = model.bin {
+            let title = bin == .spam ? model.text.notSpam : model.text.restore
+            toolbarLeft.append(button(title, key: "E", symbol: "tray.and.arrow.down") { [model] in
+                model.restore()
+            })
+            if bin == .spam {
+                toolbarLeft.append(button(model.text.trashAction, key: "#", symbol: "trash") { [model] in
+                    model.trash()
+                })
+            }
+            toolbarRight.append(Buttons.icon("envelope.badge", label: "\(model.text.readToggle) (U)") { [model] in
+                model.toggleRead()
+            })
+            if model.marked.isEmpty {
+                toolbarRight.append(Buttons.icon("arrow.up.forward", label: model.text.openInGmail) { [model] in
+                    model.openInGmail()
+                })
+            }
+            (toolbarLeft + toolbarRight).forEach { toolbar.addSubview($0) }
+            return
+        }
+        toolbarLeft.append(button(model.text.archive, key: "E", symbol: "archivebox") { [model] in
             model.archive()
         })
         if model.mailbox == .snoozed {
-            toolbarLeft.append(Buttons.make(model.text.bringBack, symbol: "tray.and.arrow.down") { [model] in
+            toolbarLeft.append(button(model.text.bringBack, symbol: "tray.and.arrow.down") { [model] in
                 model.bringBack()
             })
         }
-        toolbarLeft.append(Buttons.make(model.text.folder, key: keys ? "V" : nil, symbol: "folder") { [model] in
+        toolbarLeft.append(button(model.text.folder, key: "V", symbol: "folder") { [model] in
             model.show(.folders)
         })
-        toolbarLeft.append(Buttons.make(model.text.labels, key: keys ? "L" : nil, symbol: "tag") { [model] in
+        toolbarLeft.append(button(model.text.labels, key: "L", symbol: "tag") { [model] in
             model.show(.labels)
         })
+        if !model.listsWriting {
+            toolbarLeft.append(Buttons.icon("trash", label: "\(model.text.trashAction) (#)") { [model] in
+                model.trash()
+            })
+            let anchor = WeakView()
+            let more = Buttons.icon("ellipsis", label: model.text.moreActions) { [weak self] in
+                if let view = anchor.view { self?.showMore(from: view) }
+            }
+            anchor.view = more
+            toolbarLeft.append(more)
+        }
         // A rare action: a small dimmed icon, not the heavy button of the window.
         if model.marked.isEmpty && !model.history.isEmpty {
             let box = WeakView()
@@ -180,10 +242,23 @@ final class ThreadPaneView: NSView {
                 model.summarize()
             })
         }
-        toolbarRight.append(Buttons.make(model.text.snooze, key: keys ? "H" : nil, symbol: "clock") { [model] in
+        toolbarRight.append(button(model.text.snooze, key: "H", symbol: "clock") { [model] in
             model.showSnooze()
         })
         (toolbarLeft + toolbarRight).forEach { toolbar.addSubview($0) }
+    }
+
+    private func showMore(from anchor: NSView) {
+        let menu = NSMenu()
+        let entries: [(String, String, () -> Void)] = [
+            (model.targetsStarred ? model.text.unstar : model.text.star, "*", { [model] in model.toggleStar() }),
+            (model.targetsUnread ? model.text.markRead : model.text.markUnread, "U", { [model] in model.toggleRead() }),
+            (model.text.reportSpam, "!", { [model] in model.reportSpam() }),
+        ]
+        for (title, key, action) in entries {
+            menu.addItem(ClosureMenuItem("\(title)  (\(key))", handler: action))
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.isFlipped ? anchor.bounds.height + 4 : -4), in: anchor)
     }
 
     private func updateContent(_ state: Signature) {
@@ -199,6 +274,13 @@ final class ThreadPaneView: NSView {
         } else if let thread = state.thread {
             column.add(Paragraph.make(thread.subject.isEmpty ? model.text.noSubject : thread.subject, size: 20, weight: .semibold))
             column.add(Paragraph.make(model.threadMeta, size: 12, color: Theme.ink2), gap: 8)
+            if let offer = state.offer {
+                if state.asksUnsubscribe {
+                    column.add(unsubscribeCard(offer), gap: 8)
+                } else {
+                    column.add(unsubscribeRow(), gap: 8)
+                }
+            }
             if !state.labels.isEmpty { column.add(chips(state.labels, folders: state.folders), gap: 10) }
             if state.folders.count > 1 {
                 column.add(note(model.text.inManyFolders(state.folders.count)), gap: 10)
@@ -276,7 +358,9 @@ final class ThreadPaneView: NSView {
         let second = expanded ? model.recipients(message, accountID: thread.accountID) : message.snippet
         let time = model.time(message.date)
         let title = draft ? "\(name) · \(model.text.draft)" : name
-        let header = Fixed.make(62, label: title, action: { [model] in model.toggleMessage(message.id) }) { bounds in
+        let starred = message.labelIDs.contains("STARRED")
+        let label = starred ? "\(title), \(model.text.starredTitle)" : title
+        let header = Fixed.make(62, label: label, action: { [model] in model.toggleMessage(message.id) }) { bounds in
             Theme.line.setFill()
             NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
             let avatar = NSRect(x: 0, y: 15, width: 32, height: 32)
@@ -284,7 +368,11 @@ final class ThreadPaneView: NSView {
             let timeWidth = Draw.width(time, Theme.font(12))
             Draw.text(time, in: NSRect(x: bounds.width - timeWidth, y: 13, width: timeWidth, height: 18),
                       font: Theme.font(12), color: Theme.ink2)
-            Draw.text(title, in: NSRect(x: 44, y: 13, width: bounds.width - timeWidth - 56, height: 18),
+            if starred {
+                Draw.symbol("star.fill", in: NSRect(x: bounds.width - timeWidth - 18, y: 13, width: 12, height: 18),
+                            size: 10, color: Theme.star)
+            }
+            Draw.text(title, in: NSRect(x: 44, y: 13, width: bounds.width - timeWidth - (starred ? 74 : 56), height: 18),
                       font: Theme.font(13, .semibold), color: Theme.ink)
             Draw.text(second, in: NSRect(x: 44, y: 33, width: bounds.width - 44, height: 17),
                       font: Theme.font(expanded ? 12 : 13), color: Theme.ink2)
@@ -298,15 +386,22 @@ final class ThreadPaneView: NSView {
         if case .html = content, !HTMLView.isAvailable { content = .text(message.bodyText ?? "") }
         var isHTML = false
         if case .html = content { isHTML = true }
-        // Designed mail gets the full column width; written mail lines up under the name.
+        // Designed or written is decided by the whole mail, not by what is left of it.
         var designed = false
         if case .html(let html) = content { designed = MailPage.isDesigned(html) }
+        let unquoted = model.unquoted(content, of: message)
+        let quoteOpen = openQuotes.contains(message.id)
+        if let unquoted, !quoteOpen { content = unquoted }
+        // Designed mail gets the full column width; written mail lines up under the name.
+        var hidden: Set<String> = []
         body.insets = NSEdgeInsets(top: 2, left: designed ? 0 : 44, bottom: 20, right: 0)
         switch content {
         case .html(let html):
-            let images = model.remoteImages || showImages.contains(message.id)
-            let cacheKey = "\(message.id)|\(images)"
-            let view = htmlViews[cacheKey] ?? HTMLView(html: html, images: images)
+            let images = model.loadsImages || showImages.contains(message.id)
+            let page = model.withPictures(html, of: message, whole: message.bodyHTML)
+            hidden = page.hidden
+            let cacheKey = "\(message.id)|\(images)|\(model.picturesReady.contains(message.id))|\(quoteOpen)"
+            let view = htmlViews[cacheKey] ?? htmlView(page.html, designed: designed, images: images, replacing: message.id)
             view.onHeight = { [weak self] in
                 self?.scroller.column.needsLayout = true
                 self?.scroller.column.subviews.forEach { $0.needsLayout = true }
@@ -316,7 +411,7 @@ final class ThreadPaneView: NSView {
             view.onLink = onLink
             htmlViews[cacheKey] = view
             body.add(view)
-            if !images && html.range(of: "<img", options: .caseInsensitive) != nil {
+            if !images && MailPage.hasRemoteImages(html) {
                 body.add(imagesRow(message.id), gap: 10)
             }
         case .text(let text):
@@ -324,10 +419,11 @@ final class ThreadPaneView: NSView {
         case .loading:
             body.add(Paragraph.make(model.text.loadingBody, size: 13, color: Theme.ink2))
         }
+        if unquoted != nil { body.add(quoteSwitch(message.id, open: quoteOpen), gap: 8) }
         if !(message.bodyHTML ?? "").isEmpty && HTMLView.isAvailable {
             body.add(viewSwitch(message.id, toHTML: !isHTML), gap: 8)
         }
-        for attachment in message.attachments { body.add(chip(attachment, of: message.id), gap: 12) }
+        for attachment in message.attachments where !hidden.contains(attachment.partID) { body.add(chip(attachment, of: message.id), gap: 12) }
         if draft {
             let row = Fixed.make(28)
             let edit = Buttons.make(model.text.editDraft, symbol: "square.and.pencil") { [model] in
@@ -337,6 +433,17 @@ final class ThreadPaneView: NSView {
             body.add(row, gap: 12)
         }
         column.add(body)
+    }
+
+    /// A new view of a message; the ones it replaces are dropped.
+    private func htmlView(_ html: String, designed: Bool, images: Bool, replacing id: String) -> HTMLView {
+        let view = HTMLView(html: html, designed: designed, images: images)
+        for (key, old) in htmlViews where key.hasPrefix(id + "|") {
+            view.contentHeight = old.contentHeight
+            old.setNearScreen(false)
+            htmlViews[key] = nil
+        }
+        return view
     }
 
     private func answerRow(hasDraft: Bool) -> Fixed {
@@ -378,6 +485,39 @@ final class ThreadPaneView: NSView {
             Draw.text(title, in: bounds, font: Theme.font(11), color: Theme.ink2)
         }
         button.frame = NSRect(x: 0, y: 0, width: width, height: 18)
+        row.addSubview(button)
+        return row
+    }
+
+    /// Quiet until asked for.
+    private func unsubscribeRow() -> Fixed {
+        let row = Fixed.make(28)
+        row.addSubview(Buttons.make(model.text.unsubscribe, kind: .quiet) { [model] in model.askUnsubscribe() })
+        return row
+    }
+
+    private func unsubscribeCard(_ offer: UnsubscribeOffer) -> any Sizing {
+        let column = Column()
+        column.insets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
+        column.add(Paragraph.make(model.text.unsubscribeQuestion(offer.sender), size: 13, weight: .semibold))
+        column.add(Paragraph.make(model.text.unsubscribeVia(offer.target), size: 13, color: Theme.ink2), gap: 6)
+        column.add(Flow([
+            Buttons.make(model.text.unsubscribe) { [model] in model.confirmUnsubscribe() },
+            Buttons.make(model.text.keepSubscription, kind: .quiet) { [model] in model.cancelUnsubscribe() },
+        ]), gap: 12)
+        return Boxed(column)
+    }
+
+    private func quoteSwitch(_ id: String, open: Bool) -> Fixed {
+        let row = Fixed.make(18)
+        let button = Canvas(label: open ? model.text.hideQuoted : model.text.showQuoted, action: { [weak self] in
+            if open { self?.openQuotes.remove(id) } else { self?.openQuotes.insert(id) }
+            self?.update()
+        }) { bounds in
+            Draw.box(bounds, radius: 6, fill: Theme.f1)
+            Draw.text("…", in: bounds, font: Theme.font(12, .semibold), color: Theme.ink2, align: .center)
+        }
+        button.frame = NSRect(x: 0, y: 0, width: 30, height: 18)
         row.addSubview(button)
         return row
     }

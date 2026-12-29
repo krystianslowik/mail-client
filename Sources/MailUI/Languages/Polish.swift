@@ -84,6 +84,8 @@ struct Polish: Strings {
     let subjectLabel = "Temat"
     let noRecipient = "Dodaj adresata"
     let tooLarge = "Załączniki do 25 MB"
+    let noFolders = "Nie można załączyć folderu"
+    let pastedImage = "obraz"
     let checkSent = "sprawdź Wysłane przed ponowieniem"
     let editDraft = "Edytuj szkic"
     let removeFile = "Usuń"
@@ -98,6 +100,14 @@ struct Polish: Strings {
         "---------- Wiadomość przekazana ----------\nOd: \(from)\nData: \(date)\nTemat: \(subject)\nDo: \(to)"
     }
 
+    let unsubscribe = "Wypisz się"
+    func unsubscribeQuestion(_ sender: String) -> String { "Wypisać się z listy od \(sender)?" }
+    func unsubscribeVia(_ target: String) -> String { "Przez \(target)" }
+    let keepSubscription = "Anuluj"
+    let unsubscribed = "Wysłano prośbę o wypisanie"
+    let unsubscribeFailed = "Nie udało się wypisać"
+    let showQuoted = "Pokaż cytat"
+    let hideQuoted = "Ukryj cytat"
     let saveToDownloads = "Zapisz w Pobranych"
     let open = "Otwórz"
     let downloadFailed = "Nie udało się pobrać pliku"
@@ -130,6 +140,9 @@ struct Polish: Strings {
     let defaultSender = "Nowe maile z konta"
     let currentAccount = "pierwsze konto"
     let signatureLabel = "Podpis"
+    let importSignature = "Pobierz z Gmaila"
+    let noGmailSignature = "W Gmailu nie ma podpisu"
+    let signatureFailed = "Nie udało się pobrać podpisu z Gmaila"
     let quoteSetting = "Cytuj poprzednią wiadomość"
     let remoteImagesLabel = "Zdalne obrazki"
     let block = "Blokuj"
@@ -243,6 +256,22 @@ struct Polish: Strings {
     let takeBackAnyway = "Zwróć do szkiców"
     let swipeRightLabel = "Przesunięcie w prawo"
     let swipeLeftLabel = "Przesunięcie w lewo"
+    let trashAction = "Usuń"
+    let trashTitle = "Kosz"
+    let spamTitle = "Spam"
+    let reportSpam = "Zgłoś spam"
+    let restore = "Przywróć"
+    let notSpam = "To nie spam"
+    let starredTitle = "Z gwiazdką"
+    let allMail = "Wszystkie"
+    let star = "Dodaj gwiazdkę"
+    let unstar = "Usuń gwiazdkę"
+    let moreActions = "Więcej"
+    func trashed(_ count: Int) -> String { count == 1 ? "Przeniesiono do kosza" : "Przeniesiono do kosza: \(count)" }
+    func reportedSpam(_ count: Int) -> String { count == 1 ? "Zgłoszono jako spam" : "Zgłoszono jako spam: \(count)" }
+    func restored(_ count: Int) -> String { count == 1 ? "Przywrócono" : "Przywrócono: \(count)" }
+    func starred(_ count: Int) -> String { count == 1 ? "Dodano gwiazdkę" : "Dodano gwiazdkę: \(count)" }
+    func unstarred(_ count: Int) -> String { count == 1 ? "Usunięto gwiazdkę" : "Usunięto gwiazdkę: \(count)" }
     let readToggle = "Przeczytane lub nie"
     let markRead = "Przeczytane"
     let markUnread = "Nieprzeczytane"
@@ -343,6 +372,14 @@ struct Polish: Strings {
     let menuWindow = "Okno"
     let menuMinimize = "Zminimalizuj"
     let menuClose = "Zamknij"
+    let menuFile = "Plik"
+    let menuMessage = "Wiadomość"
+    let menuView = "Widok"
+    let menuGo = "Idź"
+    let menuHelp = "Pomoc"
+    let menuMainWindow = "Okno główne"
+    let keyboardShortcuts = "Skróty klawiszowe"
+    let dockBadgeLabel = "Liczba nieprzeczytanych w Docku"
 
     func nothingIn(_ title: String) -> String { "Nic nie czeka w: \(title)" }
     func to(_ names: String) -> String { "do \(names)" }
@@ -377,6 +414,7 @@ struct Polish: Strings {
     func inManyFolders(_ count: Int) -> String { "Ten wątek jest w \(count) folderach naraz. Wybierz jeden (V)." }
     func syncFailed(_ account: String, _ error: String) -> String { "\(account): brak synchronizacji (\(error))" }
     func labelFailed(_ name: String, _ error: String) -> String { "Nie utworzyłem etykiety \(name): \(error)" }
+    func cannotRead(_ name: String) -> String { "Nie można odczytać \(name)" }
     func createFile(_ path: String) -> String { "Utwórz \(path) według README." }
     func dayMonth(_ day: Int, _ month: Int) -> String { "\(day) \(["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"][month - 1])" }
     func fullDate(_ day: Int, _ month: Int, _ year: Int) -> String { String(format: "%d.%02d.%d", day, month, year) }

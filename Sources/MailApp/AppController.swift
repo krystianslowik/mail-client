@@ -4,17 +4,23 @@ import MailUI
 
 final class MainWindow: NSWindow {
     /// Snapshots need the exact size even on a small CI display.
-    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+    var exact = false
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        exact ? frameRect : super.constrainFrameRect(frameRect, to: screen)
+    }
 }
 
 /// Owns the window and does what the model cannot: network, timers, other apps.
 @MainActor
-final class AppController: NSObject, NSWindowDelegate {
+final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     let model: MailModel
     let root: RootView
     let window: MainWindow
     private let demo: Bool
     private let transport = URLSessionTransport()
+    /// For list links from strangers: no token, no cookies, no redirects.
+    private let bare = URLSessionTransport(followsRedirects: false)
     private let tokens = KeychainTokenStore()
     private let keys = KeychainTokenStore(service: "dev.slowik.mail-client.ai")
     private static let keyName = "anthropic"
@@ -35,7 +41,12 @@ final class AppController: NSObject, NSWindowDelegate {
     private var loginTask: Task<Void, Never>?
 
     var onLanguage: () -> Void = {}
-    private let notifier = Notifier()
+    private let notifier = Notifier.shared
+    /// The window was closed; the app goes on without it.
+    private var closed = false
+    /// Keeps App Nap from stretching the timers while there is no window.
+    private var awake: NSObjectProtocol?
+    private var savedSidebar: SidebarState?
 
     init(model: MailModel, demo: Bool) {
         self.model = model
@@ -50,15 +61,18 @@ final class AppController: NSObject, NSWindowDelegate {
         window.titleVisibility = .hidden
         window.minSize = NSSize(width: 760, height: 520)
         window.isReleasedWhenClosed = false
+        window.exact = demo
         window.contentView = root
-        notifier.onClick = { [weak self] key in
-            NSApp.activate(ignoringOtherApps: true)
-            self?.window.makeKeyAndOrderFront(nil)
-            self?.model.reveal(key)
-        }
         window.delegate = self
         root.onLayout = { [weak self] in self?.placeWindowButtons() }
-        root.pane.onLink = { url in NSWorkspace.shared.open(url) }
+        root.pane.onLink = { [weak self] url in
+            guard url.scheme?.lowercased() == "mailto" else {
+                NSWorkspace.shared.open(url)
+                return
+            }
+            // Written from the account that received the mail.
+            self?.model.compose(link: url, account: self?.model.cursor?.accountID)
+        }
         model.onChange = { [weak self] in self?.render() }
         model.onEffect = { [weak self] in self?.perform($0) }
         model.background = { work, done in
@@ -77,7 +91,16 @@ final class AppController: NSObject, NSWindowDelegate {
     }
 
     func start() {
-        window.center()
+        if demo {
+            window.center()
+        } else {
+            let restored = window.setFrameUsingName("main")
+            window.setFrameAutosaveName("main")
+            // A frame saved on a display that is gone would leave the window out of reach.
+            if !restored || !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(window.frame) }) {
+                window.center()
+            }
+        }
         window.makeKeyAndOrderFront(nil)
         model.reload()
         installKeyboard()
@@ -92,6 +115,10 @@ final class AppController: NSObject, NSWindowDelegate {
         }
         workerSettings.value = workerSecret() ?? ""
         model.hasWorkerSecret = !workerSettings.value.isEmpty
+        notifier.onClick = { [weak self] key in
+            self?.showWindow()
+            self?.model.reveal(key)
+        }
         perform(.sync)
         timer = Task { [weak self] in
             while !Task.isCancelled {
@@ -99,6 +126,59 @@ final class AppController: NSObject, NSWindowDelegate {
                 self?.perform(.sync)
             }
         }
+    }
+
+    // MARK: Window
+
+    /// Brings back a closed or minimised window.
+    @objc func showWindow() {
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        guard closed else { return }
+        closed = false
+        if let awake { ProcessInfo.processInfo.endActivity(awake) }
+        awake = nil
+        root.pane.suspended = false
+        render()
+        placeWindowButtons()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        // Ends editing first, so a half typed address is taken.
+        window.makeFirstResponder(nil)
+        model.closeOverlay()
+        model.closeComposer()
+        readTask?.cancel()
+        closed = true
+        if !demo {
+            awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
+                                                          reason: "Mail sync and scheduled send")
+        }
+        root.pane.suspended = true
+    }
+
+    // MARK: Menu
+
+    @objc func runMenu(_ item: NSMenuItem) {
+        guard let command = item.representedObject as? MenuCommand else { return }
+        if command.opensWindow { showWindow() }
+        model.run(command)
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard let command = item.representedObject as? MenuCommand else { return true }
+        item.state = model.isChecked(command) ? .on : .off
+        // Not under a sheet or an alert.
+        guard NSApp.modalWindow == nil, window.attachedSheet == nil else { return false }
+        return model.isEnabled(command) && (!closed || command.opensWindow)
+    }
+
+    /// Links the system handed to the app. Only the first mailto: opens a message.
+    func open(links: [URL]) {
+        guard let url = links.first(where: { $0.scheme?.lowercased() == "mailto" }) else { return }
+        showWindow()
+        model.compose(link: url)
     }
 
     // MARK: Window buttons
@@ -129,6 +209,15 @@ final class AppController: NSObject, NSWindowDelegate {
     private var lastToast: Toast?
 
     private func render() {
+        serveAgents()
+        if !demo { NSApp.dockTile.badgeLabel = model.badge }
+        renderToast()
+        // Nothing to draw, and drawing would bring the web views back.
+        guard !closed else { return }
+        if !demo, model.sidebarState != savedSidebar {
+            savedSidebar = model.sidebarState
+            Preferences.save(model.sidebarState)
+        }
         if model.settings == .data, !demo, let url = try? AppPaths().database {
             // The write-ahead log is part of what the mail takes.
             model.databaseSize = [url.path, url.path + "-wal"].reduce(0) {
@@ -136,8 +225,6 @@ final class AppController: NSObject, NSWindowDelegate {
             }
         }
         root.update()
-        serveAgents()
-        if !demo { NSApp.dockTile.badgeLabel = model.totalUnread > 0 ? "\(model.totalUnread)" : nil }
         let focus = window.firstResponder as? NSView
         let inSettings = focus?.isDescendant(of: root.settings) == true || focus?.isDescendant(of: root.editor) == true
         if model.overlay == nil && model.composer == nil && !inSettings {
@@ -149,6 +236,9 @@ final class AppController: NSObject, NSWindowDelegate {
                 window.makeFirstResponder(nil)
             }
         }
+    }
+
+    private func renderToast() {
         if model.toast != lastToast {
             lastToast = model.toast
             toastTask?.cancel()
@@ -181,7 +271,7 @@ final class AppController: NSObject, NSWindowDelegate {
     }
 
     private func key(code: UInt16, characters: String, flags: NSEvent.ModifierFlags, windowNumber: Int) -> Bool {
-        guard windowNumber == window.windowNumber, window.attachedSheet == nil,
+        guard !closed, windowNumber == window.windowNumber, window.attachedSheet == nil,
               !flags.contains(.control), !flags.contains(.option) else { return false }
         let key: Key
         switch code {
@@ -263,10 +353,52 @@ final class AppController: NSObject, NSWindowDelegate {
                     if let self { model.reportProblem(model.text.downloadFailed) }
                 }
             }
+        case .loadImages(let accountID, let messageID, let parts):
+            guard !demo else { return }
+            Task { [weak self] in
+                var data: [String: Data] = [:]
+                for part in parts {
+                    // One that fails stays a chip; no need to report it.
+                    data[part.partID] = try? await self?.engine(accountID).attachment(messageID, part)
+                }
+                self?.model.imagesLoaded(messageID, data)
+            }
+        case .checkUnsubscribe(let accountID, let messageID, let links):
+            guard !demo else { return }
+            Task { [weak self] in
+                do {
+                    guard let self else { return }
+                    let post = try await engine(accountID).unsubscribePost(messageID)
+                    model.leave(links, post: post, from: accountID)
+                } catch {
+                    self?.model.unsubscribed(false)
+                }
+            }
+        case .unsubscribe(let url):
+            guard !demo else { return }
+            Task { [weak self, bare] in
+                do {
+                    try await UnsubscribeLinks.oneClick(url, transport: bare)
+                    self?.model.unsubscribed(true)
+                } catch {
+                    self?.model.unsubscribed(false)
+                }
+            }
         case .saveNotifications(let on):
             if !demo {
                 UserDefaults.standard.set(on, forKey: "notifications")
                 if on { notifier.ask() }
+            }
+        case .importSignature(let accountID):
+            guard !demo, let email = model.accounts.first(where: { $0.id == accountID })?.email else { return }
+            Task { [weak self] in
+                do {
+                    guard let client = try self?.client(accountID) else { return }
+                    let html = try await client.signature(email)
+                    self?.model.importedSignature(accountID, html)
+                } catch {
+                    if let self { model.reportProblem(model.text.signatureFailed) }
+                }
             }
         case .importDraft(let accountID, let messageID):
             guard !demo else { return }
@@ -668,6 +800,7 @@ final class AppController: NSObject, NSWindowDelegate {
     }
 
     @objc func addAccount() {
+        showWindow()
         guard !demo else { return alert(model.text.demoTitle, model.text.demoText) }
         let oauth: OAuth
         do { oauth = try self.oauth() } catch {
@@ -720,7 +853,10 @@ final class AppController: NSObject, NSWindowDelegate {
 
     @objc func refresh() { perform(.sync) }
 
-    @objc func showSettings() { model.showSettings() }
+    @objc func showSettings() {
+        showWindow()
+        model.showSettings()
+    }
 
     private func alert(_ title: String, _ text: String) {
         let alert = NSAlert()

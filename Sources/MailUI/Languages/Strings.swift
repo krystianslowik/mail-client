@@ -85,6 +85,8 @@ public protocol Strings: Sendable {
     var subjectLabel: String { get }
     var noRecipient: String { get }
     var tooLarge: String { get }
+    var noFolders: String { get }
+    var pastedImage: String { get }
     var checkSent: String { get }
     var editDraft: String { get }
     var removeFile: String { get }
@@ -97,6 +99,14 @@ public protocol Strings: Sendable {
     func wrote(date: String, name: String) -> String
     func forwardHeader(from: String, date: String, subject: String, to: String) -> String
 
+    var unsubscribe: String { get }
+    func unsubscribeQuestion(_ sender: String) -> String
+    func unsubscribeVia(_ target: String) -> String
+    var keepSubscription: String { get }
+    var unsubscribed: String { get }
+    var unsubscribeFailed: String { get }
+    var showQuoted: String { get }
+    var hideQuoted: String { get }
     var saveToDownloads: String { get }
     var open: String { get }
     var downloadFailed: String { get }
@@ -129,6 +139,9 @@ public protocol Strings: Sendable {
     var defaultSender: String { get }
     var currentAccount: String { get }
     var signatureLabel: String { get }
+    var importSignature: String { get }
+    var noGmailSignature: String { get }
+    var signatureFailed: String { get }
     var quoteSetting: String { get }
     var remoteImagesLabel: String { get }
     var block: String { get }
@@ -243,6 +256,22 @@ public protocol Strings: Sendable {
     var swipeRightLabel: String { get }
     var swipeLeftLabel: String { get }
     var readToggle: String { get }
+    var trashAction: String { get }
+    var trashTitle: String { get }
+    var spamTitle: String { get }
+    var reportSpam: String { get }
+    var restore: String { get }
+    var notSpam: String { get }
+    var starredTitle: String { get }
+    var allMail: String { get }
+    var star: String { get }
+    var unstar: String { get }
+    var moreActions: String { get }
+    func trashed(_ count: Int) -> String
+    func reportedSpam(_ count: Int) -> String
+    func restored(_ count: Int) -> String
+    func starred(_ count: Int) -> String
+    func unstarred(_ count: Int) -> String
     var markRead: String { get }
     var markUnread: String { get }
     var nothing: String { get }
@@ -321,6 +350,14 @@ public protocol Strings: Sendable {
     var menuWindow: String { get }
     var menuMinimize: String { get }
     var menuClose: String { get }
+    var menuFile: String { get }
+    var menuMessage: String { get }
+    var menuView: String { get }
+    var menuGo: String { get }
+    var menuHelp: String { get }
+    var menuMainWindow: String { get }
+    var keyboardShortcuts: String { get }
+    var dockBadgeLabel: String { get }
 
     func nothingIn(_ title: String) -> String
     func to(_ names: String) -> String
@@ -349,6 +386,7 @@ public protocol Strings: Sendable {
     func inManyFolders(_ count: Int) -> String
     func syncFailed(_ account: String, _ error: String) -> String
     func labelFailed(_ name: String, _ error: String) -> String
+    func cannotRead(_ name: String) -> String
     func createFile(_ path: String) -> String
     func dayMonth(_ day: Int, _ month: Int) -> String
     func fullDate(_ day: Int, _ month: Int, _ year: Int) -> String
