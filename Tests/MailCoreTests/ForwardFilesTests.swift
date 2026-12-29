@@ -49,4 +49,27 @@ struct ForwardFilesTests {
         #expect(try #require(try store.draft(draft.id)).files.map(\.filename) == ["image.png", "message.eml"])
         #expect(try store.message("me", "m1")?.attachments.count == 2)
     }
+
+    @Test func anAttachedMailStaysWholeAndALoneInvitationIsKept() async throws {
+        func data(_ text: String) -> [String: Any] { ["data": Data(text.utf8).base64EncodedString(), "size": text.utf8.count] }
+        let inner: [String: Any] = ["partId": "1.0", "mimeType": "text/plain", "body": data("inner")]
+        let file: [String: Any] = ["partId": "1.1", "mimeType": "text/csv", "filename": "in.csv", "body": data("a")]
+        func files(_ parts: [[String: Any]]) async throws -> ([String], String) {
+            let gmail = FakeGmail()
+            let store = try MailStore()
+            try store.addAccount(id: "me", email: "me@example.com")
+            gmail.deliver(.init(id: "m1", thread: "t1", body: "outer", parts: parts))
+            try await SyncEngine(accountID: "me", store: store,
+                                 client: GmailClient(transport: gmail, tokens: StaticToken(), sleep: { _ in })).sync()
+            let message = try #require(try store.message("me", "m1"))
+            return (message.attachments.map(\.filename), message.bodyText ?? "")
+        }
+        let whole = try await files([["partId": "1", "mimeType": "message/rfc822", "body": data("raw"),
+                                      "parts": [inner, file]]])
+        #expect(whole.0 == ["message.eml"] && !whole.1.contains("inner"))
+        let empty = try await files([["partId": "1", "mimeType": "message/rfc822", "parts": [inner, file]]])
+        #expect(empty.0 == ["in.csv"] && empty.1.contains("inner"))
+        let invitation: [String: Any] = ["partId": "1", "mimeType": "text/calendar", "body": data("BEGIN:VCALENDAR")]
+        #expect(try await files([invitation]).0 == ["invite.ics"])
+    }
 }

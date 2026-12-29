@@ -58,9 +58,9 @@ enum MIME {
         guard includeBody, let payload else { return message }
         var plain: [String] = [], html: [String] = []
         var queue = [payload]
+        var invite: Attachment?
         while !queue.isEmpty {
             let part = queue.removeFirst()
-            queue.insert(contentsOf: part.parts ?? [], at: 0)
             let type = (part.mimeType ?? "").lowercased()
             var filename = part.filename ?? ""
             let contentID = part.header("Content-ID").trimmingCharacters(in: CharacterSet(charactersIn: "<> "))
@@ -71,6 +71,15 @@ enum MIME {
                 let kind = type.split(separator: "/").last.map { String($0.prefix { $0.isLetter || $0.isNumber }) } ?? ""
                 filename = type == "message/rfc822" ? "message.eml"
                     : (type.hasPrefix("image/") ? "image." : "attachment.") + (kind.isEmpty ? "bin" : kind)
+            }
+            // An attached mail kept as a file keeps its own text and files. Without bytes of its own,
+            // what is in it is all there is to keep.
+            let whole = type == "message/rfc822" && !filename.isEmpty
+                && (part.body?.attachmentId != nil || (part.body?.size ?? 0) > 0)
+            if !whole { queue.insert(contentsOf: part.parts ?? [], at: 0) }
+            if filename.isEmpty && type == "text/calendar" {
+                invite = Attachment(partID: part.partId ?? "", filename: "invite.ics", mimeType: type,
+                                    size: part.body?.size ?? 0, attachmentID: part.body?.attachmentId)
             }
             if !filename.isEmpty {
                 message.attachments.append(Attachment(
@@ -85,6 +94,12 @@ enum MIME {
             guard let data else { continue }
             let text = decode(data, contentType: part.header("Content-Type"))
             if type == "text/plain" { plain.append(text) } else { html.append(text) }
+        }
+        // Most invitations carry the same event as a file too.
+        if let invite, !message.attachments.contains(where: {
+            $0.mimeType == "text/calendar" || $0.mimeType == "application/ics" || $0.filename.lowercased().hasSuffix(".ics")
+        }) {
+            message.attachments.append(invite)
         }
         message.bodyHTML = html.isEmpty ? nil : html.joined(separator: "\n")
         message.bodyText = plain.isEmpty ? HTMLText.plain(message.bodyHTML ?? "") : plain.joined(separator: "\n")

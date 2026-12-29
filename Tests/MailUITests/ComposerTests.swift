@@ -161,6 +161,16 @@ struct ForwardTests {
         #expect(try h.model.store.draft(id)?.state == .queued)
     }
 
+    @Test func aForwardWithNothingStoredStillAsksForFiles() throws {
+        let h = try Harness()
+        for thread in h.model.threads {
+            h.model.open(thread.key, byUser: false)
+            if let last = h.model.messages.last, last.attachments.isEmpty, last.bodyText != nil { break }
+        }
+        h.press("f")
+        #expect(h.effects.contains { if case .copyAttachments = $0 { true } else { false } })
+    }
+
     @Test func filesCanBeGivenUp() throws {
         let h = try Harness()
         let id = try forwardWithFile(h)

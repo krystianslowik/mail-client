@@ -429,7 +429,11 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
                 }
             }
         case .copyAttachments(let draftID, let accountID, let messageID):
-            guard !demo else { return }
+            // The demo has no server: its forward must not wait for one.
+            guard !demo else {
+                try? model.store.attachAwaited(draftID, [])
+                return model.draftFilesChanged(draftID)
+            }
             Task { [weak self] in
                 do {
                     try await self?.engine(accountID).copyAttachments(of: messageID, to: draftID)
@@ -796,7 +800,7 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
                     self?.model.reload()
                 } catch {
                     self?.requestedBodies.remove("\(accountID)/\(id)")
-                    if let self { model.reportProblem(model.text.bodyFailed) }
+                    self?.model.bodyFailed(accountID: accountID, messageID: id)
                 }
             }
         }

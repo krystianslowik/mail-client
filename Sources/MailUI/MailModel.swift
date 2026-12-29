@@ -395,6 +395,12 @@ public final class MailModel {
         if let cursor, !missing.isEmpty { onEffect(.loadBodies(accountID: cursor.accountID, messageIDs: missing)) }
     }
 
+    /// A body did not come. Asked for only because of a missing picture, it is there to read, and the
+    /// next look asks again.
+    public func bodyFailed(accountID: String, messageID: String) {
+        if partsAsked.remove("\(accountID)/\(messageID)") == nil { reportProblem(text.bodyFailed) }
+    }
+
     public func reportProblem(_ text: String?) {
         problem = text
         onChange()
@@ -790,7 +796,7 @@ public final class MailModel {
             return reload()
         }
         // A binned row among others is left alone, with whatever else its thread holds.
-        let live = targetRows.filter { bin(of: $0) == nil }.map(\.key)
+        let live = targets { $0 == nil }
         leaving { perform({ self.text.archived($0) }, way: .right, on: live) { try actions.archive($0) } }
     }
 
@@ -798,7 +804,7 @@ public final class MailModel {
     public func trash() {
         if targetsBin == .trash { return restore() }
         guard !listsWriting else { return }
-        let rest = targetRows.filter { bin(of: $0) != .trash }.map(\.key)
+        let rest = targets { $0 != .trash }
         leaving { thrownAway({ self.text.trashed($0) }, on: rest) { try actions.trash($0) } }
     }
 
@@ -819,7 +825,7 @@ public final class MailModel {
     public func reportSpam() {
         if targetsBin == .spam { return restore() }
         guard !listsWriting else { return }
-        let live = targetRows.filter { bin(of: $0) == nil }.map(\.key)
+        let live = targets { $0 == nil }
         leaving { thrownAway({ self.text.reportedSpam($0) }, on: live) { try actions.markSpam($0) } }
     }
 
@@ -832,6 +838,12 @@ public final class MailModel {
                 try keys.flatMap { try actions.restore([$0], from: bins[$0]!) }
             }
         }
+    }
+
+    /// The targets whose row is in a wanted bin, or in none. A target without a row counts as in none.
+    private func targets(where wanted: (Mailbox?) -> Bool) -> [ThreadKey] {
+        let bins = Dictionary(targetRows.map { ($0.key, bin(of: $0)) }, uniquingKeysWith: { first, _ in first })
+        return targets.filter { wanted(bins[$0] ?? nil) }
     }
 
     private var targetRows: [ThreadSummary] {
