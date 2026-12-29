@@ -1,7 +1,6 @@
 import AppKit
 import MailCore
 import MailUI
-import UniformTypeIdentifiers
 
 /// The message being written. One instance sits under the thread for a reply, one in a window of
 /// its own for a new message. The text fields live as long as the view, so a sync never takes the
@@ -27,7 +26,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     private let subjectField = NSTextField()
     private let suggestions = SuggestionList()
     private let textScroll = OverlayScrollView(frame: .zero)
-    private let textView = NSTextView(frame: .zero)
+    private let textView = ComposerTextView(frame: .zero)
     private var chrome: [NSView] = []
     private var signature: Signature?
     private var shown: String?
@@ -92,6 +91,8 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         textView.textContainer?.widthTracksTextView = true
         textView.textContainer?.lineFragmentPadding = 0
         textView.delegate = self
+        textView.model = model
+        registerForDraggedTypes(Attachables.types)
         textScroll.documentView = textView
         addSubview(textScroll)
         suggestions.isHidden = true
@@ -108,6 +109,20 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
 
     func controlTextDidChange(_ notification: Notification) {
         model.edit(.subject, subjectField.stringValue)
+    }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        Attachables.accepts(sender) ? .copy : []
+    }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        Attachables.accepts(sender) ? .copy : []
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard Attachables.accepts(sender) else { return false }
+        Attachables.add(sender.draggingPasteboard, to: model)
+        return true
     }
 
     func textDidChange(_ notification: Notification) {
@@ -360,16 +375,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         panel.canChooseDirectories = false
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let self else { return }
-            for url in panel.urls {
-                // Checked before reading, so a huge file is not loaded just to be refused.
-                let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-                guard size <= MailStore.attachmentLimit, let data = try? Data(contentsOf: url) else {
-                    self.model.reportProblem(self.model.text.tooLarge)
-                    continue
-                }
-                let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-                self.model.attach(filename: url.lastPathComponent, mimeType: type, data: data)
-            }
+            Attachables.add(panel.urls, to: model)
         }
     }
 }

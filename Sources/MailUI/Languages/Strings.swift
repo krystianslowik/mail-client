@@ -85,6 +85,8 @@ public protocol Strings: Sendable {
     var subjectLabel: String { get }
     var noRecipient: String { get }
     var tooLarge: String { get }
+    var noFolders: String { get }
+    var pastedImage: String { get }
     var checkSent: String { get }
     var editDraft: String { get }
     var removeFile: String { get }
@@ -349,6 +351,7 @@ public protocol Strings: Sendable {
     func inManyFolders(_ count: Int) -> String
     func syncFailed(_ account: String, _ error: String) -> String
     func labelFailed(_ name: String, _ error: String) -> String
+    func cannotRead(_ name: String) -> String
     func createFile(_ path: String) -> String
     func dayMonth(_ day: Int, _ month: Int) -> String
     func fullDate(_ day: Int, _ month: Int, _ year: Int) -> String
