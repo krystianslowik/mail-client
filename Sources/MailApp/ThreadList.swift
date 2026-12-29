@@ -59,7 +59,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         searching = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(80))
             guard !Task.isCancelled else { return }
-            let found = await Task.detached { (try? store.search(text, accountID: scope, limit: limit)) ?? [] }.value
+            let found = await Task.detached { (try? store.search(text, accountID: scope, limit: limit, allowBins: true)) ?? [] }.value
             guard !Task.isCancelled, let self, self.model.search != nil, self.model.scope == scope else { return }
             self.model.setSearch(text, found: found)
         }
@@ -133,6 +133,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         case thread(ThreadSummary, time: String, face: Avatar)
         case empty(String)
         case more
+        case gmail(String)
     }
 
     /// Rows hold text in the language they were made in.
@@ -169,9 +170,10 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         next += model.threads.map { .thread($0, time: model.time($0.date), face: model.avatar($0)) }
         if model.threads.isEmpty {
             next.append(.empty(model.emptyText))
-        } else if model.threads.count >= model.limit {
+        } else if model.threads.count - model.remoteAdded >= model.limit {
             next.append(.more)
         }
+        if let title = model.remoteSearchRow { next.append(.gmail(title)) }
         let changed = next != rows || language != model.language
         let old = rows, oldOrigin = scroller.contentView.bounds.minY
         let was = (cursor: lastCursor, marked: lastMarked)
@@ -322,7 +324,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     private static func height(_ row: Row) -> CGFloat {
         switch row {
         case .thread: 84
-        case .more: 40
+        case .more, .gmail: 40
         case .status, .empty: 36
         }
     }
@@ -359,6 +361,11 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
                 Draw.text(more, in: bounds, font: Theme.font(12, .semibold), color: Theme.ink2, align: .center)
             }
             view.setAccessibilityLabel(more)
+        case .gmail(let title):
+            view.painter = { bounds in
+                Draw.text(title, in: bounds, font: Theme.font(12, .semibold), color: Theme.ink2, align: .center)
+            }
+            view.setAccessibilityLabel(title)
         }
         view.needsDisplay = true
         return view
@@ -409,6 +416,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         case .thread(let thread, _, _):
             if NSEvent.modifierFlags.contains(.command) { model.toggleMark(thread.key) } else { model.open(thread.key) }
         case .more: model.showMore()
+        case .gmail: model.searchGmail()
         case .status, .empty: break
         }
     }

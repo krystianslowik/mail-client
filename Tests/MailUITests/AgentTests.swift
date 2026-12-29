@@ -37,6 +37,20 @@ struct AgentTests {
         #expect(try call("edit_draft", ["draft": hidden.id, "version": 1, "old_text": "sekret", "new_text": "x"]).failed)
     }
 
+    @Test func searchNeverReachesSpamOrTrash() throws {
+        let message = try #require(try model.store.thread(thread.key).last)
+        for (bin, id) in [("SPAM", "bin-spam"), ("TRASH", "bin-trash")] {
+            var copy = message
+            (copy.id, copy.threadID, copy.subject, copy.labelIDs) = (id, id, "kosztorys zakazany", [bin])
+            try model.store.save(thread.accountID, copy)
+        }
+        for query in ["in:spam", "in:trash", "in:anywhere zakazany", "label:spam", "label:trash", "zakazany",
+                      "in:spam zakazany", "-in:inbox zakazany"] {
+            let answer = try call("search_threads", ["account": email, "query": query])
+            #expect(!answer.failed && !answer.text.contains("zakazany"), "\(query)")
+        }
+    }
+
     @Test func aReplyIsDraftedAndEditedByVersion() throws {
         let made = try call("create_draft", ["account": email, "thread": thread.threadID, "body": "Dzień dobry."])
         let id = try #require(made.result["draft"] as? String)

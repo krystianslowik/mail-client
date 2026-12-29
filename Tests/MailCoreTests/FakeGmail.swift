@@ -17,6 +17,8 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
         var parts: [[String: Any]] = []
     }
 
+    /// What `q` finds; nil leaves the rules below.
+    var matching: ((String) -> [String])?
     private let lock = NSLock()
     var mail: [String: Mail] = [:]
     /// (history id, kind, message id)
@@ -137,7 +139,9 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
             var ids = mail.keys.sorted()
             if query["includeSpamTrash"] != "true" { ids = ids.filter { mail[$0]!.labels.isDisjoint(with: ["SPAM", "TRASH"]) } }
             if let label = query["labelIds"] { ids = ids.filter { mail[$0]!.labels.contains(label) } }
-            if let q = query["q"], q.hasPrefix("rfc822msgid:") {
+            if let q = query["q"], let found = matching?(q) {
+                ids = ids.filter { found.contains($0) }
+            } else if let q = query["q"], q.hasPrefix("rfc822msgid:") {
                 let wanted = q.dropFirst("rfc822msgid:".count).prefix { $0 != " " }
                 ids = ids.filter { mail[$0]!.labels.contains("SENT") && raws[$0]?.contains("Message-ID: " + wanted) == true }
             } else if query["q"] != nil {

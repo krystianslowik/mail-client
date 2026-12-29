@@ -71,6 +71,9 @@ public enum Effect: Equatable, Sendable {
     case writeDraft(draftID: String, thread: ThreadKey?, accountID: String, wish: String, language: String)
     case tryAI(Rule)
     case answerReview(ReviewItem, String)
+    /// Ask Gmail of each account, then call `remoteSearched` with the same number.
+    case searchGmail(String, accountIDs: [String], request: Int)
+    case cancelGmailSearch
 }
 
 public struct OverlayRow: Equatable, Sendable {
@@ -194,7 +197,7 @@ public final class MailModel {
     public internal(set) var accounts: [Account] = []
     public private(set) var scope: String?
     public private(set) var mailbox: Mailbox = .inbox
-    public private(set) var threads: [ThreadSummary] = []
+    public internal(set) var threads: [ThreadSummary] = []
     public private(set) var cursor: ThreadKey?
     /// Opened from a notification but not among the listed; it stays while it is being looked at.
     private var revealed: ThreadKey?
@@ -222,6 +225,14 @@ public final class MailModel {
     private var closedGroups: Set<String> = []
     private var showAllLabels = false
     private var found: (query: String, threads: [ThreadSummary])?
+    public internal(set) var remoteSearch = RemoteSearchState.idle
+    /// What Gmail found for the query on screen: message ids by account.
+    var remoteHits: [String: [String]] = [:]
+    var remoteRequest = 0
+    /// Rows of the list that only Gmail found; they do not count towards the limit.
+    public internal(set) var remoteAdded = 0
+    /// The result the last Enter opened; Enter on it again asks Gmail.
+    var enteredResult: ThreadKey?
     /// In a narrow window only one of list and thread is visible.
     public internal(set) var threadInFront = false
     public private(set) var limit = 50
@@ -277,12 +288,14 @@ public final class MailModel {
             drafts = try store.drafts(accountID: scope)
             snoozes = try store.snoozes(accountID: scope)
             workerAddress = try store.workerAddress()
+            remoteAdded = 0
             if let search, !search.trimmingCharacters(in: .whitespaces).isEmpty {
                 if let found, found.query == search {
                     threads = found.threads
                 } else {
-                    threads = try store.search(search, accountID: scope, limit: limit)
+                    threads = try store.search(search, accountID: scope, limit: limit, allowBins: true)
                 }
+                try addRemoteHits(search)
             } else {
                 threads = try store.threads(mailbox, accountID: scope, limit: limit)
                 if mailbox == .drafts {
@@ -395,7 +408,12 @@ public final class MailModel {
     public var current: ThreadSummary? { threads.first { $0.key == cursor } }
 
     /// Trash or spam, when that is what the list shows.
-    public var bin: Mailbox? { search == nil && mailbox.binLabel != nil ? mailbox : nil }
+    public var bin: Mailbox? {
+        guard search != nil else { return mailbox.binLabel != nil ? mailbox : nil }
+        // A search row is of a bin when it was made of its messages.
+        guard let labels = current?.labelIDs else { return nil }
+        return labels.contains("TRASH") ? .trash : labels.contains("SPAM") ? .spam : nil
+    }
     /// The actions of a thread are not for a row that stands for something being written.
     public var listsWriting: Bool { search == nil && (mailbox == .drafts || mailbox == .scheduled) }
     /// Mail in spam never calls home.
@@ -472,6 +490,7 @@ public final class MailModel {
     public var firstRun: Bool { accounts.isEmpty && settings == nil && editor == nil }
 
     private func show() {
+        forgetRemoteSearch()
         settings = nil
         editor = nil
         search = nil
@@ -668,6 +687,7 @@ public final class MailModel {
 
     public func startSearch(_ text: String = "") {
         closeComposer()
+        forgetRemoteSearch()
         search = text
         overlay = nil
         threadInFront = false
@@ -676,6 +696,7 @@ public final class MailModel {
 
     public func setSearch(_ text: String) {
         guard search != nil else { return }
+        if search != text { forgetRemoteSearch() }
         search = text
         cursor = nil
         reload()
@@ -689,6 +710,7 @@ public final class MailModel {
     }
 
     public func closeSearch() {
+        forgetRemoteSearch()
         search = nil
         cursor = nil
         reload()
@@ -1219,13 +1241,13 @@ public final class MailModel {
         if typing {
             // Only the search field: Enter and arrows leave it for the results.
             guard search != nil, key == .enter || key == .down else { return false }
-            if let cursor { open(cursor) }
+            if key == .enter { enterSearch() } else if let cursor { open(cursor) }
             return true
         }
         switch key {
         case .character("j"), .down: move(1)
         case .character("k"), .up: move(-1)
-        case .enter: if let cursor { open(cursor) }
+        case .enter: if search != nil { enterSearch() } else if let cursor { open(cursor) }
         case .character("c"): compose()
         case .character("r"): reply()
         case .character("a"): replyAll()
@@ -1247,6 +1269,14 @@ public final class MailModel {
         default: return false
         }
         return true
+    }
+
+    /// The first Enter opens the result; with nothing to open, or on the same result again,
+    /// it asks Gmail.
+    private func enterSearch() {
+        guard let cursor, !(threadInFront && enteredResult == cursor) else { return searchGmail() }
+        enteredResult = cursor
+        open(cursor)
     }
 
     private func escape() {

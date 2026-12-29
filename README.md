@@ -23,6 +23,10 @@ Adresy podpowiadają się z poczty na tym Macu (najpierw ci, do których pisałe
 Etykietę zmieniasz w folder prawym klikiem na pasku bocznym.
 H odłóż, ⌘⇧↩ wyślij później, S streść wątek, ⌘J napisz z AI.
 
+## Szukanie
+
+Operatory jak w Gmailu: `from:` `to:` `cc:` `subject:` `label:` `has:attachment` `filename:` `is:unread|read|starred` `in:inbox|sent|trash|spam|anywhere` `before:` `after:` `older_than:` `newer_than:`, cudzysłowy i `-` do wykluczania. Treść maili starszych niż 90 dni nie jest na tym Macu: wiersz na końcu wyników (albo drugi Enter) pyta Gmaila. Agent nie przeszukuje spamu ani kosza.
+
 ## Odłóż i wyślij później
 
 Działa tylko na tym Macu: gdy aplikacja nie działa albo Mac śpi, nic nie wyjdzie i nic nie wróci do czasu wybudzenia. Zaległa wysyłka starsza niż doba nie wychodzi, tylko zgłasza błąd. Gmail nie ma odkładania w API, więc odłożony wątek jest w nim po prostu zarchiwizowany; usunięcie lokalnej bazy gubi terminy.
