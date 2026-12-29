@@ -175,7 +175,13 @@ public actor SyncEngine {
             } catch ProviderError.notFound {
                 try store.applyDeletion(accountID, change.messageID)
             } catch ProviderError.badRequest(let reason) {
-                // Permanent, e.g. the label was deleted elsewhere.
+                // Permanent, e.g. the label was deleted elsewhere. Local labels are not refused with it.
+                var mine = change
+                mine.add.removeAll { !local.contains($0) }
+                mine.remove.removeAll { !local.contains($0) }
+                if !mine.add.isEmpty || !mine.remove.isEmpty {
+                    try store.acknowledge(accountID, mine, serverLabels: nil)
+                }
                 try store.reject(accountID, change, reason: reason)
             }
             // Other errors stop the sync and keep the queue for the next run.

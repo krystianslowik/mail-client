@@ -77,8 +77,11 @@ extension MailStore {
         }
     }
 
+    /// Its messages are then nowhere unless they are elsewhere too.
     public func removeMailbox(_ accountID: String, _ id: String) throws {
         try write { db in
+            try db.execute(sql: "DELETE FROM message_location WHERE account_id = ? AND mailbox_id = ?",
+                           arguments: [accountID, id])
             try db.execute(sql: "DELETE FROM mailbox WHERE account_id = ? AND id = ?", arguments: [accountID, id])
         }
     }
@@ -106,14 +109,28 @@ extension MailStore {
                     """, arguments: [accountID, header, location.mailboxID, location.uidValidity])
             }
             let found = id ?? UUID().uuidString
-            try db.execute(sql: """
-                INSERT OR REPLACE INTO message_location
-                  (account_id, message_id, mailbox_id, uid_validity, uid, remote_id, change_key, flags, rfc_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, arguments: [accountID, found, location.mailboxID, location.uidValidity, location.uid,
-                                 location.remoteID, location.changeKey, location.flags, header])
+            try Self.note(db, accountID, found, location, header)
             return found
         }
+    }
+
+    /// Another place of a message already known, e.g. where a move put it (`COPYUID`).
+    public func setLocation(_ accountID: String, _ messageID: String, at location: ServerLocation) throws {
+        try write { db in
+            let header = try String.fetchOne(db, sql: "SELECT message_id_header FROM message WHERE account_id = ? AND id = ?",
+                                             arguments: [accountID, messageID]) ?? ""
+            try Self.note(db, accountID, messageID, location, header)
+        }
+    }
+
+    private static func note(_ db: Database, _ accountID: String, _ messageID: String, _ location: ServerLocation,
+                             _ header: String) throws {
+        try db.execute(sql: """
+            INSERT OR REPLACE INTO message_location
+              (account_id, message_id, mailbox_id, uid_validity, uid, remote_id, change_key, flags, rfc_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, arguments: [accountID, messageID, location.mailboxID, location.uidValidity, location.uid,
+                             location.remoteID, location.changeKey, location.flags, header])
     }
 
     public func locations(_ accountID: String, _ messageID: String) throws -> [ServerLocation] {
@@ -153,6 +170,17 @@ extension MailStore {
                 try db.execute(sql: "DELETE FROM message_location WHERE \(condition)", arguments: key)
             }
             return try Self.unlocated(db, accountID, touched)
+        }
+    }
+
+    /// Every stored message that is nowhere. Unlike what `removeLocations` returns, this also
+    /// finds those of a run that failed before it was stored.
+    public func unlocated(_ accountID: String) throws -> Set<String> {
+        try db.read { db in
+            try String.fetchSet(db, sql: """
+                SELECT id FROM message m WHERE account_id = ? AND NOT EXISTS (SELECT 1 FROM message_location l
+                  WHERE l.account_id = m.account_id AND l.message_id = m.id)
+                """, arguments: [accountID])
         }
     }
 

@@ -37,8 +37,13 @@ the engine reads `MailProvider.capabilities`. Return the account's from the prov
   you list.
 - `store.locations(...)` and `removeLocations(...)` read and forget places. Deleting a message
   removes its places.
-- A move is not a deletion. Look at every mailbox first, then remove stale places, then report as
-  `deleted` only the ids that are still nowhere (what `removeLocations` returns, or `unlocated`).
+- A move is not a deletion. Look at every mailbox first, then remove stale places, then take
+  `ChangeSet.deleted` from `store.unlocated(accountID)`, on every run. Do not take it from what
+  `removeLocations` returned: places are forgotten at once, so a run that fails later would lose
+  the deletion.
+- For the same reason take `ChangeSet.added` from the saved cursor (UID from the stored `UIDNEXT`
+  on, without those that had a place in another mailbox when the run began), not from "has no place
+  yet". Otherwise a repeated run skips rules and notifications.
 - UIDVALIDITY changed: list that mailbox again with `localID`, then remove the places with the old
   value.
 - A message in two mailboxes is one message with two places. Give it the labels of both.
@@ -57,7 +62,8 @@ Everything the window shows is a label. A message carries `INBOX`, `SENT`, `DRAF
   Do not list the system ones under other names.
 - `apply(PendingChange)` turns labels into server actions: removing `INBOX` alone is archive; adding
   `TRASH` or `SPAM`, or a folder id, is a move; `UNREAD` and `STARRED` are flags. Return the server
-  labels the message then has. After a move, note the new place with `localID` (`COPYUID`).
+  labels the message then has. After a move, forget the old place and note the new one with
+  `store.setLocation(accountID, messageID, at:)` (`COPYUID`), not with `localID`.
 - IMAP has no labels: they are local only. `createLabel(name, kind: .label)` returns
   `MailLabel.local(name, kind: kind)`; `.folder` creates a mailbox. The store keeps local labels
   through every sync, and the engine never passes them to `apply`. Do not return them from

@@ -37,11 +37,16 @@ public final class MailStore: Sendable {
     public func addAccount(id: String, email: String, kind: ProviderKind = .gmail,
                            server: ServerSettings = ServerSettings()) throws {
         try write { db in
+            // The stored cursor and ids mean something to one protocol only.
+            if let old = try String.fetchOne(db, sql: "SELECT kind FROM account WHERE id = ?", arguments: [id]),
+               old != kind.rawValue {
+                throw ProviderError.badRequest("\(email) is already added as a \(old) account")
+            }
             let used = try Int.fetchSet(db, sql: "SELECT slot FROM account")
             let slot = (0...used.count).first { !used.contains($0) } ?? 0
             try db.execute(sql: """
                 INSERT INTO account (id, email, slot, kind, settings) VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET email = excluded.email, needs_login = 0, kind = excluded.kind,
+                ON CONFLICT(id) DO UPDATE SET email = excluded.email, needs_login = 0,
                   settings = excluded.settings
                 """, arguments: [id, email, slot, kind.rawValue, server.json])
             try db.execute(sql: "INSERT OR IGNORE INTO sync_state (account_id) VALUES (?)", arguments: [id])
@@ -307,6 +312,16 @@ public final class MailStore: Sendable {
     }
 
     private static func upsert(_ db: Database, _ accountID: String, _ m: Message, _ generation: Int) throws {
+        // Threads made here (not Gmail's) may have been merged after this value was built.
+        var threadID = m.threadID
+        for header in Self.messageIDs(in: [m.messageIDHeader, m.references]) {
+            if let known = try String.fetchOne(db.cachedStatement(sql: """
+                SELECT thread_id FROM thread_ref WHERE account_id = ? AND rfc_id = ?
+                """), arguments: [accountID, header]) {
+                threadID = known
+                break
+            }
+        }
         // A metadata-only refetch must not erase a stored body.
         let rowID = try Int64.fetchOne(db, sql: """
             INSERT INTO message (account_id, id, thread_id, date, subject, snippet, message_id_header,
@@ -326,7 +341,7 @@ public final class MailStore: Sendable {
               calendar_method = CASE WHEN COALESCE(excluded.body_text, excluded.body_html) IS NULL
                 THEN calendar_method ELSE excluded.calendar_method END
             RETURNING rowid
-            """, arguments: [accountID, m.id, m.threadID, m.date.timeIntervalSince1970, m.subject, m.snippet,
+            """, arguments: [accountID, m.id, threadID, m.date.timeIntervalSince1970, m.subject, m.snippet,
                              m.messageIDHeader, m.references, m.listID, m.listUnsubscribe, m.bodyText,
                              m.bodyHTML, generation, m.autoSubmitted, m.precedence,
                              m.partsComplete, m.calendarMethod])!

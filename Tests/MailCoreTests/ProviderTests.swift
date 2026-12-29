@@ -16,6 +16,7 @@ private final class FakeFolders: MailProvider, @unchecked Sendable {
     var sent: [OutgoingMessage] = []
     var sendError: (any Error)?
     var status = SendStatus.unknown
+    var failMessages = false
 
     init(_ store: MailStore) { self.store = store }
 
@@ -50,7 +51,7 @@ private final class FakeFolders: MailProvider, @unchecked Sendable {
         [MailLabel(id: "Archive", name: "Archive", isSystem: false, kind: .folder)]
     }
     func createLabel(_ name: String, kind: LabelKind) async throws -> MailLabel { .local(name, kind: kind) }
-    func startCursor() async throws -> String { "c" }
+    func startCursor() async throws -> String { String(next) }
 
     func list(_ scope: ListScope, pageToken: String?, pageSize: Int) async throws -> MessagePage {
         MessagePage(ids: scope == .recent || scope == .all ? try scan().sorted() : [])
@@ -59,16 +60,21 @@ private final class FakeFolders: MailProvider, @unchecked Sendable {
     func changes(since cursor: String) async throws -> ChangeSet {
         let before = try boxes.keys.flatMap { try store.locations("me", mailbox: $0) }
         let now = try scan()
-        let stale = before.filter { entry in
-            let l = entry.location
-            return validity[l.mailboxID] != l.uidValidity || boxes[l.mailboxID]?[l.uid] == nil
+        let stale = before.map(\.location).filter {
+            validity[$0.mailboxID] != $0.uidValidity || boxes[$0.mailboxID]?[$0.uid] == nil
         }
-        let gone = try store.removeLocations("me", stale.map(\.location))
-        return ChangeSet(added: now.subtracting(before.map(\.messageID)), changed: now, deleted: gone, cursor: cursor)
+        try store.removeLocations("me", stale)
+        // New by the saved cursor, so a run that fails and repeats says the same.
+        var added: Set<String> = []
+        for id in now where try store.locations("me", id).contains(where: { $0.uid > Int64(cursor)! }) {
+            added.insert(id)
+        }
+        return ChangeSet(added: added, changed: now, deleted: try store.unlocated("me"), cursor: String(next))
     }
 
     func messages(_ ids: [String], includeBody: Bool) async throws -> [Message] {
-        try ids.compactMap { id in
+        if failMessages { throw URLError(.timedOut) }
+        return try ids.compactMap { id in
             guard let found = try find(id) else { return nil }
             let thread = try store.threadID("me", messageID: found.mail.header, references: found.mail.references,
                                             fallback: id)
@@ -92,8 +98,8 @@ private final class FakeFolders: MailProvider, @unchecked Sendable {
         boxes[found.box]![found.uid] = nil
         put("Archive", found.mail)
         _ = try store.removeLocations("me", store.locations("me", change.messageID))
-        _ = try store.localID("me", at: ServerLocation(mailboxID: "Archive", uidValidity: validity["Archive"]!, uid: next),
-                              messageID: found.mail.header)
+        try store.setLocation("me", change.messageID,
+                              at: ServerLocation(mailboxID: "Archive", uidValidity: validity["Archive"]!, uid: next))
         return labelIDs("Archive", found.mail)
     }
 
@@ -115,6 +121,10 @@ private final class FakeFolders: MailProvider, @unchecked Sendable {
 
 private final class Clock: @unchecked Sendable {
     var date = Date(timeIntervalSince1970: 1_800_000_000)
+}
+
+private final class Arrivals: @unchecked Sendable {
+    var ids: [String] = []
 }
 
 struct ProviderTests {
@@ -195,6 +205,40 @@ struct ProviderTests {
         #expect(Set(threads).count == 1)
         #expect(try only("<x@example.com>").threadID != threads[0])
         #expect(try store.threads(.inbox).count == 2)
+    }
+
+    @Test func aParentInTheSameBatchStillJoinsItsAnswers() throws {
+        let mails = [("<b@example.com>", "<a@example.com>"), ("<d@example.com>", "<c@example.com>"),
+                     ("<c@example.com>", "<a@example.com>")]
+        // All built before any is stored, as `messages()` returns them.
+        let batch = try mails.map { header, references in
+            let thread = try store.threadID("me", messageID: header, references: references, fallback: header)
+            return Message(id: header, threadID: thread, date: Date(), labelIDs: ["INBOX"],
+                           messageIDHeader: header, references: references)
+        }
+        for message in batch { try store.save("me", message) }
+        #expect(try store.threads(.inbox).map(\.messageCount) == [3])
+    }
+
+    @Test func aFailedRunLosesNeitherDeletionNorArrival() async throws {
+        server.put("INBOX", .init(header: "<a@example.com>"))
+        try await sync()
+        let a = try only("<a@example.com>").id
+        server.boxes["INBOX"] = [:]
+        server.put("INBOX", .init(header: "<b@example.com>", unread: true))
+        server.failMessages = true
+        await #expect(throws: URLError.self) { try await sync() }
+        server.failMessages = false
+        let arrivals = Arrivals()
+        let clock = clock
+        try await SyncEngine(accountID: "me", store: store, client: server, now: { clock.date },
+                             arrived: { arrivals.ids += $0.map(\.id) }).sync()
+        #expect(try store.message("me", a) == nil)
+        #expect(try arrivals.ids == [only("<b@example.com>").id])
+    }
+
+    @Test func anAccountKeepsItsKind() {
+        #expect(throws: ProviderError.self) { try store.addAccount(id: "me", email: "me@example.com") }
     }
 
     private func queued() throws -> Draft {
