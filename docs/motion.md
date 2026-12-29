@@ -14,40 +14,37 @@ Zasady:
 Sprężyny (odpowiedź / tłumienie): snappy 0,25 / 1; panel 0,35 / 1; released 0,35 / 0,8; lift 0,2 / 0,8.
 RM = Reduce Motion (systemowe).
 
-| Moment | Co się rusza | Sprężyna / czas | Przerwanie | RM |
+| Moment | Co się rusza | Sprężyna | Przerwanie | RM |
 |---|---|---|---|---|
-| Archiwizuj (E, przesunięcie) | duch wiersza w prawo i gaśnie | snappy | Z zawraca ducha | zanik 120 ms |
-| Odłóż | duch w lewo i gaśnie | snappy | jw. | zanik |
-| Przeniesienie do folderu (V) | duch w stronę paska bocznego | snappy | jw. | zanik |
-| Luka na liście | wiersze pod spodem dosuwają się | snappy, addytywnie | sumuje się | zanik |
-| Cofnij (Z) | wiersz wraca z tej strony, w którą poszedł, lista się rozsuwa | snappy | nowy cel | zanik |
-| Podniesienie wiersza myszą (po 10 pt) | duch 1:1 pod kursorem od punktu chwytu, skala 1,03, cień, lekki przechył od ruchu (maks. 4°) | lift; pozycja bez sprężyny | zawsze | bez skali i przechyłu |
-| Kilka zaznaczonych | stos do 3 kart z licznikiem | lift | zawsze | stos bez ruchu |
-| Cel pod kursorem | wiersz folderu/etykiety podświetlony | natychmiast | - | bez zmian |
-| Upuszczenie na folder | duch maleje do ikony folderu i gaśnie | released, z prędkością puszczenia | akcja wykonana przy puszczeniu, Z cofa | zanik |
-| Puszczenie obok, Esc | duch wraca na miejsce | released, z prędkością | można złapać w locie | zanik |
-| Przesunięcie dwoma palcami | systemowe `NSTableViewRowAction` (idzie za palcem); dodajemy tylko ruch po zadziałaniu | - | system | system |
-| Szuflada paska bocznego | wjeżdża z lewej, tło się przyciemnia | panel | [ w trakcie zawraca | zanik |
-| ⌘K, pickery | z klawiatury: nic; z myszy: zanik | 100 ms | pole od razu ma fokus | natychmiast |
-| Nowa wiadomość | z myszy: rośnie od 0,96 z zanikiem; z klawiatury (C): tylko zanik 100 ms | panel | Esc w trakcie | zanik |
-| Wyślij | duch panelu leci w górę i gaśnie | panel | Z: panel wraca | zanik |
-| Toast | wysuwa się 12 pt od dołu | snappy | nowy tekst podmienia w miejscu | zanik |
+| Archiwizuj, przywróć | kopia wiersza w prawo i gaśnie, lista się zsuwa | snappy | kolejne E przenosi resztę drogi i prędkość | tylko zanik kopii |
+| Odłóż, kosz, spam, folder | jak wyżej, w lewo | snappy | jw. | jw. |
+| Cofnij (Z) | wiersz wjeżdża z tej strony, w którą poszedł, lista się rozsuwa | snappy | jw. | natychmiast |
+| Przesunięcie dwoma palcami | system idzie za palcem; my tylko domykamy lukę | snappy | jw. | natychmiast |
+| Podniesienie wiersza myszą (10 pt) | kopia pod kursorem, skala 1,03, cień, lekki przechył (maks. 4°); źródło przygaszone | lift; pozycja 1:1 | zawsze, Esc | bez skali i przechyłu |
+| Kilka zaznaczonych | stos do 3 kart z licznikiem | lift | zawsze | jw. |
+| Cel pod kursorem | wiersz paska bocznego podświetlony tylko, gdy upuszczenie coś zmieni | natychmiast | - | bez zmian |
+| Upuszczenie na folder, etykietę, Kosz, Spam, Odebrane, Z gwiazdką | kopia maleje do wiersza i gaśnie | released, z prędkością puszczenia | akcja przy puszczeniu, Z cofa | zanik |
+| Puszczenie obok, Esc | kopia wraca na miejsce | released | nowe przeciąganie usuwa ją od razu | zanik |
+| Szuflada (wąskie okno) | wjeżdża i wyjeżdża z lewej | panel | nowy ruch zaczyna się od początku | zanik |
+| Pasek boczny w szerokim oknie | nic | - | - | - |
+| ⌘K, pickery | z klawiatury nic; z myszy zanik 100 ms | - | pole od razu ma fokus | natychmiast |
+| Nowa wiadomość | z myszy rośnie od 0,96; z klawiatury zanik 100 ms; zamknięcie: opada i gaśnie | panel | - | zanik |
+| Wyślij | kopia panelu leci w górę i gaśnie | panel | Z: panel wraca | zanik |
+| Odpowiedź w wątku, cytaty, podpowiedzi adresów | nic | - | - | - |
+| Toast | wysuwa się 12 pt od dołu i tak samo znika; odliczanie się nie rusza | snappy | - | zanik |
 
-Przeciąganie jako ruchoma kopia w oknie, nie `NSDraggingSession` (system sam rysuje wtedy obraz i powrót).
+Przeciąganie to kopia w oknie, nie `NSDraggingSession` (system sam rysuje wtedy obraz i powrót).
+
+Czego nie ma: przeciągania, gdy pasek boczny jest schowany lub jest szufladą; przewijania paska podczas przeciągania; łapania kopii w locie.
 
 ## Kod
 
 - `Sources/MailUI/Spring.swift`: sprężyna liczona dokładnie (nie zależy od liczby klatek).
 - `Sources/MailUI/Motion.swift`: która sprężyna kiedy, RM, przechył, prędkość kursora.
-- `Sources/MailApp/MotionDriver.swift`: Core Animation dla "puść i zapomnij", display link dla przeciągania, `MotionGhost`. `MotionSettings.instant` dla zrzutów i pomiarów.
+- `Sources/MailUI/Dragging.swift`: co i w którą stronę się ruszyło (`lastMove`), co można upuścić gdzie.
+- `Sources/MailApp/MotionDriver.swift`, `ThreadDrag.swift`; zrzuty i pomiary mają `MotionSettings.instant`.
 
-Jeszcze nie podłączone do widoków. Kierunek przechyłu i osi y do sprawdzenia na Macu. Karta wiersza w duchu: `x: 10, y: 0, szerokość - 20, wysokość 80`.
-
-Przy podłączaniu:
-
-- Zanik ducha: `alphaValue` przez `SpringDriver` z `epsilon: SpringState.unit`, usunięcie w `done` niezależnie od wyniku.
-- `reloadData()` używa widoków wierszy ponownie: przy kolejnych E czyścić animacje i przypisywać je po kluczu wątku.
-- Zmiany z synchronizacji w tle nie używają `MotionSettings.source` (zdarzenie bywa stare), są natychmiastowe.
+Do sprawdzenia na Macu (nic z tego nie było uruchomione): kierunek przechyłu i osi y, przeciąganie, kopie wierszy nad listą, ruch wierszy tabeli.
 
 ## Źródła
 

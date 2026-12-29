@@ -261,9 +261,9 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
                     if let previous = before[key] {
                         let delta = (previous - oldOrigin) - (top - origin)
                         guard delta != 0 else { continue }
-                        slide.y.value += delta
+                        slide.y.value += Double(delta)
                     } else if move.returning && side != 0 {
-                        slide.x.value = side * width
+                        slide.x.value = Double(side * width)
                     } else {
                         continue
                     }
@@ -302,7 +302,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     }
 
     /// A copy of the row to carry.
-    func copy(of key: ThreadKey, size: NSSize) -> MotionGhost? {
+    func picture(of key: ThreadKey, size: NSSize) -> MotionGhost? {
         for case .thread(let thread, let time, _) in rows where thread.key == key {
             return MotionGhost(size: size, card: NSRect(x: 10, y: 0, width: size.width - 20, height: 80),
                                painter: painter(thread, time: time, as: (thread.key == model.cursor,

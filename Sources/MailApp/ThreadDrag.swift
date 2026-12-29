@@ -18,15 +18,16 @@ final class ThreadDrag {
         var tilt: CGFloat = 0
     }
 
+    @MainActor
     private final class Carried {
         let stack = MotionLayer()
         let ghost: MotionGhost
         var pose = Pose()
         var run: SpringDriver.Run?
 
-        @MainActor init(ghost: MotionGhost) { self.ghost = ghost }
+        init(ghost: MotionGhost) { self.ghost = ghost }
 
-        @MainActor func show() { ghost.pose(scale: pose.scale, tilt: pose.tilt, lifted: pose.lifted) }
+        func show() { ghost.pose(scale: pose.scale, tilt: pose.tilt, lifted: pose.lifted) }
     }
 
     init(model: MailModel, root: RootView) {
@@ -40,7 +41,7 @@ final class ThreadDrag {
         // Only with the sidebar beside the list: there must be somewhere to let go.
         guard !keys.isEmpty, let window = root.window, !root.sidebar.isHidden, !model.drawerOpen,
               model.settings == nil, model.editor == nil,
-              let ghost = root.list.copy(of: key, size: row.bounds.size) else { return false }
+              let ghost = root.list.picture(of: key, size: row.bounds.size) else { return false }
         if let flight { driver.cancel(flight) }
         flight = nil
         let grab = row.convert(start, from: nil)
