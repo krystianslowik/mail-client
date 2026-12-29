@@ -27,7 +27,7 @@ final class ThreadDrag {
 
         init(ghost: MotionGhost) { self.ghost = ghost }
 
-        func show() { ghost.pose(scale: pose.scale, tilt: pose.tilt, lifted: pose.lifted) }
+        func show() { stack.motionPose(scale: pose.scale, tilt: pose.tilt, lifted: pose.lifted) }
     }
 
     init(model: MailModel, root: RootView) {

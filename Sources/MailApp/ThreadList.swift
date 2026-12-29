@@ -230,8 +230,8 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
             slide.since = now
             slides[key] = slide.x.settled && slide.y.settled ? nil : slide
         }
-        table.enumerateAvailableRowViews { view, _ in view.motionStop(key: "row") }
         guard window != nil, !isHiddenOrHasHiddenAncestor, !MotionSettings.instant else {
+            table.enumerateAvailableRowViews { view, _ in view.motionStop(key: "row") }
             slides = [:]
             return
         }
@@ -273,8 +273,10 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         }
         let visible = table.rows(in: table.visibleRect)
         for index in visible.location..<NSMaxRange(visible) where rows.indices.contains(index) {
-            guard case .thread(let thread, _, _) = rows[index], let slide = slides[thread.key],
-                  let view = table.rowView(atRow: index, makeIfNecessary: true) else { continue }
+            guard let view = table.rowView(atRow: index, makeIfNecessary: true) else { continue }
+            // Every one: a reused view still has the slide of the row it showed before.
+            view.motionStop(key: "row")
+            guard case .thread(let thread, _, _) = rows[index], let slide = slides[thread.key] else { continue }
             view.motionSlide(from: CGVector(dx: slide.x.value, dy: slide.y.value),
                              velocity: CGVector(dx: slide.x.velocity, dy: slide.y.velocity),
                              curve: slide.y.curve, key: "row")

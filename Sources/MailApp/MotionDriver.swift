@@ -90,6 +90,25 @@ private extension CATransform3D {
     }
 }
 
+extension NSView {
+    /// Scales and leans what the view holds. `lifted` 0 lies flat, 1 casts the full shadow.
+    func motionPose(scale: CGFloat, tilt: CGFloat = 0, lifted: CGFloat = 0) {
+        wantsLayer = true
+        guard let layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        // On the children's transform: AppKit owns `transform` of a view's own layer.
+        layer.sublayerTransform = CATransform3D.centred(scale: scale, angle: tilt, in: layer)
+        CATransaction.commit()
+        guard lifted > 0 || shadow != nil else { return }
+        let cast = NSShadow()
+        cast.shadowColor = NSColor.black.withAlphaComponent(0.25 * min(max(lifted, 0), 1))
+        cast.shadowBlurRadius = 16
+        cast.shadowOffset = NSSize(width: 0, height: -6)
+        shadow = cast
+    }
+}
+
 // MARK: Display link, for what follows the pointer or must report its end
 
 /// Steps springs on the display of `view`. The link exists only while something moves.
@@ -239,22 +258,6 @@ final class MotionGhost: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
-
-    /// `lifted` 0 lies flat, 1 casts the full shadow.
-    func pose(scale: CGFloat, tilt: CGFloat = 0, lifted: CGFloat = 0) {
-        guard let layer else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        // On the children's transform: AppKit owns `transform` of a view's own layer.
-        layer.sublayerTransform = CATransform3D.centred(scale: scale, angle: tilt, in: layer)
-        CATransaction.commit()
-        guard lifted > 0 || shadow != nil else { return }
-        let cast = NSShadow()
-        cast.shadowColor = NSColor.black.withAlphaComponent(0.25 * min(max(lifted, 0), 1))
-        cast.shadowBlurRadius = 16
-        cast.shadowOffset = NSSize(width: 0, height: -6)
-        shadow = cast
-    }
 }
 
 /// A copy that accepts no clicks and holds others, such as the clip for rows that leave.
@@ -284,7 +287,7 @@ extension SpringDriver {
             guard let ghost else { return }
             ghost.setFrameOrigin(NSPoint(x: origin.x + values[0], y: origin.y + values[1]))
             ghost.alphaValue = min(max(values[2], 0), 1)
-            if values[3] != 1 { (ghost as? MotionGhost)?.pose(scale: values[3]) }
+            if values[3] != 1 { ghost.motionPose(scale: values[3]) }
         }, done: { [weak ghost] _ in ghost?.removeFromSuperview() })
     }
 }
