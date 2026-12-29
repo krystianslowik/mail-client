@@ -70,6 +70,17 @@ enum Bench {
         controller.root.pane.update()
         draw(controller)
         print("bench open news, pane and draw \(milliseconds(since: opened)) ms")
+        // The same opening without the long thread to take down, and a text mail after it, tell
+        // what of that time is the newsletter's.
+        for (name, id) in [("short text thread", "t4999"), ("news after a short thread", "news"),
+                           ("long thread", "long"), ("text thread after the long one", "t4998")] {
+            model.open(ThreadKey("a", id), byUser: false)
+            opened = ContinuousClock.now
+            controller.root.pane.update()
+            draw(controller)
+            print("bench pane: \(name) \(milliseconds(since: opened)) ms")
+        }
+        model.open(ThreadKey("a", "news"), byUser: false)
         model.onChange = render
         render()
         draw(controller)
