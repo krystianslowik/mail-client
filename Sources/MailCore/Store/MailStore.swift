@@ -11,12 +11,15 @@ public final class MailStore: Sendable {
         configuration.busyMode = .timeout(5)
         // Each reader keeps its own page cache.
         configuration.maximumReaderCount = 2
+        configuration.prepareDatabase { Self.addSearchFunctions($0) }
         db = try DatabasePool(path: path, configuration: configuration)
         try Schema.migrator.migrate(db)
     }
 
     public init() throws {
-        db = try DatabaseQueue()
+        var configuration = Configuration()
+        configuration.prepareDatabase { Self.addSearchFunctions($0) }
+        db = try DatabaseQueue(configuration: configuration)
         try Schema.migrator.migrate(db)
     }
 
@@ -511,23 +514,6 @@ public final class MailStore: Sendable {
         }
     }
 
-    public func search(_ query: String, accountID: String? = nil, limit: Int = 50) throws -> [ThreadSummary] {
-        guard let match = Folding.matchExpression(query) else { return [] }
-        return try db.read { db in
-            let keys = try Row.fetchAll(db, sql: """
-                SELECT DISTINCT t.account_id, t.thread_id, t.latest FROM message_fts f
-                  CROSS JOIN message x ON x.rowid = f.rowid
-                  CROSS JOIN thread t ON t.account_id = x.account_id AND t.thread_id = x.thread_id
-                WHERE message_fts MATCH ?1 AND (?2 IS NULL OR t.account_id = ?2)
-                  AND NOT EXISTS (SELECT 1 FROM effective_label z WHERE z.account_id = x.account_id
-                    AND z.message_id = x.id AND z.label_id IN ('SPAM', 'TRASH'))
-                ORDER BY t.latest DESC LIMIT ?3
-                """, arguments: [match, accountID, limit])
-                .map { ThreadKey($0["account_id"], $0["thread_id"]) }
-            return try Self.summaries(db, keys)
-        }
-    }
-
     static func accountIDs(_ db: Database, _ only: String?) throws -> [String] {
         try only.map { [$0] } ?? String.fetchAll(db, sql: "SELECT id FROM account")
     }
@@ -616,10 +602,14 @@ public final class MailStore: Sendable {
               AND (?2 IS NULL OR m.account_id = ?2)
             GROUP BY m.account_id, m.thread_id ORDER BY latest DESC LIMIT ?3
             """, arguments: [label, accountID, limit])
+        return try binSummaries(db, threads.map { ThreadKey($0["account_id"], $0["thread_id"]) }, label)
+    }
+
+    /// Rows made of the messages of the bin only.
+    static func binSummaries(_ db: Database, _ keys: [ThreadKey], _ label: String) throws -> [ThreadSummary] {
         var own: [String: String] = [:]
         for row in try Row.fetchAll(db, sql: "SELECT id, lower(email) FROM account") { own[row[0]] = row[1] }
-        return try threads.compactMap { thread in
-            let key = ThreadKey(thread["account_id"], thread["thread_id"])
+        return try keys.compactMap { key in
             // From the thread's messages: starting at the label would walk the whole bin for each row.
             let ids = try String.fetchAll(db, sql: """
                 SELECT m.id FROM message m WHERE m.account_id = ?2 AND m.thread_id = ?3
@@ -738,6 +728,29 @@ public final class MailStore: Sendable {
             try Self.record(db, changes.map {
                 LabelChange(accountID: $0.accountID, messageID: $0.messageID, added: $0.removed, removed: $0.added)
             }, source: .user)
+        }
+    }
+
+    /// Stores a message Gmail's search found. While a full sync runs it is marked as not yet
+    /// listed, so that the listing still fetches its body.
+    func saveFound(_ accountID: String, _ message: Message) throws {
+        try write { db in
+            let generation = try Int.fetchOne(db, sql: """
+                SELECT generation - (full_start_history_id IS NOT NULL) FROM sync_state WHERE account_id = ?
+                """, arguments: [accountID]) ?? 0
+            try Self.upsert(db, accountID, message, generation)
+        }
+    }
+
+    /// Which of these are stored without a body.
+    func headersOnly(_ accountID: String, among ids: [String]) throws -> Set<String> {
+        try db.read { db in
+            var found: Set<String> = []
+            let statement = try db.makeStatement(sql: """
+                SELECT 1 FROM message WHERE account_id = ? AND id = ? AND body_text IS NULL AND body_html IS NULL
+                """)
+            for id in ids where try Int.fetchOne(statement, arguments: [accountID, id]) != nil { found.insert(id) }
+            return found
         }
     }
 

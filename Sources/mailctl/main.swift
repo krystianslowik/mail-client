@@ -131,7 +131,7 @@ case "sync":
 case "inbox":
     show(try store.threads(.inbox, limit: arguments.count > 1 ? Int(arguments[1]) ?? 30 : 30))
 case "search":
-    show(try store.search(arguments.dropFirst().joined(separator: " ")))
+    show(try store.search(arguments.dropFirst().joined(separator: " "), allowBins: true))
 case "labels":
     for account in try store.accounts() {
         print(account.email)

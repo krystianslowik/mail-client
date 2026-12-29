@@ -7,10 +7,4 @@ public enum Folding {
             .lowercased()
             .replacingOccurrences(of: "ł", with: "l")
     }
-
-    /// An FTS5 MATCH expression with prefix matching. Returns nil when there is nothing to search for.
-    public static func matchExpression(_ query: String) -> String? {
-        let terms = fold(query).split { !$0.isLetter && !$0.isNumber }
-        return terms.isEmpty ? nil : terms.map { "\"\($0)\"*" }.joined(separator: " ")
-    }
 }
