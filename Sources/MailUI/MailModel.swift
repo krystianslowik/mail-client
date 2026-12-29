@@ -28,6 +28,8 @@ public enum Effect: Equatable, Sendable {
     case markReadLater(ThreadKey)
     case sync
     case addAccount
+    /// The IMAP form; with an id, to sign that account in again.
+    case addIMAP(String?)
     /// Remember it and rebuild what holds text outside the window.
     case saveLanguage(Language)
     case saveReading(ReadingMode)
@@ -510,6 +512,8 @@ public final class MailModel {
     }
 
     public func signIn() { onEffect(.addAccount) }
+
+    public func addIMAP(_ accountID: String? = nil) { onEffect(.addIMAP(accountID)) }
 
     public func setLogin(_ state: LoginState) {
         login = state

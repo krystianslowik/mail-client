@@ -21,7 +21,9 @@ extension SettingsView {
             }
             var buttons: [Fixed] = [Buttons.make(text.edit, kind: .quiet) { [model] in model.showAccount(account.id) }]
             if account.needsLogin {
-                buttons.append(Buttons.make(text.signIn) { [model] in model.signIn() })
+                buttons.append(Buttons.make(text.signIn) { [model] in
+                    if account.kind == .imap { model.addIMAP(account.id) } else { model.signIn() }
+                })
             }
             row.onLayout = { bounds in
                 var x = bounds.width - 12
@@ -36,7 +38,8 @@ extension SettingsView {
         }
         if !rows.isEmpty { column.add(group(rows)) }
         if let account = model.shownAccount { column.add(group(details(account)), gap: 16) }
-        column.add(buttonRow([Buttons.make(text.addAccount) { [model] in model.signIn() }]), gap: 16)
+        column.add(buttonRow([Buttons.make(text.addAccount) { [model] in model.signIn() },
+                              Buttons.make(text.menuAddIMAP, kind: .quiet) { [model] in model.addIMAP() }]), gap: 16)
     }
 
     private func details(_ account: Account) -> [Fixed] {
@@ -100,6 +103,9 @@ extension SettingsView {
     func labelsPage(_ column: Column) {
         let text = model.text
         column.add(Paragraph.make(text.folderHint, size: 13, color: Theme.ink2))
+        if model.accounts.contains(where: { $0.kind == .imap }) {
+            column.add(Paragraph.make(text.imapLabelsLocal, size: 13, color: Theme.ink2), gap: 8)
+        }
         let tints = Dictionary(uniqueKeysWithValues: model.accounts.map { ($0.id, Theme.tint($0.color ?? $0.slot)) })
         let rows = model.namedLabels.map { label -> Fixed in
             let dots = label.accountIDs.compactMap { tints[$0] }

@@ -19,6 +19,16 @@ changing ids.
 5. No schema change. v11 has `account.kind`/`settings`, `mailbox`, `message_location`, `thread_ref`
    and `label.local`.
 
+## IMAP
+
+`IMAP/IMAPProvider.swift` (SwiftNIO and NIOSSL: TLS and STARTTLS on Linux and macOS). Folder roles are
+in `mailbox.role`: SPECIAL-USE first, then what the owner chose at sign-in (`IMAPSetup`). A folder's
+label id is `imap:` and its wire name. Cursor: UIDVALIDITY, UIDNEXT and HIGHESTMODSEQ per mailbox;
+QRESYNC when offered, else UID and flags compared. Messages without a Message-ID are matched by a
+hash of Date, From, Subject and size. Polled every minute; no IDLE. Without UIDPLUS a removed message
+stays marked `\Deleted` (never a plain EXPUNGE) and is treated as gone.
+Test against real servers with `scripts/imap-test.sh`.
+
 ## Capabilities
 
 `ProviderKind.capabilities` is the most a kind can do. What one server lacks (no junk folder, say)

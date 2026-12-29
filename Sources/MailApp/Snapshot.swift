@@ -15,6 +15,24 @@ enum Snapshot {
         var language = Language.en
         /// Shows the popover's content in the corner: a popover is a window of its own and is not captured.
         var why = false
+        /// Shows the IMAP form over the window: in the app it is a sheet, a window of its own.
+        var imap: IMAPForm?
+    }
+
+    private static func imapForm() -> IMAPForm {
+        var form = IMAPForm()
+        form.email = "ola@example.com"
+        form.password = "synthetic"
+        return form
+    }
+
+    /// The second step, with a server that marks no folder.
+    private static func imapFolders() -> IMAPForm {
+        var form = imapForm()
+        let folders = [("Sent", "Wysłane"), ("Kosz", "Kosz"), ("Szkice", "Szkice")]
+        form.accept(IMAPSetup.Found(folders: folders.map { IMAPSetup.Folder(id: $0.0, name: $0.1) },
+                                    suggested: [.sent: "Sent", .drafts: "Szkice", .trash: "Kosz"]))
+        return form
     }
 
     static let scenarios: [Scenario] = [
@@ -202,6 +220,10 @@ enum Snapshot {
             for account in model.accounts { model.accountRemoved(account.id) }
             model.setLogin(.failed("access_denied"))
         },
+        Scenario(name: "imap", setup: { model in
+            for account in model.accounts { model.accountRemoved(account.id) }
+        }, imap: imapForm()),
+        Scenario(name: "pl-imap-folders", dark: true, language: .pl, imap: imapFolders()),
         Scenario(name: "newsletter-text") {
             $0.reading = .text
             $0.open(ThreadKey("prywatne", "t6"), byUser: false)
@@ -274,9 +296,20 @@ enum Snapshot {
                 box.addSubview(column)
                 controller.root.addSubview(box)
             }
+            if let form = scenario.imap {
+                let view = IMAPFormView(form: form, text: model.text)
+                let box = Canvas.drawing { Draw.box($0, radius: 10, fill: Theme.panel) }
+                let size = view.fittingSize
+                box.frame = NSRect(x: (controller.root.bounds.width - size.width) / 2, y: 40,
+                                   width: size.width, height: size.height)
+                view.frame = box.bounds
+                box.addSubview(view)
+                controller.root.addSubview(box)
+            }
             controller.root.layoutSubtreeIfNeeded()
             try await png(of: controller, to: folder.appendingPathComponent("\(scenario.name).png"))
-            report(controller, scenario.name)
+            // The form covers what is under it, which the click checks would report.
+            if scenario.imap == nil { report(controller, scenario.name) }
             controller.window.orderOut(nil)
             print("snapshot \(scenario.name)")
         }

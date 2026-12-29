@@ -46,7 +46,8 @@ final class FirstRunView: NSView {
         case .idle:
             title = text.addGmail
             note = text.loginInBrowser
-            buttons = [Buttons.make(text.signInGoogle, key: "↩", kind: .main) { [model] in model.signIn() }]
+            buttons = [Buttons.make(text.signInGoogle, key: "↩", kind: .main) { [model] in model.signIn() },
+                       Buttons.make(text.imapOther, kind: .quiet) { [model] in model.addIMAP() }]
         case .waiting:
             title = text.waitingBrowser
             note = text.finishInBrowser
