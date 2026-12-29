@@ -11,6 +11,18 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     let searchField = NSTextField()
     private var headerButtons: [NSView] = []
     private var lastCursor: ThreadKey?
+    private var lastMarked: Set<ThreadKey> = []
+    /// Rows still on their way to their place, by thread: the table reuses its row views.
+    private var slides: [ThreadKey: Slide] = [:]
+    private var seenMove = 0
+    /// Something else already shows the row leaving: the system's swipe, or a carried copy.
+    private var quiet = false
+    private let leaving = MotionLayer()
+    private lazy var driver = SpringDriver(view: self)
+    /// Threads being carried, drawn faint.
+    private var carried: Set<ThreadKey> = []
+    /// A row dragged away from the point, in window coordinates. False when it cannot be carried.
+    var onDrag: (ThreadKey, NSView, NSPoint) -> Bool = { _, _, _ in false }
     /// Set by the root view when the window buttons sit above this column.
     var leadingInset: CGFloat = 0
     /// Without the sidebar column the list header carries the button that opens it.
@@ -32,6 +44,8 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         addSubview(header)
         addSubview(searchField)
         addSubview(scroller)
+        leaving.clipsToBounds = true
+        addSubview(leaving)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -57,6 +71,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         searchField.frame = NSRect(x: titleInset + 22, y: 19, width: max(0, bounds.width - titleInset - 110), height: 18)
         scroller.frame = NSRect(x: 0, y: 56, width: bounds.width, height: max(0, bounds.height - 56))
         table.tableColumns[0].width = scroller.contentSize.width
+        leaving.frame = scroller.frame
         layoutHeaderButtons()
     }
 
@@ -157,8 +172,16 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         } else if model.threads.count >= model.limit {
             next.append(.more)
         }
-        if next == rows && language == model.language {
-            table.enumerateAvailableRowViews { view, _ in view.subviews.forEach { $0.needsDisplay = true } }
+        let changed = next != rows || language != model.language
+        let old = rows, oldOrigin = scroller.contentView.bounds.minY
+        let was = (cursor: lastCursor, marked: lastMarked)
+        lastMarked = model.marked
+        // One action redraws more than once; its motion is taken once.
+        let move = model.lastMove
+        let fresh = move.serial != seenMove
+        seenMove = move.serial
+        if !changed {
+            repaint()
         } else {
             rows = next
             language = model.language
@@ -172,12 +195,130 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
                 if index == 0 { scroller.contentView.scroll(to: NSPoint(x: 0, y: -10)) }
             }
         }
+        if changed { animate(from: old, origin: oldOrigin, was: was, move: fresh ? move : nil) }
+    }
+
+    private func repaint() {
+        table.enumerateAvailableRowViews { view, _ in view.subviews.forEach { $0.needsDisplay = true } }
+    }
+
+    // MARK: Motion
+
+    private struct Slide {
+        var x: SpringState
+        var y: SpringState
+        var since: CFTimeInterval
+    }
+
+    /// Where each thread's row begins in the table.
+    private static func tops(_ rows: [Row]) -> [ThreadKey: CGFloat] {
+        var tops: [ThreadKey: CGFloat] = [:], y: CGFloat = 0
+        for row in rows {
+            if case .thread(let thread, _, _) = row { tops[thread.key] = y }
+            y += height(row)
+        }
+        return tops
+    }
+
+    /// The table is already right. Rows are shown from where they were, and those that left as copies.
+    private func animate(from old: [Row], origin oldOrigin: CGFloat, was: (cursor: ThreadKey?, marked: Set<ThreadKey>),
+                         move: ListMove?) {
+        let now = CACurrentMediaTime()
+        for (key, var slide) in slides {
+            slide.x.step(now - slide.since)
+            slide.y.step(now - slide.since)
+            slide.since = now
+            slides[key] = slide.x.settled && slide.y.settled ? nil : slide
+        }
+        table.enumerateAvailableRowViews { view, _ in view.motionStop(key: "row") }
+        guard window != nil, !isHiddenOrHasHiddenAncestor, !MotionSettings.instant else {
+            slides = [:]
+            return
+        }
+        table.layoutSubtreeIfNeeded()
+        let origin = scroller.contentView.bounds.minY, width = scroller.contentSize.width
+        if let move {
+            let style = MotionSettings.style(move.returning ? .rowReturn : .rowLeave)
+            let side: CGFloat = move.way == .right ? 1 : move.way == .left ? -1 : 0
+            let before = Self.tops(old), after = Self.tops(rows)
+            if !quiet && !move.returning {
+                for case .thread(let thread, let time, _) in old where after[thread.key] == nil {
+                    let y = (before[thread.key] ?? 0) - oldOrigin
+                    guard y > -84, y < leaving.bounds.height else { continue }
+                    let ghost = MotionGhost(size: NSSize(width: width, height: 84),
+                                            card: NSRect(x: 10, y: 0, width: width - 20, height: 80),
+                                            painter: painter(thread, time: time, as: (thread.key == was.cursor,
+                                                                                      was.marked.contains(thread.key))))
+                    ghost.setFrameOrigin(NSPoint(x: 0, y: y))
+                    leaving.addSubview(ghost)
+                    driver.leave(ghost, by: CGVector(dx: side * width, dy: 0), style: style)
+                }
+            }
+            if case .spring(let curve) = style {
+                let rest = SpringState(curve, value: 0, target: 0)
+                for (key, top) in after {
+                    var slide = slides[key] ?? Slide(x: rest, y: rest, since: now)
+                    if let previous = before[key] {
+                        let delta = (previous - oldOrigin) - (top - origin)
+                        guard delta != 0 else { continue }
+                        slide.y.value += delta
+                    } else if move.returning && side != 0 {
+                        slide.x.value = side * width
+                    } else {
+                        continue
+                    }
+                    slides[key] = slide
+                }
+            }
+        }
+        let visible = table.rows(in: table.visibleRect)
+        for index in visible.location..<NSMaxRange(visible) where rows.indices.contains(index) {
+            guard case .thread(let thread, _, _) = rows[index], let slide = slides[thread.key],
+                  let view = table.rowView(atRow: index, makeIfNecessary: true) else { continue }
+            view.motionSlide(from: CGVector(dx: slide.x.value, dy: slide.y.value),
+                             velocity: CGVector(dx: slide.x.velocity, dy: slide.y.velocity),
+                             curve: slide.y.curve, key: "row")
+        }
+    }
+
+    /// Runs `work` without a copy of the rows it removes.
+    func quietly(_ work: () -> Void) {
+        quiet = true
+        work()
+        quiet = false
+    }
+
+    func setCarried(_ keys: Set<ThreadKey>) {
+        carried = keys
+        repaint()
+    }
+
+    /// The row of `key` in this view's coordinates, when it is on screen.
+    func rowFrame(_ key: ThreadKey) -> NSRect? {
+        guard let index = rows.firstIndex(where: { if case .thread(let t, _, _) = $0 { t.key == key } else { false } })
+        else { return nil }
+        let rect = table.rect(ofRow: index)
+        return table.visibleRect.intersects(rect) ? convert(rect, from: table) : nil
+    }
+
+    /// A copy of the row to carry.
+    func copy(of key: ThreadKey, size: NSSize) -> MotionGhost? {
+        for case .thread(let thread, let time, _) in rows where thread.key == key {
+            return MotionGhost(size: size, card: NSRect(x: 10, y: 0, width: size.width - 20, height: 80),
+                               painter: painter(thread, time: time, as: (thread.key == model.cursor,
+                                                                         model.marked.contains(thread.key))))
+        }
+        return nil
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        switch rows[row] {
+        Self.height(rows[row])
+    }
+
+    private static func height(_ row: Row) -> CGFloat {
+        switch row {
         case .thread: 84
         case .more: 40
         case .status, .empty: 36
@@ -194,8 +335,13 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.button)
         view.press = { [weak self] in self?.activate(row) }
+        view.lift = nil
         switch rows[row] {
         case .thread(let thread, let time, _):
+            view.lift = { [weak self, weak view] point in
+                guard let self, let view else { return }
+                _ = self.onDrag(thread.key, view, point)
+            }
             view.painter = painter(thread, time: time)
             let star = thread.labelIDs.contains("STARRED") ? ", \(model.text.starredTitle)" : ""
             view.setAccessibilityLabel("\(model.sender(thread)), \(thread.subject)\(star)")
@@ -246,7 +392,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         }
         let swipe = NSTableViewRowAction(style: .regular, title: title) { [weak self, weak tableView] _, _ in
             tableView?.rowActionsVisible = false
-            self?.model.swipe(thread.key, action)
+            self?.quietly { self?.model.swipe(thread.key, action) }
         }
         swipe.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
         swipe.backgroundColor = color
@@ -265,16 +411,20 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         }
     }
 
-    private func painter(_ thread: ThreadSummary, time: String) -> (NSRect) -> Void {
+    /// `state` fixes the highlight for a copy; a row in the table reads it when it draws.
+    private func painter(_ thread: ThreadSummary, time: String,
+                         as state: (current: Bool, marked: Bool)? = nil) -> (NSRect) -> Void {
         let who = model.sender(thread), face = model.avatar(thread)
-        return { [model] row in
+        return { [model, weak self] row in
             // Read at drawing time: the cursor moves without reloading the table.
-            let current = thread.key == model.cursor, marked = model.marked.contains(thread.key)
+            let current = state?.current ?? (thread.key == model.cursor)
+            let marked = state?.marked ?? model.marked.contains(thread.key)
             // The row is the card, inset from the sides, and the gap under it.
             let origin = NSPoint(x: 10, y: 0)
             let bounds = NSRect(x: 0, y: 0, width: row.width - 20, height: 80)
             NSGraphicsContext.saveGraphicsState()
             defer { NSGraphicsContext.restoreGraphicsState() }
+            if state == nil, self?.carried.contains(thread.key) == true { NSGraphicsContext.current?.cgContext.setAlpha(0.35) }
             let move = NSAffineTransform()
             move.translateX(by: origin.x, yBy: origin.y)
             move.concat()
@@ -320,11 +470,19 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
 private final class RowView: NSView {
     var painter: ((NSRect) -> Void)?
     var press: () -> Void = {}
+    var lift: ((NSPoint) -> Void)?
+    private var down: NSPoint?
 
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) { painter?(bounds) }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
-    override func mouseDown(with event: NSEvent) {}
+    override func mouseDown(with event: NSEvent) { down = event.locationInWindow }
+    override func mouseDragged(with event: NSEvent) {
+        let at = event.locationInWindow
+        guard let start = down, let lift, hypot(at.x - start.x, at.y - start.y) >= 10 else { return }
+        down = nil
+        lift(start)
+    }
     override func mouseUp(with event: NSEvent) {
         if bounds.contains(convert(event.locationInWindow, from: nil)) { press() }
     }

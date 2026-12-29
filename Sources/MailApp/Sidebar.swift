@@ -34,6 +34,20 @@ final class SidebarView: NSView {
     private(set) var settingsButton: NSView?
     private var signature: Signature?
     private(set) var headerButtons: [NSView] = []
+    /// Rows a carried thread can be let go on.
+    private var dropRows: [(view: NSView, row: SidebarRow)] = []
+    /// Lit while a carried thread is over it.
+    var dropTarget: Mailbox? {
+        didSet { if dropTarget != oldValue { dropRows.forEach { $0.view.needsDisplay = true } } }
+    }
+
+    /// The row under a point of the window, among those in sight.
+    func dropRow(at point: NSPoint) -> (row: SidebarRow, view: NSView)? {
+        guard !isHidden, scroller.bounds.contains(scroller.convert(point, from: nil)),
+              let found = dropRows.first(where: { $0.view.bounds.contains($0.view.convert(point, from: nil)) })
+        else { return nil }
+        return (found.row, found.view)
+    }
 
     override var isFlipped: Bool { true }
 
@@ -81,6 +95,7 @@ final class SidebarView: NSView {
     private func updateSections(_ selected: SettingsSection?) {
         let column = scroller.column
         column.removeAll()
+        dropRows = []
         let pad = CGFloat(Grid.padding), gap = CGFloat(Grid.rowGap)
         column.insets = NSEdgeInsets(top: 0, left: pad, bottom: 0, right: pad)
         for (index, section) in SettingsSection.allCases.enumerated() {
@@ -196,17 +211,24 @@ final class SidebarView: NSView {
     private func updateRows(_ state: Signature) {
         let column = scroller.column
         column.removeAll()
+        dropRows = []
         let pad = CGFloat(Grid.padding), gap = CGFloat(Grid.rowGap)
         column.insets = NSEdgeInsets(top: 0, left: pad, bottom: 0, right: pad)
         if !state.tiles.isEmpty { column.add(tiles(state.tiles)) }
         for (index, row) in (state.splits + state.mailboxes).enumerated() {
-            column.add(view(row), gap: index == 0 ? (state.tiles.isEmpty ? 0 : pad) : gap)
+            column.add(dropView(row), gap: index == 0 ? (state.tiles.isEmpty ? 0 : pad) : gap)
         }
         for section in state.sections {
             column.add(heading(section), gap: pad)
-            for row in section.rows { column.add(view(row), gap: gap) }
+            for row in section.rows { column.add(dropView(row), gap: gap) }
         }
         scroller.relayout()
+    }
+
+    private func dropView(_ row: SidebarRow) -> Fixed {
+        let made = view(row)
+        dropRows.append((made, row))
+        return made
     }
 
     /// Splits side by side: symbol and unread count over the name.
@@ -260,9 +282,15 @@ final class SidebarView: NSView {
         let view = Fixed.make(CGFloat(Grid.row), label: row.title, action: { [model] in
             // On a group that is also a label, the chevron folds and the rest opens it.
             model.activate(row)
-        }) { bounds in
+        }) { [weak self] bounds in
             let pad = CGFloat(Grid.padding)
             if row.selected { Draw.raised(bounds, radius: CGFloat(Grid.rowRadius)) }
+            if let target = row.target, self?.dropTarget == target {
+                Draw.box(bounds, radius: CGFloat(Grid.rowRadius), fill: Theme.f1)
+                Theme.main.setStroke()
+                NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: CGFloat(Grid.rowRadius),
+                             yRadius: CGFloat(Grid.rowRadius)).stroke()
+            }
             let quiet = row.kind == .more
             var x = pad + (row.nested ? 16 + pad : 0)
             let icon = NSRect(x: x, y: (bounds.height - 16) / 2, width: 16, height: 16)
