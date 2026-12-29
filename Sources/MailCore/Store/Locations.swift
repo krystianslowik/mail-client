@@ -84,7 +84,7 @@ extension MailStore {
     }
 
     /// The local id of what the server has at `location`, noting the place. A message seen before
-    /// under the same Message-ID, and not already in this mailbox, is the same one: that is how a
+    /// under the same Message-ID, and not already in this mailbox (under this UIDVALIDITY), is the same one: that is how a
     /// move or a new UIDVALIDITY keeps its id. Otherwise a new id is made.
     public func localID(_ accountID: String, at location: ServerLocation, messageID header: String) throws -> String {
         try write { db in
@@ -102,8 +102,8 @@ extension MailStore {
                       UNION SELECT id FROM message
                         WHERE account_id = ?1 AND message_id_header = ?2 AND message_id_header <> ''
                     ) c WHERE NOT EXISTS (SELECT 1 FROM message_location l
-                      WHERE l.account_id = ?1 AND l.message_id = c.id AND l.mailbox_id = ?3) LIMIT 1
-                    """, arguments: [accountID, header, location.mailboxID])
+                      WHERE l.account_id = ?1 AND l.message_id = c.id AND l.mailbox_id = ?3 AND l.uid_validity = ?4) LIMIT 1
+                    """, arguments: [accountID, header, location.mailboxID, location.uidValidity])
             }
             let found = id ?? UUID().uuidString
             try db.execute(sql: """
