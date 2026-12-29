@@ -21,7 +21,7 @@ extension SettingsView {
             }
             var buttons: [Fixed] = [Buttons.make(text.edit, kind: .quiet) { [model] in model.showAccount(account.id) }]
             if account.needsLogin {
-                buttons.append(Buttons.make(text.signIn) { [model] in model.signIn() })
+                buttons.append(Buttons.make(text.signIn) { [model] in model.signIn(account: account.id) })
             }
             row.onLayout = { bounds in
                 var x = bounds.width - 12
@@ -36,7 +36,10 @@ extension SettingsView {
         }
         if !rows.isEmpty { column.add(group(rows)) }
         if let account = model.shownAccount { column.add(group(details(account)), gap: 16) }
-        column.add(buttonRow([Buttons.make(text.addAccount) { [model] in model.signIn() }]), gap: 16)
+        column.add(buttonRow([
+            Buttons.make(text.addAccount) { [model] in model.signIn(.gmail) },
+            Buttons.make(text.addMicrosoftAccount) { [model] in model.signIn(.microsoft) },
+        ]), gap: 16)
     }
 
     private func details(_ account: Account) -> [Fixed] {

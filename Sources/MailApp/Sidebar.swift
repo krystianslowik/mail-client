@@ -366,7 +366,7 @@ final class SidebarView: NSView {
                           font: Theme.font(12, index == 0 ? .regular : .semibold), color: Theme.ink)
             }
         }
-        let button = Buttons.make(model.text.signIn) { [model] in model.signIn() }
+        let button = Buttons.make(model.text.signIn) { [model] in model.signIn(account: notice.accountID) }
         button.frame.origin = NSPoint(x: CGFloat(Grid.panel - 2 * Grid.padding) - button.frame.width - 8, y: 8)
         box.addSubview(button)
         addSubview(box)

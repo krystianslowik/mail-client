@@ -340,6 +340,8 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             }
         case .addAccount:
             addAccount()
+        case .addMicrosoftAccount(let email):
+            signInMicrosoft(email: email)
         case .saveLanguage(let language):
             if !demo { UserDefaults.standard.set(language.rawValue, forKey: "language") }
             onLanguage()
@@ -883,6 +885,50 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
                 NSApp.activate(ignoringOtherApps: true)
                 if model.notifications { notifier.ask() }
                 perform(.sync)
+            } catch {
+                if !Task.isCancelled { loginFailed("\(error)") }
+            }
+        }
+    }
+
+    @objc func addMicrosoftAccount() {
+        model.signIn(.microsoft)
+    }
+
+    private func signInMicrosoft(email: String?) {
+        showWindow()
+        guard !demo else { return alert(model.text.demoTitle, model.text.demoText) }
+        let data = (try? AppPaths().config).flatMap { try? Data(contentsOf: $0) }
+        guard let config = data.flatMap(MicrosoftConfig.read) else {
+            let path = (try? AppPaths().config.path) ?? "~/.config/mail-client/config.json"
+            return loginFailed(model.text.microsoftMissing + ". " + model.text.createFile(path))
+        }
+        let done = model.text.loginDone
+        let oauth = MicrosoftOAuth(config: config, transport: transport)
+        // A second click starts over, with a new listener and a new browser tab.
+        loginTask?.cancel()
+        model.setLogin(.waiting)
+        loginTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let listener = try LoopbackListener()
+                let attempt = oauth.authorizationRequest(port: listener.port, loginHint: email)
+                NSWorkspace.shared.open(attempt.url)
+                let waiting = Task.detached { try listener.waitForRedirect(done: done) }
+                let query = try await withTaskCancellationHandler { try await waiting.value } onCancel: { waiting.cancel() }
+                let grant = try await oauth.grant(redirect: query, for: attempt)
+                guard !Task.isCancelled else { return }
+                let first = model.accounts.isEmpty
+                let id = try oauth.addAccount(grant, store: model.store, tokens: tokens)
+                engines[id] = nil
+                model.setLogin(.idle)
+                model.reload()
+                if first { model.seedSplits() }
+                NSApp.activate(ignoringOtherApps: true)
+                if model.notifications { notifier.ask() }
+                perform(.sync)
+            } catch MicrosoftSignInError.adminConsentRequired {
+                if !Task.isCancelled { loginFailed(model.text.microsoftAdminConsent) }
             } catch {
                 if !Task.isCancelled { loginFailed("\(error)") }
             }

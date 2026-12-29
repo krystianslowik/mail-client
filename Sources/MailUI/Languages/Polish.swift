@@ -166,9 +166,14 @@ struct Polish: Strings {
     let rebuildButton = "Pobierz…"
     func removeQuestion(_ account: String) -> String { "Usunąć \(account)?" }
 
-    let addGmail = "Dodaj konto Gmail"
+    let addGmail = "Dodaj konto pocztowe"
     let loginInBrowser = "Logowanie otworzy się w przeglądarce."
     let signInGoogle = "Zaloguj przez Google"
+    let signInMicrosoft = "Zaloguj przez Microsoft"
+    let addMicrosoftAccount = "Dodaj konto Microsoft"
+    let microsoftMissing = "Brak konfiguracji logowania Microsoft"
+    let microsoftFinishInBrowser = "Dokończ logowanie w przeglądarce. Jeśli pojawi się prośba o zgodę administratora, poproś o nią i spróbuj ponownie."
+    let microsoftAdminConsent = "Twoja organizacja wymaga, żeby tę aplikację zatwierdził administrator. Podaj mu jej client ID i spróbuj ponownie."
     let waitingBrowser = "Czekam na przeglądarkę"
     let finishInBrowser = "Dokończ logowanie w przeglądarce."
     let openAgain = "Otwórz ponownie"

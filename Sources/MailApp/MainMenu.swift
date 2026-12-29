@@ -32,6 +32,7 @@ enum MainMenu {
         submenu("mail-client", [
             item(text.settings + "…", #selector(AppController.showSettings), ",", target: controller),
             item(text.menuAddAccount, #selector(AppController.addAccount), "", target: controller),
+            item(text.addMicrosoftAccount + "…", #selector(AppController.addMicrosoftAccount), "", target: controller),
             item(text.refresh, #selector(AppController.refresh), "r", target: controller),
             .separator(),
             item(text.menuHide, #selector(NSApplication.hide(_:)), "h"),

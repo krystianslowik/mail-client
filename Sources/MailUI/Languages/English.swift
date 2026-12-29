@@ -166,9 +166,14 @@ struct English: Strings {
     let rebuildButton = "Download…"
     func removeQuestion(_ account: String) -> String { "Remove \(account)?" }
 
-    let addGmail = "Add a Gmail account"
+    let addGmail = "Add your mail account"
     let loginInBrowser = "Sign-in opens in your browser."
     let signInGoogle = "Sign in with Google"
+    let signInMicrosoft = "Sign in with Microsoft"
+    let addMicrosoftAccount = "Add Microsoft account"
+    let microsoftMissing = "Microsoft sign-in is not configured"
+    let microsoftFinishInBrowser = "Finish signing in there. If it says an administrator must approve, ask them, then try again."
+    let microsoftAdminConsent = "Your organisation requires an administrator to approve this app. Send them its client ID, then try again."
     let waitingBrowser = "Waiting for the browser"
     let finishInBrowser = "Finish signing in there."
     let openAgain = "Open again"

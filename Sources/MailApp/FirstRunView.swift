@@ -1,10 +1,12 @@
 import AppKit
+import MailCore
 import MailUI
 
 /// Shown instead of the list and the thread until there is an account.
 final class FirstRunView: NSView {
     private struct Signature: Equatable {
         var login: LoginState
+        var kind: ProviderKind
         var language: Language
         var problem: String?
     }
@@ -34,7 +36,7 @@ final class FirstRunView: NSView {
     }
 
     func update() {
-        let next = Signature(login: model.login, language: model.language, problem: model.problem)
+        let next = Signature(login: model.login, kind: model.loginKind, language: model.language, problem: model.problem)
         guard next != signature else { return }
         signature = next
         column.removeAll()
@@ -46,10 +48,11 @@ final class FirstRunView: NSView {
         case .idle:
             title = text.addGmail
             note = text.loginInBrowser
-            buttons = [Buttons.make(text.signInGoogle, key: "↩", kind: .main) { [model] in model.signIn() }]
+            buttons = [Buttons.make(text.signInGoogle, key: "↩", kind: .main) { [model] in model.signIn(.gmail) },
+                       Buttons.make(text.signInMicrosoft) { [model] in model.signIn(.microsoft) }]
         case .waiting:
             title = text.waitingBrowser
-            note = text.finishInBrowser
+            note = model.loginKind == .microsoft ? text.microsoftFinishInBrowser : text.finishInBrowser
             buttons = [Buttons.make(text.openAgain) { [model] in model.signIn() },
                        Buttons.make(text.cancel, key: "Esc", kind: .quiet) { [model] in model.cancelLogin() }]
         case .failed(let reason):

@@ -168,6 +168,12 @@ public protocol Strings: Sendable {
     var addGmail: String { get }
     var loginInBrowser: String { get }
     var signInGoogle: String { get }
+    var signInMicrosoft: String { get }
+    var addMicrosoftAccount: String { get }
+    /// The config file has no `microsoft` object.
+    var microsoftMissing: String { get }
+    var microsoftFinishInBrowser: String { get }
+    var microsoftAdminConsent: String { get }
     var waitingBrowser: String { get }
     var finishInBrowser: String { get }
     var openAgain: String { get }
