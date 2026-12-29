@@ -48,6 +48,15 @@ extension MailModel {
 }
 
 extension MailModel {
+    /// Painted by its sender and kept that way. A calendar invitation is painted too, but it is plain
+    /// matter, so it follows the app's colours.
+    public static func isDesigned(_ html: String, of message: Message) -> Bool {
+        let calendar = isInvitation(message.subject) || message.attachments.contains {
+            $0.mimeType.lowercased() == "text/calendar" || $0.filename.lowercased().hasSuffix(".ics")
+        }
+        return !calendar && MailPage.isDesigned(html)
+    }
+
     /// The HTML of a message with its own pictures in it, asking for those not here yet. `hidden`
     /// are the parts that need no chip. `whole` is the mail when `html` is only what is above its
     /// quote: a picture in the hidden history is no attachment either.

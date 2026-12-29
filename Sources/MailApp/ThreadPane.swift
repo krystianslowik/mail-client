@@ -388,7 +388,7 @@ final class ThreadPaneView: NSView {
         if case .html = content { isHTML = true }
         // Designed or written is decided by the whole mail, not by what is left of it.
         var designed = false
-        if case .html(let html) = content { designed = MailPage.isDesigned(html) }
+        if case .html(let html) = content { designed = MailModel.isDesigned(html, of: message) }
         let unquoted = model.unquoted(content, of: message)
         let quoteOpen = openQuotes.contains(message.id)
         if let unquoted, !quoteOpen { content = unquoted }
