@@ -259,8 +259,9 @@ public final class MailStore: Sendable {
 
     static func message(_ db: Database, _ accountID: String, _ id: String, bodies: Bool = true) throws -> Message? {
         // Bodies can be large; callers that look at headers only do not read them.
-        let columns = "id, thread_id, date, subject, snippet, message_id_header, reference_ids, list_id, "
-            + "list_unsubscribe, auto_submitted, precedence" + (bodies ? ", body_text, body_html" : "")
+        // All columns by `*`, never by name: old migrations read messages before newer columns exist.
+        let columns = bodies ? "*" : "id, thread_id, date, subject, snippet, message_id_header, reference_ids, "
+            + "list_id, list_unsubscribe, auto_submitted, precedence"
         guard let row = try Row.fetchOne(db, sql: "SELECT \(columns) FROM message WHERE account_id = ? AND id = ?",
                                          arguments: [accountID, id]) else { return nil }
         var participants: [ParticipantRole: [Address]] = [:]
@@ -288,6 +289,8 @@ public final class MailStore: Sendable {
                        bodyHTML: bodies ? row["body_html"] : nil, attachments: attachments)
         message.autoSubmitted = row["auto_submitted"]
         message.precedence = row["precedence"]
+        message.partsComplete = (row["parts_complete"] as Bool?) ?? false
+        message.calendarMethod = (row["calendar_method"] as String?) ?? ""
         return message
     }
 
@@ -295,19 +298,26 @@ public final class MailStore: Sendable {
         // A metadata-only refetch must not erase a stored body.
         let rowID = try Int64.fetchOne(db, sql: """
             INSERT INTO message (account_id, id, thread_id, date, subject, snippet, message_id_header,
-              reference_ids, list_id, list_unsubscribe, body_text, body_html, generation, auto_submitted, precedence)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              reference_ids, list_id, list_unsubscribe, body_text, body_html, generation, auto_submitted, precedence,
+              parts_complete, calendar_method)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(account_id, id) DO UPDATE SET thread_id = excluded.thread_id, date = excluded.date,
               subject = excluded.subject, snippet = excluded.snippet,
               message_id_header = excluded.message_id_header, reference_ids = excluded.reference_ids,
               list_id = excluded.list_id, list_unsubscribe = excluded.list_unsubscribe,
               body_text = COALESCE(excluded.body_text, body_text),
               body_html = COALESCE(excluded.body_html, body_html), generation = excluded.generation,
-              auto_submitted = excluded.auto_submitted, precedence = excluded.precedence
+              auto_submitted = excluded.auto_submitted, precedence = excluded.precedence,
+              -- With a body the parts are replaced too; headers alone say nothing about them.
+              parts_complete = CASE WHEN COALESCE(excluded.body_text, excluded.body_html) IS NULL
+                THEN parts_complete ELSE excluded.parts_complete END,
+              calendar_method = CASE WHEN COALESCE(excluded.body_text, excluded.body_html) IS NULL
+                THEN calendar_method ELSE excluded.calendar_method END
             RETURNING rowid
             """, arguments: [accountID, m.id, m.threadID, m.date.timeIntervalSince1970, m.subject, m.snippet,
                              m.messageIDHeader, m.references, m.listID, m.listUnsubscribe, m.bodyText,
-                             m.bodyHTML, generation, m.autoSubmitted, m.precedence])!
+                             m.bodyHTML, generation, m.autoSubmitted, m.precedence,
+                             m.partsComplete, m.calendarMethod])!
         try db.execute(sql: "DELETE FROM participant WHERE account_id = ? AND message_id = ?",
                        arguments: [accountID, m.id])
         for (role, addresses) in m.participants {

@@ -49,12 +49,12 @@ extension MailModel {
 
 extension MailModel {
     /// Painted by its sender and kept that way. A calendar invitation is painted too, but it is plain
-    /// matter, so it follows the app's colours.
+    /// matter, so it follows the app's colours. A calendar file alone does not make one: tickets and
+    /// bookings attach theirs, published or with no method.
     public static func isDesigned(_ html: String, of message: Message) -> Bool {
-        let calendar = isInvitation(message.subject) || message.attachments.contains {
-            $0.mimeType.lowercased() == "text/calendar" || $0.filename.lowercased().hasSuffix(".ics")
-        }
-        return !calendar && MailPage.isDesigned(html)
+        let invitation = isInvitation(message.subject)
+            || !["", "PUBLISH"].contains(message.calendarMethod)
+        return !invitation && MailPage.isDesigned(html)
     }
 
     /// The HTML of a message with its own pictures in it, asking for those not here yet. `hidden`
@@ -63,12 +63,12 @@ extension MailModel {
     public func withPictures(_ html: String, of message: Message, whole: String? = nil)
         -> (html: String, hidden: Set<String>) {
         guard let cursor else { return (html, []) }
-        if InlineImages.lacksParts(whole ?? html, message.attachments),
+        if !message.partsComplete, InlineImages.lacksParts(whole ?? html, message.attachments),
            partsAsked.insert("\(cursor.accountID)/\(message.id)").inserted {
             onEffect(.loadBodies(accountID: cursor.accountID, messageIDs: [message.id]))
+        }
         // Only a part with a content ID can be in the mail; without one there is nothing to look for.
         guard message.attachments.contains(where: { !$0.contentID.isEmpty }) else { return (html, []) }
-        }
         let wanted = InlineImages.wanted(whole ?? html, message.attachments)
         guard !wanted.isEmpty else { return (html, []) }
         let parts = Set(wanted.map(\.partID))
