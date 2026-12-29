@@ -8,7 +8,7 @@ public enum Key: Equatable, Sendable {
 
 /// Sections that have something working in them; the others arrive with their features.
 public enum SettingsSection: CaseIterable, Sendable {
-    case general, accounts, labels, reading, writing, ai, worker, data, shortcuts
+    case general, accounts, labels, reading, writing, snippets, ai, worker, data, shortcuts
 }
 
 /// Signing in, as far as the window shows it.
@@ -18,7 +18,7 @@ public enum LoginState: Equatable, Sendable {
 }
 
 public enum Overlay: Equatable, Sendable {
-    case commands, folders, labels, snooze, sendLater, aiDraft, shortcuts
+    case commands, folders, labels, snooze, sendLater, aiDraft, shortcuts, snippets, snippetName, missingAttachment
 }
 
 /// Work the model cannot do itself: network, timers, other apps.
@@ -169,6 +169,19 @@ public final class MailModel {
         }
     }
     public internal(set) var composer: Composer?
+    public internal(set) var snippets: [Snippet] = []
+    /// What `{my_name}` stands for; until one is typed, the Mac's user, set by the app.
+    public internal(set) var myName = ""
+    public var systemName = ""
+    public internal(set) var snippetSelected: String?
+    /// Grows when the caret should go to the snippet being edited.
+    public internal(set) var snippetEdits = 0
+    /// Grows when Esc leaves a field of the snippets page for its list.
+    public internal(set) var snippetLeaves = 0
+    var deletedSnippet: (Int, Snippet)?
+    /// Drafts whose missing attachment was asked about, and which send the question held back.
+    var attachmentAsked: Set<String> = []
+    var attachmentLater = false
     var addressBook = AddressBook()
     /// Grows when a signature arrives from outside its box, so the page shows it.
     public internal(set) var signatureImports = 0
@@ -309,6 +322,8 @@ public final class MailModel {
             drafts = try store.drafts(accountID: scope)
             snoozes = try store.snoozes(accountID: scope)
             workerAddress = try store.workerAddress()
+            let book = try store.snippetBook()
+            (snippets, myName) = (book.snippets, book.myName)
             remoteAdded = 0
             if let search, !search.trimmingCharacters(in: .whitespaces).isEmpty {
                 if let found, found.query == search {
@@ -1082,7 +1097,7 @@ public final class MailModel {
     // MARK: Overlay
 
     public func show(_ kind: Overlay) {
-        if ![.commands, .sendLater, .aiDraft, .shortcuts].contains(kind) && targets.isEmpty { return }
+        if ![.commands, .sendLater, .aiDraft, .shortcuts, .snippets, .snippetName, .missingAttachment].contains(kind) && targets.isEmpty { return }
         // Trash and spam only give back or keep.
         if bin != nil && [.folders, .labels, .snooze].contains(kind) { return }
         overlay = kind
@@ -1110,6 +1125,9 @@ public final class MailModel {
         case .snooze: customTime ? text.typeTime : text.snoozeUntil
         case .sendLater: customTime ? text.typeTime : text.sendLater
         case .aiDraft: text.wishHint
+        case .snippets: text.snippetsTitle
+        case .snippetName: text.snippetName
+        case .missingAttachment: text.noAttachment
         case .shortcuts: text.keyboardShortcuts
         default: text.commands
         }
@@ -1134,6 +1152,7 @@ public final class MailModel {
             (OverlayRow(title: text.settings, shortcut: "⌘,"), { self.showSettings() }),
             (OverlayRow(title: text.rulesTitle), { self.showRules() }),
             (OverlayRow(title: text.splitsTitle), { self.showSplits() }),
+            (OverlayRow(title: text.snippetsTitle), { self.showSettings(.snippets) }),
             (OverlayRow(title: text.keyboardShortcuts, shortcut: "?"), { self.show(.shortcuts) }),
         ]
         if canOpenOnWeb, let at = list.firstIndex(where: { $0.0.title == text.refresh }) {
@@ -1211,6 +1230,12 @@ public final class MailModel {
             return []
         case .snooze, .sendLater:
             return laterEntries
+        case .snippets:
+            return snippetEntries
+        case .snippetName:
+            return snippetNameEntries
+        case .missingAttachment:
+            return attachmentEntries
         case .shortcuts:
             return shortcutRows.filter { matches($0.title) || matches($0.shortcut) }.map { ($0, {}) }
         case .aiDraft:
@@ -1258,6 +1283,11 @@ public final class MailModel {
         // While something is being written, mail keys do nothing.
         if composer != nil && overlay == nil {
             if command {
+                if key == .character("k") {
+                    closeSnippetList()
+                    show(.snippets)
+                    return true
+                }
                 if key == .character("j") {
                     showDraftWish()
                     return true
@@ -1267,8 +1297,8 @@ public final class MailModel {
                 return true
             }
             if key == .escape {
-                // The list of addresses closes first, and only it.
-                if closeCompletion() {
+                // A list of addresses or snippets closes first, and only it.
+                if closeSnippetList() || closeCompletion() {
                     onChange()
                     return true
                 }
@@ -1296,7 +1326,9 @@ public final class MailModel {
         if command {
             switch key {
             case .character("k"):
-                if overlay == .commands { closeOverlay() } else { show(.commands) }
+                // Over a message being written only its own commands: the rest act on the mail.
+                let own: Overlay = composer == nil ? .commands : .snippets
+                if overlay == own { closeOverlay() } else { show(own) }
             case .character("r"): onEffect(.sync)
             case .character(","): showSettings()
             case .character("z") where !typing && settings == nil: undo()
@@ -1306,6 +1338,11 @@ public final class MailModel {
             return true
         }
         if key == .escape {
+            if typing && settings == .snippets && overlay == nil {
+                snippetLeaves += 1
+                onChange()
+                return true
+            }
             escape()
             return true
         }
@@ -1316,7 +1353,8 @@ public final class MailModel {
             case .up where count > 0: overlayIndex = (overlayIndex + count - 1) % count
             case .enter: choose(overlayIndex)
             // A digit picks a time at once.
-            case .character(let c) where (overlay == .snooze || overlay == .sendLater) && !customTime:
+            case .character(let c) where overlay == .missingAttachment
+                || (overlay == .snooze || overlay == .sendLater) && !customTime:
                 guard let digit = c.wholeNumberValue, (1...count).contains(digit) else { return true }
                 choose(digit - 1)
             default: return false
@@ -1330,6 +1368,7 @@ public final class MailModel {
         }
         // Mail keys must not act on a list that is not on screen.
         if settings != nil || editor != nil {
+            if settings == .snippets && !typing && snippetKey(key) { return true }
             guard key == .character("[") else { return false }
             toggleSidebar()
             return true

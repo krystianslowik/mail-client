@@ -153,7 +153,7 @@ extension MailModel {
          (text.trashAction, "#  ⌫"), (text.reportSpam, "!"), (text.star, "*"), (text.readToggle, "U"),
          (text.menuSelectAll, "⌘A"), (text.undo, "Z  ⌘Z"), (text.summarize, "S"),
          (text.newMessage, "C  ⌘N"), (text.reply, "R"), (text.replyAll, "A"), (text.forward, "F"),
-         (text.send, "⌘↩"), (text.sendLater, "⌘⇧↩"), (text.writeWithAI, "⌘J"), (text.searchMail, "/"),
+         (text.snippetsTitle, ";  ⌘K"), (text.nextBlank, "⇥"), (text.send, "⌘↩"), (text.sendLater, "⌘⇧↩"), (text.writeWithAI, "⌘J"), (text.searchMail, "/"),
          (text.toggleSidebar, "["), (text.commands, "⌘K"), (text.refresh, "⌘R"), (text.settings, "⌘,"),
          (text.keyboardShortcuts, "?")]
             .map { OverlayRow(title: $0.0, shortcut: $0.1) }

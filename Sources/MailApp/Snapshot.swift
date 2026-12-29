@@ -94,6 +94,38 @@ enum Snapshot {
             model.edit(.to, "marta@example.com")
             model.send()
         },
+        Scenario(name: "snippet-list") { model in
+            DemoMail.snippets(model)
+            model.compose()
+            model.edit(.to, "Marta Zielińska <marta@example.com>")
+            model.edit(.body, "Hi,\n\n;l")
+            model.reload()
+            model.bodyTyped(NSRange(location: 8, length: 0))
+            model.reload()
+        },
+        Scenario(name: "snippet-picker", dark: true) { model in
+            DemoMail.snippets(model)
+            model.compose()
+            model.handle(.character("k"), command: true, typing: true)
+        },
+        Scenario(name: "snippet-blanks") { model in
+            DemoMail.snippets(model)
+            model.compose()
+            model.edit(.to, "marta@example.com")
+            if let snippet = model.snippets.first { model.insert(snippet) }
+            model.send()
+        },
+        Scenario(name: "pl-missing-attachment", setup: { model in
+            model.compose()
+            model.edit(.to, "marta@example.com")
+            model.edit(.body, "Cześć Marta,\n\nprzesyłam umowę w załączniku.")
+            model.reload()
+            model.send()
+        }, language: .pl),
+        Scenario(name: "settings-snippets") { model in
+            DemoMail.snippets(model)
+            model.showSettings(.snippets)
+        },
         Scenario(name: "splits") { DemoMail.splits($0) },
         Scenario(name: "splits-editor") { model in
             DemoMail.splits(model)

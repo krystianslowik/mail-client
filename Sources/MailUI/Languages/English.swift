@@ -447,6 +447,24 @@ struct English: Strings {
     let menuHelp = "Help"
     let menuMainWindow = "Main Window"
     let keyboardShortcuts = "Keyboard shortcuts"
+    let snippetsTitle = "Snippets"
+    let snippetName = "Snippet name"
+    let snippetBody = "Text"
+    let snippetNew = "New snippet"
+    let snippetMyName = "My name"
+    let snippetHint = "Type ;name or press ⌘K in a message. {first_name} {company} {domain} {my_name} {date} {field:…} {cursor}. Keys: N new, J K choose, ↩ edit, ⌫ delete, Z restore."
+    let saveSelection = "Save selection as snippet"
+    let editSnippets = "Edit snippets"
+    let snippetDeleted = "Snippet deleted. Z restores it."
+    let nextBlank = "Next blank"
+    let noAttachment = "No file attached. Send?"
+    let backToMessage = "Back to message"
+    let sendAnyway = "Send anyway"
+    let sendLaterAnyway = "Pick a time anyway"
+    func fillIn(_ names: String) -> String { "Fill in: \(names)" }
+    func saveSnippet(_ name: String) -> String { "Save as ;\(name)" }
+    func replaceSnippet(_ name: String) -> String { "Replace ;\(name)" }
+    func snippetSaved(_ name: String) -> String { "Saved ;\(name)" }
     let dockBadgeLabel = "Unread count in the Dock"
 
     let inviteNew = "New invitation"

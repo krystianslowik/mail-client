@@ -414,6 +414,24 @@ public protocol Strings: Sendable {
     var menuHelp: String { get }
     var menuMainWindow: String { get }
     var keyboardShortcuts: String { get }
+    var snippetsTitle: String { get }
+    var snippetName: String { get }
+    var snippetBody: String { get }
+    var snippetNew: String { get }
+    var snippetMyName: String { get }
+    var snippetHint: String { get }
+    var saveSelection: String { get }
+    var editSnippets: String { get }
+    var snippetDeleted: String { get }
+    var nextBlank: String { get }
+    var noAttachment: String { get }
+    var backToMessage: String { get }
+    var sendAnyway: String { get }
+    var sendLaterAnyway: String { get }
+    func fillIn(_ names: String) -> String
+    func saveSnippet(_ name: String) -> String
+    func replaceSnippet(_ name: String) -> String
+    func snippetSaved(_ name: String) -> String
     var dockBadgeLabel: String { get }
 
     var inviteNew: String { get }

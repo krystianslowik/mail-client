@@ -54,6 +54,7 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     init(model: MailModel, demo: Bool) {
         self.model = model
         self.demo = demo
+        if !demo { model.systemName = NSFullUserName() }
         root = RootView(model: model)
         window = MainWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800),
                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],

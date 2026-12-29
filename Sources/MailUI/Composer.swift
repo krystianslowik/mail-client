@@ -15,6 +15,10 @@ public struct Composer: Equatable, Sendable {
     public var inline: Bool
     public var problem: String?
     public var completion: Completion?
+    /// The selection of the body, once it has had the caret.
+    public var selection: NSRange?
+    public var snippetList: SnippetList?
+    public var insertion: BodyInsertion?
     /// What the body held before anything was typed: the signature.
     var seed = ""
 
@@ -367,15 +371,16 @@ extension MailModel {
             next.problem = text.badAddress(bad.email)
         }
         composer = next
-        if next.problem != nil { onChange() }
-        return next.problem == nil
+        if next.problem == nil { _ = refuseBlanks() }
+        if composer?.problem != nil { onChange() }
+        return composer?.problem == nil
     }
 
     public func send() { send(at: nil) }
 
     /// Without a time the message goes after the seconds in which it can be taken back.
     func send(at date: Date?) {
-        guard readyToSend(), let content = composer?.content else { return }
+        guard readyToSend(), !asksForAttachment(later: date != nil), let content = composer?.content else { return }
         let due = date ?? now().addingTimeInterval(Double(undoSeconds))
         attempt {
             try store.saveDraft(content)

@@ -19,6 +19,9 @@ final class SettingsView: NSView, FormHost {
     /// Targets of pop-up buttons and fields, which hold them weakly.
     var actions: [ControlAction] = []
     var signatureEditor: SignatureEditor?
+    var snippetEditor: SignatureEditor?
+    var snippetName: NSView?
+    var snippetFocus = (edits: 0, leaves: 0)
     private(set) var headerControls: [NSView] = []
     /// Set by the root view: without the sidebar column the header carries the sections.
     var showsTabs = false
@@ -55,6 +58,7 @@ final class SettingsView: NSView, FormHost {
         case .accounts: text.accountsTitle
         case .labels: text.labelsTitle
         case .writing: text.writing
+        case .snippets: text.snippetsTitle
         case .ai: text.aiSection
         case .worker: text.workerTitle
         case .data: text.dataTitle
@@ -67,11 +71,13 @@ final class SettingsView: NSView, FormHost {
             return
         }
         let next = Signature(section: section, language: model.language, reading: model.reading, tabs: showsTabs, choices: choices(section))
-        guard next != signature else { return }
-        signature = next
-        updateHeader(section)
-        updateContent(section)
-        needsLayout = true
+        if next != signature {
+            signature = next
+            updateHeader(section)
+            updateContent(section)
+            needsLayout = true
+        }
+        if section == .snippets { focusSnippet() }
     }
 
     /// Everything picked on the page. Typed text is left out, so typing does not rebuild it.
@@ -84,6 +90,10 @@ final class SettingsView: NSView, FormHost {
         all += model.accounts.map { "\(model.photos[$0.id] ?? .off)" }
         all += model.accounts.map { "\($0.id)|\($0.needsLogin)|\($0.color ?? -1)|\($0.symbol ?? -1)" }
         if section == .accounts { all.append(model.syncStatus ?? "") }
+        if section == .snippets {
+            all += model.snippets.map(\.id)
+            all += [model.editedSnippet?.id ?? "", "\(model.snippetEdits)"]
+        }
         if section == .labels { all += model.namedLabels.map { "\($0.name)|\($0.kind.rawValue)|\($0.accountIDs.count)" } }
         return all
     }
@@ -100,7 +110,7 @@ final class SettingsView: NSView, FormHost {
         headerControls.forEach { $0.removeFromSuperview() }
         headerControls = []
         if showsTabs {
-            // Seven sections do not fit side by side in a narrow window.
+            // Ten sections do not fit side by side in a narrow window.
             let tabs = popUp(SettingsSection.allCases.map { Self.title($0, model.text) },
                              selected: SettingsSection.allCases.firstIndex(of: section) ?? 0,
                              label: model.text.settings) { [model] index in model.showSettings(SettingsSection.allCases[index]) }
@@ -113,6 +123,7 @@ final class SettingsView: NSView, FormHost {
         let column = scroller.column, text = model.text
         column.removeAll()
         actions = []
+        snippetName = nil
         column.maxContentWidth = 720
         column.insets = NSEdgeInsets(top: 24, left: 20, bottom: 40, right: 20)
         switch section {
@@ -167,6 +178,7 @@ final class SettingsView: NSView, FormHost {
         case .accounts: accountsPage(column)
         case .labels: labelsPage(column)
         case .writing: writingPage(column)
+        case .snippets: snippetsPage(column)
         case .worker: workerPage(column)
         case .data: dataPage(column)
         case .ai: aiPage(column)

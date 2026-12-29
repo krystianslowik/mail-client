@@ -27,6 +27,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     private let suggestions = SuggestionList()
     private let textScroll = OverlayScrollView(frame: .zero)
     private let textView = ComposerTextView(frame: .zero)
+    private lazy var snippets = ComposerSnippets(model: model, host: self, textView: textView, scroll: textScroll)
     private var chrome: [NSView] = []
     private var signature: Signature?
     private var shown: String?
@@ -127,6 +128,19 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
 
     func textDidChange(_ notification: Notification) {
         model.edit(.body, textView.string)
+        snippets.typed()
+    }
+
+    func textDidEndEditing(_ notification: Notification) {
+        snippets.ended()
+    }
+
+    func textViewDidChangeSelection(_ notification: Notification) {
+        snippets.selectionChanged()
+    }
+
+    func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        snippets.command(commandSelector)
     }
 
     func update() {
@@ -145,6 +159,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
             field.show(value)
         }
         if subjectField.stringValue != composer.subject { subjectField.stringValue = composer.subject }
+        snippets.update(composer)
         if textView.string != composer.body { textView.string = composer.body }
         if new { textView.undoManager?.removeAllActions() }
         let next = Signature(id: composer.draft.id, account: composer.draft.accountID,
@@ -156,6 +171,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
             rebuild(composer)
         }
         showSuggestions()
+        snippets.show()
         needsLayout = true
         needsDisplay = true
         if new { window?.makeFirstResponder(composer.to.isEmpty ? toField.input : textView) }
@@ -347,6 +363,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         ccField.layoutSubtreeIfNeeded()
         bccField.layoutSubtreeIfNeeded()
         placeSuggestions()
+        snippets.place()
         needsDisplay = true
     }
 

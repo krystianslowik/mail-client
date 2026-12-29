@@ -126,6 +126,17 @@ public enum DemoMail {
         </td></tr></table>
         """
 
+    /// Snippets for the pictures and tests.
+    @MainActor
+    public static func snippets(_ model: MailModel) {
+        let book = SnippetBook(snippets: [
+            Snippet(id: "logs", name: "logs", body: "Hi {first_name},\n\ncould you send the logs from {field:environment}?\n{cursor}\n\n{my_name}, {date}"),
+            Snippet(id: "lunch", name: "later", body: "Thanks, we are looking into it."),
+        ], myName: "Ola Nowak")
+        try? model.store.saveSnippetBook(book)
+        model.reload()
+    }
+
     /// A written HTML mail, open, for the pictures.
     @MainActor
     public static func written(_ model: MailModel) {

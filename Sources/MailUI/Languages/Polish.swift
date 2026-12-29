@@ -447,6 +447,24 @@ struct Polish: Strings {
     let menuHelp = "Pomoc"
     let menuMainWindow = "Okno główne"
     let keyboardShortcuts = "Skróty klawiszowe"
+    let snippetsTitle = "Wstawki"
+    let snippetName = "Nazwa wstawki"
+    let snippetBody = "Treść"
+    let snippetNew = "Nowa wstawka"
+    let snippetMyName = "Moje imię i nazwisko"
+    let snippetHint = "Wpisz ;nazwa lub ⌘K w wiadomości. {first_name} {company} {domain} {my_name} {date} {field:…} {cursor}. Klawisze: N nowa, J K wybór, ↩ edycja, ⌫ usuń, Z przywróć."
+    let saveSelection = "Zapisz zaznaczenie jako wstawkę"
+    let editSnippets = "Edytuj wstawki"
+    let snippetDeleted = "Usunięto wstawkę. Z przywraca."
+    let nextBlank = "Następne pole"
+    let noAttachment = "Brak załącznika. Wysłać?"
+    let backToMessage = "Wróć do wiadomości"
+    let sendAnyway = "Wyślij mimo to"
+    let sendLaterAnyway = "Wybierz czas mimo to"
+    func fillIn(_ names: String) -> String { "Uzupełnij: \(names)" }
+    func saveSnippet(_ name: String) -> String { "Zapisz jako ;\(name)" }
+    func replaceSnippet(_ name: String) -> String { "Zastąp ;\(name)" }
+    func snippetSaved(_ name: String) -> String { "Zapisano ;\(name)" }
     let dockBadgeLabel = "Liczba nieprzeczytanych w Docku"
 
     let inviteNew = "Nowe zaproszenie"
