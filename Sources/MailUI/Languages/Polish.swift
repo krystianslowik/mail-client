@@ -343,6 +343,14 @@ struct Polish: Strings {
     let menuWindow = "Okno"
     let menuMinimize = "Zminimalizuj"
     let menuClose = "Zamknij"
+    let menuFile = "Plik"
+    let menuMessage = "Wiadomość"
+    let menuView = "Widok"
+    let menuGo = "Idź"
+    let menuHelp = "Pomoc"
+    let menuMainWindow = "Okno główne"
+    let keyboardShortcuts = "Skróty klawiszowe"
+    let dockBadgeLabel = "Liczba nieprzeczytanych w Docku"
 
     func nothingIn(_ title: String) -> String { "Nic nie czeka w: \(title)" }
     func to(_ names: String) -> String { "do \(names)" }

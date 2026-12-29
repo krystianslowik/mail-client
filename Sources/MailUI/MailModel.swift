@@ -18,7 +18,7 @@ public enum LoginState: Equatable, Sendable {
 }
 
 public enum Overlay: Equatable, Sendable {
-    case commands, folders, labels, snooze, sendLater, aiDraft
+    case commands, folders, labels, snooze, sendLater, aiDraft, shortcuts
 }
 
 /// Work the model cannot do itself: network, timers, other apps.
@@ -69,6 +69,18 @@ public struct OverlayRow: Equatable, Sendable {
     public var title: String
     public var shortcut: String = ""
     public var checked = false
+}
+
+/// What of the sidebar is kept between runs.
+public struct SidebarState: Equatable, Sendable {
+    public var visible: Bool
+    /// Closed sections by their kind, closed groups as "kind/name".
+    public var closed: Set<String>
+
+    public init(visible: Bool, closed: Set<String>) {
+        self.visible = visible
+        self.closed = closed
+    }
 }
 
 public enum ThreadItem: Equatable, Sendable {
@@ -137,6 +149,7 @@ public final class MailModel {
     /// How long a sent message can still be taken back.
     public var undoSeconds = 10
     public var notifications = true
+    public var dockBadge = true
     public var quoteReplies = true
     public var remoteImages = false
     /// Company icons beside senders. Off until asked for: it tells DuckDuckGo the domains.
@@ -460,6 +473,16 @@ public final class MailModel {
         reload()
     }
 
+    public var sidebarState: SidebarState {
+        get { SidebarState(visible: sidebarVisible, closed: closedGroups.union(closedSections.map(\.rawValue))) }
+        set {
+            sidebarVisible = newValue.visible
+            closedSections = Set(newValue.closed.compactMap(LabelKind.init(rawValue:)))
+            closedGroups = newValue.closed.filter { $0.contains("/") }
+            onChange()
+        }
+    }
+
     public var sidebarShown: Bool { narrow ? drawerOpen : sidebarVisible }
 
     public func toggleSidebar() {
@@ -547,12 +570,23 @@ public final class MailModel {
 
     /// A click on a notification.
     public func reveal(_ key: ThreadKey?) {
+        overlay = nil
         closeComposer()
         select(account: nil)
         // The inbox is shown split, so go to the split that holds the thread.
         let split = splits.isEmpty ? nil : key.flatMap { try? store.split(of: $0) }
         go(to: split.map(Mailbox.split) ?? .inbox)
-        if let key, threads.contains(where: { $0.key == key }) { open(key) }
+        guard let key else { return }
+        // A rule may have moved it out of the inbox before the click.
+        if !threads.contains(where: { $0.key == key }), let box = home(of: key) { go(to: box) }
+        if threads.contains(where: { $0.key == key }) { open(key) }
+    }
+
+    /// The folder of a thread, else one of its labels.
+    private func home(of key: ThreadKey) -> Mailbox? {
+        let ids = Set(((try? store.thread(key)) ?? []).flatMap(\.labelIDs))
+        let own = (labels[key.accountID] ?? []).filter { !$0.isSystem && ids.contains($0.id) }
+        return (own.first { $0.kind == .folder } ?? own.first).map { .named($0.name) }
     }
 
     public func openAttachment(_ attachment: Attachment, of messageID: String, save: Bool = false) {
@@ -779,7 +813,7 @@ public final class MailModel {
     // MARK: Overlay
 
     public func show(_ kind: Overlay) {
-        if kind != .commands && kind != .sendLater && kind != .aiDraft && targets.isEmpty { return }
+        if ![.commands, .sendLater, .aiDraft, .shortcuts].contains(kind) && targets.isEmpty { return }
         overlay = kind
         overlayQuery = ""
         overlayIndex = 0
@@ -805,6 +839,7 @@ public final class MailModel {
         case .snooze: customTime ? text.typeTime : text.snoozeUntil
         case .sendLater: customTime ? text.typeTime : text.sendLater
         case .aiDraft: text.wishHint
+        case .shortcuts: text.keyboardShortcuts
         default: text.commands
         }
     }
@@ -831,6 +866,7 @@ public final class MailModel {
             (OverlayRow(title: text.settings, shortcut: "⌘,"), { self.showSettings() }),
             (OverlayRow(title: text.rulesTitle), { self.showRules() }),
             (OverlayRow(title: text.splitsTitle), { self.showSplits() }),
+            (OverlayRow(title: text.keyboardShortcuts, shortcut: "?"), { self.show(.shortcuts) }),
         ]
         let inboxes: [(String, Mailbox)] = splits.isEmpty ? [(text.inbox, .inbox)]
             : (splits.map(\.id) + [Split.rest]).map { (splitName($0), .split($0)) }
@@ -866,6 +902,8 @@ public final class MailModel {
             return []
         case .snooze, .sendLater:
             return laterEntries
+        case .shortcuts:
+            return shortcutRows.filter { matches($0.title) || matches($0.shortcut) }.map { ($0, {}) }
         case .aiDraft:
             return [(OverlayRow(title: raw.isEmpty ? text.proposeReply : text.write, shortcut: "↩"), { self.askForDraft(raw) })]
         case .commands:
@@ -893,6 +931,8 @@ public final class MailModel {
     public func choose(_ index: Int) {
         let entries = overlayEntries
         guard entries.indices.contains(index) else { return }
+        // The sheet only informs: whatever is under it stays.
+        if overlay == .shortcuts { return closeOverlay() }
         overlay = nil
         // A command acts on the mail, so the mail comes back into view.
         settings = nil
@@ -967,6 +1007,10 @@ public final class MailModel {
             default: return false
             }
             onChange()
+            return true
+        }
+        if !typing && key == .character("?") {
+            show(.shortcuts)
             return true
         }
         // Mail keys must not act on a list that is not on screen.

@@ -100,6 +100,65 @@ public enum DemoMail {
         return store
     }
 
+    /// Mail with formatting of its own but no background, so it takes the app's colours.
+    static let writtenHTML = """
+        <div>
+        <p>Cześć,</p>
+        <p>po spotkaniu zostały <b>trzy rzeczy</b> do zamknięcia przed piątkiem:</p>
+        <ul>
+        <li>wersja umowy z 60 dniami wypowiedzenia,</li>
+        <li>lista osób z dostępem do <i>sandboxa</i>,</li>
+        <li>termin przeglądu bezpieczeństwa.</li>
+        </ul>
+        <p>Notatki są w <a href="https://example.org/notes">dokumencie ze spotkania</a>.</p>
+        <p style="color:#444444">Pozdrawiam<br>Marta</p>
+        </div>
+        """
+
+    static let invitationHTML = """
+        <table width="560" cellpadding="0" cellspacing="0" style="border:1px solid #dadce0;font-size:14px">
+        <tr><td style="background:#f1f3f4;padding:16px 20px;font-size:18px;font-weight:700">Przegląd umowy</td></tr>
+        <tr><td style="padding:16px 20px">
+        <p><b>Kiedy</b><br>czwartek, 14 stycznia, 10:00 - 10:45</p>
+        <p><b>Gdzie</b><br>Sala Bursztynowa</p>
+        <p><b>Kto</b><br>Marta Zielińska, Alex Nowak</p>
+        <p><a href="https://example.org/yes">Tak</a> &nbsp; <a href="https://example.org/maybe">Może</a> &nbsp; <a href="https://example.org/no">Nie</a></p>
+        </td></tr></table>
+        """
+
+    /// A written HTML mail, open, for the pictures.
+    @MainActor
+    public static func written(_ model: MailModel) {
+        open(model, Message(
+            id: "written", threadID: "written", date: model.now(), subject: "Po spotkaniu: trzy rzeczy",
+            snippet: "po spotkaniu zostały trzy rzeczy do zamknięcia przed piątkiem",
+            labelIDs: ["INBOX"],
+            participants: [.from: [Address(name: "Marta Zielińska", email: "marta@example.com")],
+                           .to: [Address(email: "praca@example.com")]],
+            bodyHTML: writtenHTML))
+    }
+
+    /// A calendar invitation, open, for the pictures.
+    @MainActor
+    public static func invitation(_ model: MailModel) {
+        open(model, Message(
+            id: "invite", threadID: "invite", date: model.now(),
+            subject: "Invitation: Przegląd umowy @ Thu Jan 14, 10:00 - 10:45 (praca@example.com)",
+            snippet: "Przegląd umowy, czwartek 10:00, Sala Bursztynowa", labelIDs: ["INBOX"],
+            participants: [.from: [Address(name: "Marta Zielińska", email: "marta@example.com")],
+                           .to: [Address(email: "praca@example.com")]],
+            bodyHTML: invitationHTML,
+            attachments: [Attachment(partID: "1", filename: "invite.ics", mimeType: "text/calendar",
+                                     size: 2_048, attachmentID: "a")]))
+    }
+
+    @MainActor
+    private static func open(_ model: MailModel, _ message: Message) {
+        try? model.store.save("praca", message)
+        model.reload()
+        model.open(ThreadKey("praca", message.threadID), byUser: false)
+    }
+
     /// A thread a rule has moved, open, for "why is this here".
     @MainActor
     public static func why(_ model: MailModel) {

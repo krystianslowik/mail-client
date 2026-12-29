@@ -343,6 +343,14 @@ struct English: Strings {
     let menuWindow = "Window"
     let menuMinimize = "Minimize"
     let menuClose = "Close"
+    let menuFile = "File"
+    let menuMessage = "Message"
+    let menuView = "View"
+    let menuGo = "Go"
+    let menuHelp = "Help"
+    let menuMainWindow = "Main Window"
+    let keyboardShortcuts = "Keyboard shortcuts"
+    let dockBadgeLabel = "Unread count in the Dock"
 
     func nothingIn(_ title: String) -> String { "Nothing waiting in \(title)" }
     func to(_ names: String) -> String { "to \(names)" }

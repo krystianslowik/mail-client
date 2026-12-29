@@ -10,7 +10,9 @@ Interfejs jest po angielsku. Język i sposób otwierania maili zmienia się w �
 
 ## Skróty
 
-J/K lub strzałki, Enter, E archiwizuj, V folder, L etykiety, X zaznacz (też ⌘klik), O rozwiń wątek, Z cofnij, / szukaj, ⌘K polecenia, [ pasek boczny, ⌘R odśwież, ⌘, ustawienia, Esc.
+J/K lub strzałki, Enter, E archiwizuj, V folder, L etykiety, X zaznacz (też ⌘klik), O rozwiń wątek, Z cofnij, / szukaj, ⌘K polecenia, [ pasek boczny, ⌘R odśwież, ⌘, ustawienia, ? ściąga ze skrótami, Esc.
+
+Zamknięcie okna nie kończy aplikacji: synchronizacja, odkładanie i wysyłka później działają dalej. Okno wraca po kliknięciu w Docku albo przez menu Okno (⌘0).
 
 Pisanie: C nowa, R odpowiedz, A wszystkim, F przekaż, ⌘↩ wyślij, Esc zamyka i zostawia szkic. Z w ciągu 10 s cofa wysyłkę. Jeśli zamkniesz aplikację w tym czasie, mail wyjdzie po następnym uruchomieniu.
 
