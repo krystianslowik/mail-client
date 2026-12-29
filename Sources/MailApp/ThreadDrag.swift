@@ -56,7 +56,9 @@ final class ThreadDrag {
             carried.stack.setFrameOrigin(NSPoint(x: point.x - grab.x, y: point.y - grab.y))
             tracker.add(time: event.timestamp, x: point.x, y: point.y)
             let found = root.sidebar.dropRow(at: event.locationInWindow)
-            target = found.flatMap { model.drop(on: $0.row, of: keys, copy: event.modifierFlags.contains(.option)) }
+            // Read here: the event itself cannot go into the closure.
+            let copy = event.modifierFlags.contains(.option)
+            target = found.flatMap { model.drop(on: $0.row, of: keys, copy: copy) }
             targetView = target == nil ? nil : found?.view
             root.sidebar.dropTarget = target == nil ? nil : found?.row.target
             lean(carried, towards: tracker.velocity(at: event.timestamp).x)
