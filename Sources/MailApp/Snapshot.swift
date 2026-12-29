@@ -201,6 +201,11 @@ enum Snapshot {
             $0.reading = .text
             $0.open(ThreadKey("prywatne", "t6"), byUser: false)
         },
+        Scenario(name: "written-dark", dark: true) { DemoMail.written($0) },
+        Scenario(name: "invitation") { DemoMail.invitation($0) },
+        Scenario(name: "shortcuts") { $0.show(.shortcuts) },
+        Scenario(name: "pl-shortcuts-small", size: NSSize(width: 760, height: 520), setup: { $0.show(.shortcuts) },
+                 language: .pl),
         Scenario(name: "settings") { $0.showSettings() },
         Scenario(name: "settings-reading", dark: true) { $0.showSettings(.reading) },
         Scenario(name: "settings-accounts") { $0.showSettings(.accounts) },

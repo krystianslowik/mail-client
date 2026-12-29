@@ -49,6 +49,16 @@ final class ThreadPaneView: NSView {
     var narrow = false
     var leadingInset: CGFloat = 0
     var onLink: (URL) -> Void = { _ in }
+    /// The window is closed: no web view is kept, and none is made until it opens again.
+    var suspended = false {
+        didSet {
+            guard suspended else { return }
+            htmlViews.values.forEach { $0.setNearScreen(false) }
+            htmlViews = [:]
+            scroller.column.removeAll()
+            signature = nil
+        }
+    }
 
     var toolbarControls: [NSView] { toolbarLeft + toolbarRight }
 
@@ -98,6 +108,7 @@ final class ThreadPaneView: NSView {
     }
 
     func update() {
+        guard !suspended else { return }
         let thread = model.current
         let next = Signature(
             thread: thread, items: model.threadItems, images: showImages, problem: model.problem,

@@ -43,6 +43,8 @@ final class OverlayView: NSView, NSTextFieldDelegate {
 
     func update() {
         guard model.overlay != nil else {
+            // What is typed next must not land in the hidden field.
+            if let editor = field.currentEditor(), window?.firstResponder === editor { window?.makeFirstResponder(nil) }
             isHidden = true
             shown = false
             typedTime = false
@@ -69,6 +71,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         rowViews.forEach { $0.removeFromSuperview() }
         rowViews = []
         let rows = model.overlayRows
+        if model.overlay == .shortcuts { return layoutSheet(rows) }
         // The hint of a wish is its placeholder; a long one still fits the field.
         let visible = max(1, min(10, Int((bounds.height - 180) / 32)))
         let first = max(0, min(model.overlayIndex - visible + 1, rows.count - visible))
@@ -117,6 +120,36 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             empty.frame = NSRect(x: 6, y: y, width: width - 12, height: 32)
             panel.addSubview(empty)
             rowViews.append(empty)
+        }
+        needsDisplay = true
+    }
+
+    /// All the keys at once, in two columns; typing narrows them.
+    private func layoutSheet(_ rows: [OverlayRow]) {
+        let width = min(640, bounds.width - 32)
+        let lines = max(1, (rows.count + 1) / 2)
+        let line = max(18, min(28, ((bounds.height - 94) / CGFloat(lines)).rounded(.down)))
+        let height = 62 + CGFloat(lines) * line
+        panel.frame = NSRect(x: (bounds.width - width) / 2, y: max(16, (bounds.height - height) / 2),
+                             width: width, height: height)
+        panel.painter = { bounds in
+            Draw.box(bounds, radius: 16, fill: Theme.panel)
+            Theme.line.setFill()
+            NSRect(x: 0, y: 47, width: bounds.width, height: 1).fill()
+        }
+        field.frame = NSRect(x: 16, y: 14, width: width - 32, height: 22)
+        let column = (width - 32) / 2
+        for (index, row) in rows.enumerated() {
+            let view = Canvas.drawing { bounds in
+                Draw.text(row.title, in: NSRect(x: 8, y: 0, width: bounds.width - 76, height: bounds.height),
+                          font: Theme.font(13), color: Theme.ink)
+                Draw.text(row.shortcut, in: NSRect(x: bounds.width - 68, y: 0, width: 60, height: bounds.height),
+                          font: Theme.font(12, .medium), color: Theme.ink2, align: .right)
+            }
+            view.frame = NSRect(x: 16 + CGFloat(index / lines) * column, y: 52 + CGFloat(index % lines) * line,
+                                width: column, height: line)
+            panel.addSubview(view)
+            rowViews.append(view)
         }
         needsDisplay = true
     }

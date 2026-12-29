@@ -337,6 +337,14 @@ public protocol Strings: Sendable {
     var menuWindow: String { get }
     var menuMinimize: String { get }
     var menuClose: String { get }
+    var menuFile: String { get }
+    var menuMessage: String { get }
+    var menuView: String { get }
+    var menuGo: String { get }
+    var menuHelp: String { get }
+    var menuMainWindow: String { get }
+    var keyboardShortcuts: String { get }
+    var dockBadgeLabel: String { get }
 
     func nothingIn(_ title: String) -> String
     func to(_ names: String) -> String

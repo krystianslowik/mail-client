@@ -28,11 +28,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 model.language = Language(rawValue: chosen ?? UserDefaults.standard.string(forKey: "language") ?? "") ?? .en
                 if !demo { Preferences.load(into: model) }
                 let controller = AppController(model: model, demo: demo)
-                controller.onLanguage = { [weak self, weak controller] in
-                    if let controller { self?.buildMenu(controller) }
+                controller.onLanguage = { [weak controller] in
+                    if let controller { MainMenu.build(controller) }
                 }
                 self.controller = controller
-                buildMenu(controller)
+                MainMenu.build(controller)
                 controller.start()
                 NSApp.activate(ignoringOtherApps: true)
             } catch {
@@ -42,48 +42,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func buildMenu(_ controller: AppController) {
-        let bar = NSMenu()
-        let text = controller.model.text
-        func submenu(_ title: String, _ items: [NSMenuItem]) {
-            let item = NSMenuItem()
-            let menu = NSMenu(title: title)
-            items.forEach(menu.addItem)
-            item.submenu = menu
-            bar.addItem(item)
-        }
-        func item(_ title: String, _ action: Selector, _ key: String, target: AnyObject? = nil) -> NSMenuItem {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-            item.target = target
-            return item
-        }
-        submenu("mail-client", [
-            item(text.settings + "…", #selector(AppController.showSettings), ",", target: controller),
-            item(text.menuAddAccount, #selector(AppController.addAccount), "", target: controller),
-            item(text.refresh, #selector(AppController.refresh), "r", target: controller),
-            .separator(),
-            item(text.menuHide, #selector(NSApplication.hide(_:)), "h"),
-            item(text.menuQuit, #selector(NSApplication.terminate(_:)), "q"),
-        ])
-        // Without these the standard shortcuts do not work in text fields.
-        submenu(text.menuEdit, [
-            item(text.menuUndo, Selector(("undo:")), "z"),
-            item(text.menuRedo, Selector(("redo:")), "Z"),
-            .separator(),
-            item(text.menuCut, #selector(NSText.cut(_:)), "x"),
-            item(text.menuCopy, #selector(NSText.copy(_:)), "c"),
-            item(text.menuPaste, #selector(NSText.paste(_:)), "v"),
-            item(text.menuSelectAll, #selector(NSText.selectAll(_:)), "a"),
-        ])
-        submenu(text.menuWindow, [
-            item(text.menuMinimize, #selector(NSWindow.performMiniaturize(_:)), "m"),
-            item(text.menuClose, #selector(NSWindow.performClose(_:)), "w"),
-        ])
-        NSApp.mainMenu = bar
+    /// The delegate for notifications must be there before the launch ends, or the click that
+    /// started the app is lost.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        if !arguments.contains("--snapshot") && !arguments.contains("--bench") { _ = Notifier.shared }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        !arguments.contains("--snapshot") && !arguments.contains("--bench")
+    /// Sync, snooze and scheduled send go on without the window. Snapshots and benchmarks exit
+    /// by themselves.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        controller?.showWindow()
+        return false
     }
 }
 
