@@ -87,7 +87,7 @@ enum Bench {
         var spent: [(phase: String, total: Double)] = []
         func measure(_ index: Int, _ phase: String, _ work: () -> Void) {
             let start = ContinuousClock.now
-            autoreleasepool { work() }
+            work()
             let time = milliseconds(since: start)
             if index == 0 { spent.append((phase, time)) }
             else if let at = spent.firstIndex(where: { $0.phase == phase }) { spent[at].total += time }
