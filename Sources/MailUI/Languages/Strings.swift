@@ -469,6 +469,15 @@ public protocol Strings: Sendable {
     var showInviteMail: String { get }
     var hideInviteMail: String { get }
     /// `status` is the calendar's PARTSTAT.
+    func inviteProposed(_ name: String) -> String
+    func changedTime(_ old: String, _ new: String) -> String
+    func changedPlace(_ old: String, _ new: String) -> String
+    func changedTitle(_ old: String, _ new: String) -> String
+    func callLinkChanged(_ service: String) -> String
+    func callLinkAdded(_ service: String) -> String
+    func callLinkRemoved(_ service: String) -> String
+    func guestsAdded(_ names: String) -> String
+    func guestsRemoved(_ names: String) -> String
     func inviteReply(_ name: String, status: String) -> String
     func yourAnswer(_ status: String) -> String
     func organizedBy(_ name: String) -> String

@@ -195,7 +195,13 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     private func updateRows() {
         var next: [Row] = []
         if let status = model.syncStatus { next.append(.status(status)) }
-        next += model.threads.map { .thread($0, time: model.time($0.date), face: model.avatar($0), mark: model.followUpMark($0.key)) }
+        next += model.threads.map { thread -> Row in
+            // A changed meeting says what changed where the mail's first words would be.
+            var shown = thread
+            if let line = model.calendarLine(thread.key) { shown.snippet = line }
+            return .thread(shown, time: model.time(thread.date), face: model.avatar(thread),
+                           mark: model.followUpMark(thread.key))
+        }
         if model.threads.isEmpty {
             next.append(.empty(model.emptyText))
         } else if model.threads.count - model.remoteAdded >= model.limit {
@@ -475,6 +481,9 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
             move.translateX(by: origin.x, yBy: origin.y)
             move.concat()
             if current || marked { Draw.box(bounds, radius: 14, fill: Theme.f1) }
+            // An "accepted" with nothing written keeps its dot and loses its weight.
+            let quiet = model.isQuiet(thread.key)
+            let strong = thread.unread && !quiet
             if thread.unread { Draw.box(NSRect(x: 8, y: 25, width: 6, height: 6), radius: 3, fill: Theme.ink) }
             let avatar = NSRect(x: 26, y: 12, width: 32, height: 32)
             if marked {
@@ -493,18 +502,18 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
                 Draw.symbol("star.fill", in: NSRect(x: right - timeWidth - 16, y: 11, width: 12, height: 18),
                             size: 10, color: Theme.star)
             }
-            let nameFont = Theme.font(13, thread.unread ? .bold : .medium)
+            let nameFont = Theme.font(13, strong ? .bold : quiet ? .regular : .medium)
             let badge = thread.messageCount > 1 ? String(thread.messageCount) : ""
             let badgeWidth = badge.isEmpty ? 0 : Draw.width(badge, Theme.font(11, .semibold)) + 12
             let nameWidth = min(Draw.width(who, nameFont) + 2, right - x - timeWidth - starWidth - badgeWidth - 16)
-            Draw.text(who, in: NSRect(x: x, y: 11, width: nameWidth, height: 18), font: nameFont, color: Theme.ink)
+            Draw.text(who, in: NSRect(x: x, y: 11, width: nameWidth, height: 18), font: nameFont, color: quiet ? Theme.ink2 : Theme.ink)
             if !badge.isEmpty {
                 let box = NSRect(x: x + nameWidth + 6, y: 12, width: badgeWidth, height: 16)
                 Draw.box(box, radius: 6, fill: Theme.f1)
                 Draw.text(badge, in: box, font: Theme.font(11, .semibold), color: Theme.ink2, align: .center)
             }
             Draw.text(thread.subject, in: NSRect(x: x, y: 31, width: right - x, height: 18),
-                      font: Theme.font(13, thread.unread ? .bold : .regular), color: Theme.ink)
+                      font: Theme.font(13, strong ? .bold : .regular), color: quiet ? Theme.ink2 : Theme.ink)
             // A wait for an answer takes the place of the first words.
             Draw.text(mark ?? thread.snippet, in: NSRect(x: x, y: 51, width: right - x, height: 17),
                       font: Theme.font(12, mark == nil ? .regular : .semibold), color: mark == nil ? Theme.ink2 : Theme.ink)

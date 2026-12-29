@@ -16,6 +16,12 @@ public struct InviteCard: Equatable, Sendable {
     public var meeting: URL?
     public var organizer: String?
     public var guests: String?
+    /// What differs from the version that was here before.
+    public var changes: [String] = []
+    /// What the guest wrote with their answer.
+    public var comment: String?
+    /// An "accepted" with nothing written: shown without weight.
+    public var quiet = false
     /// The reader's answer as the mail had it.
     public var answered: String?
     public var answers: [Answer] = []
@@ -32,14 +38,14 @@ public struct InviteFold: Equatable, Sendable {
 extension MailModel {
     /// The headings under which Google's mail begins to repeat the event. Whole lines only: a note
     /// may well begin with one of these words.
-    private static let detailHeadings: Set<String> = ["when", "kiedy"]
+    static let detailHeadings: Set<String> = ["when", "kiedy"]
     /// May stand above them. The card has a button for the call.
-    private static let callHeadings: Set<String> = [
+    static let callHeadings: Set<String> = [
         "join with google meet", "dołącz przez google meet", "dołącz w google meet",
     ]
 
     /// Without what is set not to be seen, such as a preview line, whatever is nested in it.
-    private static func visible(_ html: String) -> String {
+    static func visible(_ html: String) -> String {
         var html = html
         let hidden = "(?i)<(div|span)\\b[^>]*display\\s*:\\s*none[^>]*>"
         var from = html.startIndex
@@ -65,7 +71,7 @@ extension MailModel {
         return html
     }
 
-    private static func words(_ text: String) -> String {
+    static func words(_ text: String) -> String {
         text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
@@ -73,7 +79,8 @@ extension MailModel {
     /// only when the place where the details begin is known, so nothing written above them is lost.
     public func invitationFold(_ card: InviteCard, of message: Message) -> InviteFold? {
         guard card.answers.count == 3, let html = message.bodyHTML, html.utf8.count <= 600_000,
-              let event = invitations[message.id] ?? nil else { return nil }
+              let cursor, let event = invitations[Self.invitationKey(cursor.accountID, message.id)] ?? nil
+        else { return nil }
         let lines = HTMLText.plain(Self.visible(html)).split(separator: "\n", omittingEmptySubsequences: false)
         func heading(_ line: Substring) -> String {
             line.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " :\u{a0}"))
@@ -93,18 +100,12 @@ extension MailModel {
         return InviteFold(note: parts.isEmpty ? nil : parts.joined(separator: "\n\n"))
     }
 
-    private static func calendarPart(_ message: Message) -> MailCore.Attachment? {
-        let parts = message.attachments
-        return parts.first { $0.mimeType.lowercased() == "text/calendar" }
-            ?? parts.first { $0.mimeType.lowercased() == "application/ics" }
-            ?? parts.first { $0.filename.lowercased().hasSuffix(".ics") }
-    }
-
     /// The card of a message, asking for its calendar part when that is not here yet.
     public func invitation(_ message: Message, calendar: Calendar = .current) -> InviteCard? {
         guard let cursor else { return nil }
-        if let known = invitations[message.id] { return known.map { card($0, message, calendar) } }
-        guard let part = Self.calendarPart(message) else {
+        let key = Self.invitationKey(cursor.accountID, message.id)
+        if let known = invitations[key] { return known.map { card($0, message, calendar) } }
+        guard Self.calendarPart(message) != nil else {
             // An earlier build did not keep a calendar part without a name.
             if Self.isInvitation(message.subject), message.bodyHTML != nil || message.bodyText != nil,
                partsAsked.insert("\(cursor.accountID)/\(message.id)").inserted {
@@ -112,20 +113,8 @@ extension MailModel {
             }
             return nil
         }
-        if part.size <= ICalendar.sizeLimit, invitationsAsked.insert(message.id).inserted {
-            onEffect(.loadInvitation(accountID: cursor.accountID, messageID: message.id, part))
-        }
+        _ = calendarEvent(message, of: cursor.accountID)
         return nil
-    }
-
-    /// Messages whose calendar part arrived.
-    public var invitationsReady: Set<String> { Set(invitations.keys) }
-
-    /// Nil data: it did not come, and the next visit of the thread asks again.
-    public func invitationLoaded(_ messageID: String, _ data: Data?) {
-        guard let data else { return }
-        invitations[messageID] = .some(ICalendar.parse(data))
-        onChange()
     }
 
     /// Opens Google Calendar with the answer, or the meeting.
@@ -150,6 +139,9 @@ extension MailModel {
         } else if event.method == "REPLY" {
             text.inviteReply(Self.shown(event.attendees.first) ?? sender.map { $0.name.isEmpty ? $0.email : $0.name } ?? "",
                              status: event.attendees.first?.status ?? "")
+        } else if event.method == "COUNTER" {
+            // The part may list every guest; the mail's sender is the one who proposes.
+            text.inviteProposed(sender.map { $0.name.isEmpty ? $0.email : $0.name } ?? Self.shown(event.attendees.first) ?? "")
         } else if event.method == "REQUEST" {
             updated ? text.inviteUpdated : text.inviteNew
         } else {
@@ -158,6 +150,13 @@ extension MailModel {
         var card = InviteCard(state: state, cancelled: event.cancelled,
                               title: event.title.isEmpty ? text.noSubject : event.title,
                               when: when(event, calendar), meeting: event.cancelled ? nil : event.meeting)
+        if let cursor, let changes = eventChanges(event, of: message, in: cursor.accountID) {
+            card.changes = changeLines(changes, calendar)
+            // Outlook's subject does not say that it is an update.
+            if event.method == "REQUEST" { card.state = text.inviteUpdated }
+        }
+        if !event.comment.isEmpty { card.comment = "“\(event.comment)”" }
+        card.quiet = Self.isQuietReply(message, event)
         if event.repeats {
             card.repeats = event.recurrence.map(text.repeats) ?? text.repeatsSomehow
         } else if event.oneOccurrence {
@@ -166,7 +165,7 @@ extension MailModel {
         if !event.location.isEmpty && event.location != event.meeting?.absoluteString { card.place = event.location }
         card.organizer = Self.shown(event.organizer).map(text.organizedBy)
         let names = event.attendees.prefix(4).compactMap(Self.shown)
-        if !names.isEmpty && event.method != "REPLY" {
+        if !names.isEmpty && event.method != "REPLY" && event.method != "COUNTER" {
             card.guests = text.guests(names.joined(separator: ", "), more: event.attendeeCount - names.count)
         }
         guard event.method == "REQUEST", !event.cancelled else { return card }
@@ -189,12 +188,12 @@ extension MailModel {
         return card
     }
 
-    private static func shown(_ person: CalendarPerson?) -> String? {
+    static func shown(_ person: CalendarPerson?) -> String? {
         person.map { $0.name.isEmpty ? $0.email : $0.name }
     }
 
     /// In the reader's zone. A time whose zone is not known is shown as written, with the zone's name.
-    private func when(_ event: CalendarEvent, _ calendar: Calendar) -> String {
+    func when(_ event: CalendarEvent, _ calendar: Calendar) -> String {
         var gregorian = Calendar(identifier: .gregorian)
         gregorian.timeZone = calendar.timeZone
         var utc = gregorian

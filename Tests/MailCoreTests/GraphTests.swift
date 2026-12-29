@@ -219,6 +219,23 @@ struct GraphTests {
         #expect(try await provider.attachment(part, of: "i").data == Data("plik p1".utf8))
     }
 
+    @Test func meetingMailHandsOverItsCalendarPart() async throws {
+        let ics = "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nEND:VCALENDAR"
+        let mime = "Content-Type: multipart/alternative;\r\n boundary=\"b1\"\r\n\r\n--b1\r\nContent-Type: text/plain\r\n\r\n"
+            + "tekst\r\n--b1\r\nContent-Type: text/calendar; method=REQUEST\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+            + Data(ics.utf8).base64EncodedString() + "\r\n--b1--\r\n"
+        server.add(.init(id: "m", folder: "f-inbox", header: "<m@example.com>", mime: mime,
+                         type: "#microsoft.graph.eventMessageRequest"))
+        try await sync()
+        let message = try #require(try store.message(me, "m"))
+        #expect(message.calendarMethod == "REQUEST")
+        let part = try #require(message.attachments.first)
+        #expect(part.mimeType == "text/calendar")
+        #expect(try await provider.attachment(part, of: "m").data == Data(ics.utf8))
+        // Not every request lands on the calendar scope: only the message itself is read.
+        #expect(!server.requests.contains { $0.url.path.contains("/event") })
+    }
+
     @Test func aFileThatDoesNotFitARequestGoesApart() async throws {
         let file = OutgoingMIME.File(filename: "a.bin", mimeType: "application/octet-stream", data: Data(count: 2_400_000))
         let saved = try await provider.saveDraft(id: nil, message: outgoing([file]))

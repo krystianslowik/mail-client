@@ -507,6 +507,17 @@ struct Polish: Strings {
     let opensGoogleCalendar = "Odpowiedź otwiera Kalendarz Google."
     let showInviteMail = "Pokaż oryginał"
     let hideInviteMail = "Ukryj oryginał"
+    func inviteProposed(_ name: String) -> String { "\(name) proponuje nowy termin" }
+    func changedTime(_ old: String, _ new: String) -> String { "Termin: \(old) → \(new)" }
+    func changedPlace(_ old: String, _ new: String) -> String {
+        "Miejsce: \(old.isEmpty ? "brak" : old) → \(new.isEmpty ? "brak" : new)"
+    }
+    func changedTitle(_ old: String, _ new: String) -> String { "Tytuł: \(old) → \(new)" }
+    func callLinkChanged(_ service: String) -> String { service.isEmpty ? "Nowy link do rozmowy" : "Nowy link \(service)" }
+    func callLinkAdded(_ service: String) -> String { service.isEmpty ? "Dodano link do rozmowy" : "Dodano link \(service)" }
+    func callLinkRemoved(_ service: String) -> String { service.isEmpty ? "Usunięto link do rozmowy" : "Usunięto link \(service)" }
+    func guestsAdded(_ names: String) -> String { "Dodani: \(names)" }
+    func guestsRemoved(_ names: String) -> String { "Usunięci: \(names)" }
     func inviteReply(_ name: String, status: String) -> String {
         switch status {
         case "ACCEPTED": "\(name): tak"

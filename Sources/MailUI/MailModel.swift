@@ -244,9 +244,20 @@ public final class MailModel {
     /// Pictures inside the mails of the thread on screen, by message and part.
     var pictures: [String: [String: Data]] = [:]
     var picturesAsked: [String: Set<String>] = [:]
-    /// Calendar parts of the thread on screen; a nil value is a part that could not be read.
+    /// Calendar parts read so far, by account and message; a nil value could not be read. Kept
+    /// across threads: an update is compared with mail that is elsewhere.
     var invitations: [String: CalendarEvent?] = [:]
     var invitationsAsked: Set<String> = []
+    var invitationsFailed: Set<String> = []
+    var invitationsInFlight: Set<String> = []
+    /// Whether a reply is a bare "accepted", once its text has been looked at.
+    var quietReplies: [String: Bool] = [:]
+    /// Earlier calendar mail that may hold an older version, by account and message.
+    var earlierMail: [String: [Message]] = [:]
+    var calendarMessages: [String: Message] = [:]
+    /// What the list says about threads with calendar mail.
+    var calendarRows: [ThreadKey: CalendarRow] = [:]
+    var calendarThreads: [ThreadKey: (latest: String, mail: [String])] = [:]
     /// Messages already asked for again because a picture of theirs was not stored.
     var partsAsked: Set<String> = []
     var quoteCache: [String: (html: String, own: String?)] = [:]
@@ -375,6 +386,7 @@ public final class MailModel {
             if try !store.takePushFailures().isEmpty {
                 toast = Toast(text: text.pushRejected, canUndo: false)
             }
+            readCalendarThreads()
         }
         onChange()
     }
@@ -417,8 +429,9 @@ public final class MailModel {
             showAll = false
             pictures = [:]
             picturesAsked = [:]
-            invitations = [:]
-            invitationsAsked = []
+            // What did not come is asked for again.
+            invitationsAsked.subtract(invitationsFailed)
+            invitationsFailed = []
             quoteCache = [:]
             unsubscribeAsked = nil
         }

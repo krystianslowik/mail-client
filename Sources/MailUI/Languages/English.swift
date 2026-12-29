@@ -501,6 +501,17 @@ struct English: Strings {
     let opensGoogleCalendar = "An answer opens Google Calendar."
     let showInviteMail = "Show original"
     let hideInviteMail = "Hide original"
+    func inviteProposed(_ name: String) -> String { "\(name) proposes a new time" }
+    func changedTime(_ old: String, _ new: String) -> String { "Time: \(old) → \(new)" }
+    func changedPlace(_ old: String, _ new: String) -> String {
+        "Place: \(old.isEmpty ? "none" : old) → \(new.isEmpty ? "none" : new)"
+    }
+    func changedTitle(_ old: String, _ new: String) -> String { "Title: \(old) → \(new)" }
+    func callLinkChanged(_ service: String) -> String { service.isEmpty ? "Call link changed" : "\(service) link changed" }
+    func callLinkAdded(_ service: String) -> String { service.isEmpty ? "Call link added" : "\(service) link added" }
+    func callLinkRemoved(_ service: String) -> String { service.isEmpty ? "Call link removed" : "\(service) link removed" }
+    func guestsAdded(_ names: String) -> String { "Added: \(names)" }
+    func guestsRemoved(_ names: String) -> String { "Removed: \(names)" }
     func inviteReply(_ name: String, status: String) -> String {
         switch status {
         case "ACCEPTED": "\(name) accepted"

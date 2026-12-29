@@ -398,7 +398,7 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             guard !demo else { return }
             Task { [weak self] in
                 let data = try? await self?.engine(accountID).attachment(messageID, part)
-                self?.model.invitationLoaded(messageID, data)
+                self?.model.invitationLoaded(messageID, data, accountID: accountID)
             }
         case .loadImages(let accountID, let messageID, let parts):
             guard !demo else { return }
