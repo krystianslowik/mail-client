@@ -37,6 +37,7 @@ struct IMAPFetch: Sendable {
     var uid: Int64
     var flags: Set<String>?
     var internalDate: Date?
+    var size: Int64 = 0
     var structure: IMAPValue?
     /// Sections by name, e.g. `HEADER` or `1.2`.
     var sections: [String: [UInt8]] = [:]
@@ -341,6 +342,7 @@ final class IMAPSession: @unchecked Sendable {
                 if name == "UID" { item.uid = value.number ?? 0 }
                 else if name == "FLAGS" { item.flags = Set((value.list ?? []).compactMap { $0.text?.lowercased() }) }
                 else if name == "INTERNALDATE" { item.internalDate = value.text.flatMap(Self.date) }
+                else if name == "RFC822.SIZE" { item.size = value.number ?? 0 }
                 else if name == "BODYSTRUCTURE" { item.structure = value }
                 else if name.hasPrefix("BODY["), let end = name.firstIndex(of: "]") {
                     var section = String(name[name.index(name.startIndex, offsetBy: 5)..<end])
@@ -354,6 +356,7 @@ final class IMAPSession: @unchecked Sendable {
                 known.flags = item.flags ?? known.flags
                 known.internalDate = item.internalDate ?? known.internalDate
                 known.structure = item.structure ?? known.structure
+                if item.size > 0 { known.size = item.size }
                 known.sections.merge(item.sections) { _, new in new }
                 messages[item.uid] = known
             } else {

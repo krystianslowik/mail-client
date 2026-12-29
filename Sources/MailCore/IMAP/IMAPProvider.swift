@@ -193,13 +193,13 @@ public actor IMAPProvider: MailProvider {
 
     /// `Message-ID`, or a stand-in made of what does not change when a message is moved, so that
     /// mail without one is still recognised in its new place.
-    static func headerKey(_ headers: [GmailMessage.Header], date: Date?) -> String {
+    static func headerKey(_ headers: [GmailMessage.Header], size: Int64) -> String {
         func value(_ name: String) -> String {
             headers.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.value ?? ""
         }
         let id = MIME.decodeWords(value("Message-ID"))
         if !id.isEmpty { return id }
-        let text = [value("Date"), value("From"), value("Subject"), "\(date?.timeIntervalSince1970 ?? 0)"]
+        let text = [value("Date"), value("From"), value("Subject"), "\(size)"]
             .joined(separator: "\n")
         return "<noid." + SHA256.hash(data: Data(text.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined() + "@local>"
     }
@@ -214,11 +214,11 @@ public actor IMAPProvider: MailProvider {
     private func listing(_ session: IMAPSession, _ selected: IMAPSelected, _ uids: [Int64]) async throws -> [Seen] {
         var seen: [Seen] = []
         for batch in stride(from: 0, to: uids.count, by: 500).map({ Array(uids[$0..<min($0 + 500, uids.count)]) }) {
-            let fetched = try await session.fetch(UIDSet(batch), "UID FLAGS INTERNALDATE \(Self.headerFields)").messages
+            let fetched = try await session.fetch(UIDSet(batch), "UID FLAGS INTERNALDATE RFC822.SIZE \(Self.headerFields)").messages
             for item in fetched {
                 let flags = item.flags ?? []
                 if flags.contains("\\deleted") { continue }
-                let key = Self.headerKey(IMAPMIME.headers(item.sections["HEADER"] ?? []), date: item.internalDate)
+                let key = Self.headerKey(IMAPMIME.headers(item.sections["HEADER"] ?? []), size: item.size)
                 let location = ServerLocation(mailboxID: selected.mailbox, uidValidity: selected.uidValidity,
                                               uid: item.uid, flags: Self.flagText(flags))
                 seen.append(Seen(id: try store.localID(accountID, at: location, messageID: key), uid: item.uid,
