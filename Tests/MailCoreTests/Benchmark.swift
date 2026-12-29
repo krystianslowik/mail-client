@@ -33,7 +33,12 @@ struct Benchmark {
                     INSERT INTO pending_label (account_id, message_id, label_id, present)
                       SELECT '\(account)', 'm' || i, 'STARRED', 1 FROM n WHERE i % 100 = 0;
                     INSERT INTO message_fts (rowid, content)
-                      SELECT rowid, subject || ' ' || snippet FROM message WHERE account_id = '\(account)';
+                      SELECT rowid, subject || ' ' || snippet || ' osoba ' || (CAST(substr(id, 2) AS INT) % 200)
+                        || ' p' || (CAST(substr(id, 2) AS INT) % 200) || ' example com' FROM message
+                      WHERE account_id = '\(account)';
+                    INSERT INTO attachment SELECT '\(account)', 'm' || i, '1', 'plik-' || i || '.pdf',
+                      'application/pdf', 1, NULL, '' FROM n WHERE i % 20 = 0;
+                    INSERT INTO message_label SELECT '\(account)', 'm' || i, 'TRASH' FROM n WHERE i % 97 = 0;
                     DROP TABLE n;
                     """)
             }
@@ -61,6 +66,14 @@ struct Benchmark {
         try time("list rare label") { _ = try store.threads(.named("Temat-40")) }
         try time("search, broad") { _ = try store.search("skrot") }
         try time("search, narrow") { _ = try store.search("49999") }
+        for query in ["from:p7", "from:me", "to:q12", "subject:temat", "subject:49999", "is:unread", "is:starred",
+                      "has:attachment", "filename:plik-49999", "label:temat-40", "before:1969-01-01",
+                      "before:2000-01-01 skrot", "newer_than:1y", "-skrot", "-from:p7", "skrot -subject:temat",
+                      "from:p7 skrot", "in:trash", "in:trash skrot", "in:anywhere 49999"] {
+            var count = 0
+            try time("search \(query)") { count = try store.search(query, allowBins: true).count }
+            print("BENCH   \(count) rows")
+        }
         try time("unread inbox count") { _ = try store.unreadThreadCount() }
         try time("unread counts per label") { _ = try store.unreadCountsByLabel() }
         try time("contacts for completion") { _ = try store.contacts() }
