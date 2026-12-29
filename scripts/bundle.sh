@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds mail-client.app (ad-hoc signed, for this Mac).
+# Builds mail-client.app for this Mac, ad-hoc signed unless SIGN_IDENTITY names a certificate.
 set -eu
 cd "$(dirname "$0")/.."
 swift build -c release --product MailApp
@@ -24,5 +24,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict></array>
 </dict></plist>
 PLIST
-codesign --force -s - "$app"
+codesign --force -s "${SIGN_IDENTITY:--}" "$app"
+# A certificate in the requirement, not a hash of this build, is what keeps the Keychain quiet.
+codesign -d -r- "$app" 2>&1 | grep designated || true
 echo "$app"

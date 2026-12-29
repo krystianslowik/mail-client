@@ -1,5 +1,5 @@
 #!/bin/sh
-# Packs the app into mail-client.dmg. Ad-hoc signed, not notarized; built for this Mac's architecture.
+# Packs the app into mail-client.dmg. Not notarized; built for this Mac's architecture.
 set -eu
 cd "$(dirname "$0")/.."
 ./scripts/bundle.sh

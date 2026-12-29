@@ -52,7 +52,7 @@ Lokalna baza: `~/Library/Application Support/mail-client/mail.db`. Poczta leży 
 
 Konto Google Workspace może wymagać zgody administratora na aplikację.
 
-Bez podpisu Developer ID macOS może pytać o dostęp do Keychain po każdym przebudowaniu.
+Przy podpisie ad-hoc macOS pyta o dostęp do Keychain po każdym przebudowaniu. Raz na swoim Macu: `./scripts/signing-setup.sh` (potrzebuje `gh`). Skrypt robi certyfikat self-signed i wpisuje go do sekretów repozytorium; od następnego buildu tożsamość jest stała. Zrób kopię `~/.config/mail-client/signing`.
 
 ## Zdjęcia współpracowników
 
@@ -68,7 +68,7 @@ Przesunięcie wątku dwoma palcami w prawo archiwizuje, w lewo odkłada. Zmiana 
 
 ## DMG do testów
 
-Buduje go CI (workflow `macos`, artefakt `mail-client-dmg`) albo lokalnie `./scripts/dmg.sh`. Tylko Apple Silicon, podpis ad-hoc, bez notaryzacji, więc Gatekeeper zablokuje pobraną aplikację. Po przeciągnięciu do Applications:
+Buduje go CI (workflow `macos`, artefakt `mail-client-dmg`) albo lokalnie `./scripts/dmg.sh`. Tylko Apple Silicon, podpis self-signed (bez sekretów ad-hoc), bez notaryzacji, więc Gatekeeper zablokuje pobraną aplikację. Po przeciągnięciu do Applications:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/mail-client.app

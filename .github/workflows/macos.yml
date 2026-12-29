@@ -19,6 +19,11 @@ jobs:
       - run: swift --version
       - run: swift build
       - run: swift test
+      - name: Signing certificate, if there is one
+        run: ./scripts/signing-ci.sh
+        env:
+          SIGNING_P12: ${{ secrets.SIGNING_P12 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
       - run: ./scripts/dmg.sh
       - uses: actions/upload-artifact@v4
         with:
