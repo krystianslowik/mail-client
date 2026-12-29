@@ -25,6 +25,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     private let ccField = RecipientField()
     private let bccField = RecipientField()
     private let subjectField = NSTextField()
+    private let suggestions = SuggestionList()
     private let textScroll = OverlayScrollView(frame: .zero)
     private let textView = NSTextView(frame: .zero)
     private var chrome: [NSView] = []
@@ -55,6 +56,24 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         for (field, which) in [(toField, Composer.Field.to), (ccField, .cc), (bccField, .bcc)] {
             field.changed = { [model] value in model.edit(which, value) }
             field.resized = { [weak self] in self?.needsLayout = true }
+            field.completing = { [weak self, model] query, taken in
+                model.complete(which, query, taken: taken)
+                self?.showSuggestions()
+            }
+            field.moveCompletion = { [weak self, model] step in
+                guard model.moveCompletion(step) else { return false }
+                self?.showSuggestions()
+                return true
+            }
+            field.takeCompletion = { [weak self, model] in
+                let address = model.takeCompletion()
+                if address != nil { self?.showSuggestions() }
+                return address
+            }
+            field.endCompletion = { [weak self, model] in
+                model.closeCompletion()
+                self?.showSuggestions()
+            }
             addSubview(field)
         }
         addSubview(subjectField)
@@ -75,6 +94,13 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         textView.delegate = self
         textScroll.documentView = textView
         addSubview(textScroll)
+        suggestions.isHidden = true
+        suggestions.picked = { [weak self, model] row in
+            guard let which = model.composer?.completion?.field, let address = model.takeCompletion(row),
+                  let self else { return }
+            field(which).take(address)
+            showSuggestions()
+        }
         isHidden = true
     }
 
@@ -114,9 +140,38 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
             signature = next
             rebuild(composer)
         }
+        showSuggestions()
         needsLayout = true
         needsDisplay = true
         if new { window?.makeFirstResponder(composer.to.isEmpty ? toField.input : textView) }
+    }
+
+    private func field(_ which: Composer.Field) -> RecipientField {
+        which == .cc ? ccField : which == .bcc ? bccField : toField
+    }
+
+    private func showSuggestions() {
+        guard let list = model.composer?.completion, model.composer?.inline == inline, !list.rows.isEmpty else {
+            suggestions.isHidden = true
+            return
+        }
+        suggestions.show(list.rows, selected: list.selected)
+        suggestions.isHidden = false
+        // Over everything, the buttons rebuilt since included.
+        addSubview(suggestions)
+        needsLayout = true
+    }
+
+    private func placeSuggestions() {
+        guard !suggestions.isHidden, let which = model.composer?.completion?.field else { return }
+        let field = field(which)
+        let size = NSSize(width: min(440, field.frame.width), height: suggestions.fittingHeight)
+        var y = field.frame.minY + field.input.frame.maxY + 6
+        // Above the input when there is no room below: a click outside the view would miss.
+        if y + size.height > bounds.height {
+            y = max(0, field.frame.minY + field.input.frame.minY - 6 - size.height)
+        }
+        suggestions.frame = NSRect(origin: NSPoint(x: field.frame.minX, y: y), size: size)
     }
 
     private func rebuild(_ composer: Composer) {
@@ -273,6 +328,10 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         textScroll.frame = NSRect(x: side, y: y + 10, width: width, height: max(40, bottom - y - 18))
         textView.frame.size.width = textScroll.contentSize.width
         textView.minSize = NSSize(width: 0, height: textScroll.contentSize.height)
+        toField.layoutSubtreeIfNeeded()
+        ccField.layoutSubtreeIfNeeded()
+        bccField.layoutSubtreeIfNeeded()
+        placeSuggestions()
         needsDisplay = true
     }
 

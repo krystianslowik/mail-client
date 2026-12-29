@@ -19,6 +19,11 @@ final class RecipientField: NSView, NSTextFieldDelegate {
     /// The number of lines may have changed.
     var resized: () -> Void = {}
     var removeLabel = ""
+    /// Completion: the list itself is kept by the model and drawn by the composer.
+    var completing: (String, [String]) -> Void = { _, _ in }
+    var moveCompletion: (Int) -> Bool = { _ in false }
+    var takeCompletion: () -> Address? = { nil }
+    var endCompletion: () -> Void = {}
     private var wasEmpty = true
 
     override var isFlipped: Bool { true }
@@ -51,15 +56,31 @@ final class RecipientField: NSView, NSTextFieldDelegate {
     func controlTextDidChange(_ notification: Notification) {
         recipients.type(input.stringValue)
         apply()
+        completing(recipients.query, recipients.pills.map(\.email))
+    }
+
+    func take(_ address: Address) {
+        recipients.take(address)
+        apply()
+        if input.currentEditor() == nil { window?.makeFirstResponder(input) }
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
+        endCompletion()
         recipients.finish()
         apply()
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if selector == #selector(NSResponder.moveDown(_:)) { return moveCompletion(1) }
+        if selector == #selector(NSResponder.moveUp(_:)) { return moveCompletion(-1) }
+        if selector == #selector(NSResponder.insertNewline(_:)) || selector == #selector(NSResponder.insertTab(_:)),
+           let address = takeCompletion() {
+            take(address)
+            return true
+        }
         if selector == #selector(NSResponder.insertNewline(_:)) {
+            endCompletion()
             recipients.finish()
             apply()
             return true

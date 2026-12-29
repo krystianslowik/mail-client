@@ -14,6 +14,7 @@ public struct Composer: Equatable, Sendable {
     /// A reply sits under its thread; a new message is a window of its own.
     public var inline: Bool
     public var problem: String?
+    public var completion: Completion?
     /// What the body held before anything was typed: the signature.
     var seed = ""
 

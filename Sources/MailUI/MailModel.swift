@@ -134,6 +134,7 @@ public final class MailModel {
         }
     }
     public internal(set) var composer: Composer?
+    var addressBook = AddressBook()
     /// How long a sent message can still be taken back.
     public var undoSeconds = 10
     public var notifications = true
@@ -918,6 +919,11 @@ public final class MailModel {
                 return true
             }
             if key == .escape {
+                // The list of addresses closes first, and only it.
+                if closeCompletion() {
+                    onChange()
+                    return true
+                }
                 closeComposer()
                 return true
             }
