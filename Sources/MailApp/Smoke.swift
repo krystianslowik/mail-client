@@ -32,8 +32,12 @@ enum Smoke {
         let ghosts = MotionGhost.made, ticks = SpringDriver.ticks
         model.archive()
         guard MotionGhost.made > ghosts else { throw Failure(description: "smoke FAIL: no row left as a copy") }
+        // Said apart from the rest: without frames nothing ever comes to rest.
+        for _ in 0..<20 where SpringDriver.ticks == ticks { try await pause(100) }
+        guard SpringDriver.ticks > ticks else {
+            throw Failure(description: "smoke FAIL: the display link never ticked, is the window on a screen?")
+        }
         try await settle(controller, "one archive")
-        guard SpringDriver.ticks > ticks else { throw Failure(description: "smoke FAIL: the display link never ticked") }
 
         for step in 0..<15 {
             model.archive()
