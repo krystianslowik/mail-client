@@ -64,10 +64,13 @@ enum MIME {
             let type = (part.mimeType ?? "").lowercased()
             var filename = part.filename ?? ""
             let contentID = part.header("Content-ID").trimmingCharacters(in: CharacterSet(charactersIn: "<> "))
-            // A picture shown inside the text often has no name.
-            if filename.isEmpty && type.hasPrefix("image/") && !contentID.isEmpty {
-                let kind = type.dropFirst(6).prefix { $0.isLetter || $0.isNumber }
-                filename = "image.\(kind)"
+            // A picture shown inside the text, or a whole attached mail, often has no name. Without
+            // one it could be neither opened nor forwarded.
+            if filename.isEmpty && !type.hasPrefix("text/") && !type.hasPrefix("multipart/")
+                && (part.body?.attachmentId != nil || (part.body?.size ?? 0) > 0) {
+                let kind = type.split(separator: "/").last.map { String($0.prefix { $0.isLetter || $0.isNumber }) } ?? ""
+                filename = type == "message/rfc822" ? "message.eml"
+                    : (type.hasPrefix("image/") ? "image." : "attachment.") + (kind.isEmpty ? "bin" : kind)
             }
             if !filename.isEmpty {
                 message.attachments.append(Attachment(

@@ -207,7 +207,9 @@ public final class MailModel {
     private var showAll = false
     /// Pictures inside the mails of the thread on screen, by message and part.
     var pictures: [String: [String: Data]] = [:]
-    var picturesAsked: Set<String> = []
+    var picturesAsked: [String: Set<String>] = [:]
+    /// Messages already asked for again because a picture of theirs was not stored.
+    var partsAsked: Set<String> = []
     var quoteCache: [String: (html: String, own: String?)] = [:]
     /// The message whose list the reader is being asked about.
     var unsubscribeAsked: String?
@@ -368,7 +370,7 @@ public final class MailModel {
             expanded = [:]
             showAll = false
             pictures = [:]
-            picturesAsked = []
+            picturesAsked = [:]
             quoteCache = [:]
             unsubscribeAsked = nil
         }

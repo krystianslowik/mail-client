@@ -68,6 +68,19 @@ struct GmailSearchTests {
         #expect(asked(h.effects)?.request != request.request)
     }
 
+    @Test func aPictureWithNoStoredPartAsksForTheMessageOnce() throws {
+        let h = try Harness()
+        let account = h.model.accounts[0].id
+        try h.model.store.save(account, Message(id: "old", threadID: "old", date: h.now, subject: "obrazek",
+                                                labelIDs: ["INBOX"], bodyHTML: "<img src=\"cid:logo\">"))
+        h.model.startSearch("obrazek")
+        h.model.open(ThreadKey(account, "old"), byUser: false)
+        let message = try #require(h.model.messages.first)
+        _ = h.model.withPictures(message.bodyHTML!, of: message)
+        _ = h.model.withPictures(message.bodyHTML!, of: message)
+        #expect(h.effects.filter { $0 == .loadBodies(accountID: account, messageIDs: ["old"]) }.count == 1)
+    }
+
     /// A live, a trashed and a spam thread in one list, all marked, the cursor on `cursor`.
     private func mixed(_ cursor: String) throws -> (Harness, (String) throws -> Set<String>) {
         let h = try Harness()

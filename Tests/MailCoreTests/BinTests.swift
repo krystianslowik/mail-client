@@ -150,4 +150,43 @@ struct BinTests {
         #expect(try store.pendingChanges("me").map(\.add) == [["STARRED"]])
         #expect(try !store.binsListed("me") && store.syncState("me").historyID == "5")
     }
+
+    private func oldDatabase(_ path: String) throws {
+        let old = try DatabaseQueue(path: path)
+        try Schema.migrator.migrate(old, upTo: "v8")
+        try old.write { db in
+            try db.execute(sql: """
+                INSERT INTO account (id, email) VALUES ('me', 'me@example.com');
+                INSERT INTO sync_state (account_id, generation, full_start_history_id, full_phase, full_page_token)
+                  VALUES ('me', 1, '100', 'all', '2');
+                INSERT INTO message (account_id, id, thread_id, date, subject, snippet, message_id_header,
+                  reference_ids, list_id, list_unsubscribe, body_text, generation) VALUES
+                  ('me', 'm1', 't1', 1, 's', 's', '', '', '', '', 'x', 1);
+                INSERT INTO message_label VALUES ('me', 'm1', 'INBOX');
+                INSERT INTO pending_label (account_id, message_id, label_id, present) VALUES ('me', 'm1', 'STARRED', 1);
+                DELETE FROM thread_dirty;
+                """)
+        }
+        try old.close()
+    }
+
+    /// The update arrives while the first download is half done and a change waits to be uploaded.
+    @Test func upgradingFromV8InTheMiddleOfAFullSyncFinishesIt() async throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("v8-\(UUID().uuidString).db").path
+        defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) } }
+        try oldDatabase(path)
+        let store = try MailStore(path: path)
+        #expect(try store.syncState("me").fullSync?.pageToken == nil)
+        #expect(try store.pendingChanges("me").map(\.add) == [["STARRED"]])
+        gmail.deliver(.init(id: "m1", thread: "t1"))
+        gmail.deliver(.init(id: "m2", thread: "t2", labels: ["TRASH"]))
+        gmail.deliver(.init(id: "m3", thread: "t3"))
+        let engine = SyncEngine(accountID: "me", store: store,
+                                client: GmailClient(transport: gmail, tokens: StaticToken(), sleep: { _ in }))
+        try await engine.sync()
+        #expect(try store.pendingChanges("me").isEmpty && gmail.mail["m1"]!.labels == ["INBOX", "STARRED"])
+        #expect(try store.syncState("me").fullSync == nil && store.binsListed("me"))
+        #expect(Set(try store.threads(.inbox).map(\.threadID)) == ["t1", "t3"])
+        #expect(try store.threads(.trash).map(\.threadID) == ["t2"])
+    }
 }

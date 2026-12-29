@@ -53,14 +53,29 @@ extension MailModel {
     /// quote: a picture in the hidden history is no attachment either.
     public func withPictures(_ html: String, of message: Message, whole: String? = nil)
         -> (html: String, hidden: Set<String>) {
-        let wanted = InlineImages.wanted(whole ?? html, message.attachments)
-        guard !wanted.isEmpty, let cursor else { return (html, []) }
-        guard let data = pictures[message.id] else {
-            if picturesAsked.insert(message.id).inserted {
-                onEffect(.loadImages(accountID: cursor.accountID, messageID: message.id, wanted))
-            }
-            return (html, Set(wanted.map(\.partID)))
+        guard let cursor else { return (html, []) }
+        if InlineImages.lacksParts(whole ?? html, message.attachments),
+           partsAsked.insert("\(cursor.accountID)/\(message.id)").inserted {
+            onEffect(.loadBodies(accountID: cursor.accountID, messageIDs: [message.id]))
         }
+        let wanted = InlineImages.wanted(whole ?? html, message.attachments)
+        guard !wanted.isEmpty else { return (html, []) }
+        let parts = Set(wanted.map(\.partID))
+        // Asked again when the message turns out to hold more than was stored.
+        if picturesAsked[message.id] != parts {
+            picturesAsked[message.id] = parts
+            pictures[message.id] = nil
+        } else if let data = pictures[message.id] {
+            return shown(html, message, wanted, data)
+        } else {
+            return (html, parts)
+        }
+        onEffect(.loadImages(accountID: cursor.accountID, messageID: message.id, wanted))
+        return (html, parts)
+    }
+
+    private func shown(_ html: String, _ message: Message, _ wanted: [MailCore.Attachment],
+                       _ data: [String: Data]) -> (html: String, hidden: Set<String>) {
         // What did not come, or is too big after all, stays a chip.
         let page = InlineImages.embed(html, message.attachments, data: data)
         let here = Set(InlineImages.wanted(html, message.attachments).map(\.partID))
@@ -73,7 +88,7 @@ extension MailModel {
 
     public func imagesLoaded(_ messageID: String, _ data: [String: Data]) {
         // The thread may have been left meanwhile.
-        guard picturesAsked.contains(messageID) else { return }
+        guard picturesAsked[messageID] != nil else { return }
         pictures[messageID] = data
         onChange()
     }

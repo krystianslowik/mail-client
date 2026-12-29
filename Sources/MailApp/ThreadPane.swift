@@ -400,7 +400,7 @@ final class ThreadPaneView: NSView {
             let images = model.loadsImages || showImages.contains(message.id)
             let page = model.withPictures(html, of: message, whole: message.bodyHTML)
             hidden = page.hidden
-            let cacheKey = "\(message.id)|\(images)|\(model.picturesReady.contains(message.id))|\(quoteOpen)"
+            let cacheKey = "\(message.id)|\(images)|\(model.picturesReady.contains(message.id))|\(message.attachments.count)|\(quoteOpen)"
             let view = htmlViews[cacheKey] ?? htmlView(page.html, designed: designed, images: images, replacing: message.id)
             view.onHeight = { [weak self] in
                 self?.scroller.column.needsLayout = true

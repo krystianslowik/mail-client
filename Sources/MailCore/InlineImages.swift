@@ -26,6 +26,13 @@ public enum InlineImages {
         }
     }
 
+    /// The HTML shows a picture no stored part answers to. An earlier build did not keep parts without
+    /// a name, so the message is worth asking for again.
+    public static func lacksParts(_ html: String, _ attachments: [Attachment]) -> Bool {
+        let known = Set(attachments.map { $0.contentID.lowercased() })
+        return references(html).contains { !known.contains($0.id) }
+    }
+
     /// The attachments worth fetching to show this HTML.
     public static func wanted(_ html: String, _ attachments: [Attachment]) -> [Attachment] {
         let named = Set(references(html).map(\.id))
