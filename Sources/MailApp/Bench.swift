@@ -7,6 +7,7 @@ import MailUI
 @MainActor
 enum Bench {
     static func run(directory: String) async throws {
+        MotionSettings.instant = true
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         let path = directory + "/bench.sqlite"
         try seed(MailStore(path: path))

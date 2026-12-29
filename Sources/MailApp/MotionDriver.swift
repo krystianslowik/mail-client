@@ -27,12 +27,13 @@ enum MotionSettings {
 extension NSView {
     /// The view is already in place; it is shown coming from `offset`, in the superview's
     /// coordinates. Additive, so a second call during the first does not jump.
-    func motionSlide(from offset: CGVector, velocity: CGVector = .zero, curve: SpringCurve) {
+    /// With `key` the next slide replaces this one, so the caller must carry the offset over.
+    func motionSlide(from offset: CGVector, velocity: CGVector = .zero, curve: SpringCurve, key: String? = nil) {
         guard !MotionSettings.instant else { return }
         wantsLayer = true
-        for (key, from, speed) in [("transform.translation.x", offset.dx, velocity.dx),
-                                   ("transform.translation.y", offset.dy, velocity.dy)] where from != 0 {
-            let animation = CASpringAnimation(keyPath: key)
+        for (path, from, speed) in [("transform.translation.x", offset.dx, velocity.dx),
+                                    ("transform.translation.y", offset.dy, velocity.dy)] where from != 0 {
+            let animation = CASpringAnimation(keyPath: path)
             animation.mass = 1
             animation.stiffness = curve.stiffness
             animation.damping = curve.damping
@@ -42,7 +43,7 @@ extension NSView {
             animation.toValue = 0
             animation.isAdditive = true
             animation.duration = animation.settlingDuration
-            layer?.add(animation, forKey: nil)
+            layer?.add(animation, forKey: key.map { $0 + path })
         }
     }
 
@@ -59,6 +60,10 @@ extension NSView {
         animation.toValue = NSValue(caTransform3D: CATransform3DIdentity)
         animation.duration = animation.settlingDuration
         layer.add(animation, forKey: "grow")
+    }
+
+    func motionStop(key: String) {
+        for path in ["transform.translation.x", "transform.translation.y"] { layer?.removeAnimation(forKey: key + path) }
     }
 
     /// Fades in. A view that fades out is a `MotionGhost`, which takes no clicks.
@@ -196,48 +201,90 @@ final class SpringDriver {
 
 // MARK: Copies
 
-/// A picture of a view, moved above the others: a row leaving, or one being carried.
+/// A picture of a view, moved above the others: a row leaving, one being carried, a closed panel.
 final class MotionGhost: NSView {
-    /// Rows paint no background of their own; without one the list would show through the copy.
-    private let plate = Canvas()
-    private let picture = NSImageView()
-
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    /// `rect` is the part of `view` to copy, `card` the opaque plate inside the copy. Call it before
-    /// the model changes: the copy is drawn now, and rows read the cursor and marks as they draw.
-    init?(of view: NSView, rect: NSRect, card: NSRect, radius: CGFloat = 14) {
-        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: rect) else { return nil }
+    /// `card` is an opaque plate under the content, for content that paints no background.
+    private init(content: NSView, size: NSSize, card: NSRect?, radius: CGFloat) {
+        super.init(frame: NSRect(origin: .zero, size: size))
+        wantsLayer = true
+        if let card {
+            let plate = Canvas.drawing { _ in Draw.box(card, radius: radius, fill: Theme.page) }
+            plate.frame = bounds
+            addSubview(plate)
+        }
+        content.frame = bounds
+        addSubview(content)
+        setAccessibilityElement(false)
+    }
+
+    /// Draws `painter` afresh, for a row that may be gone from the table already.
+    convenience init(size: NSSize, card: NSRect, radius: CGFloat = 14, painter: @escaping (NSRect) -> Void) {
+        self.init(content: Canvas.drawing(painter), size: size, card: card, radius: radius)
+    }
+
+    /// A bitmap of `view` as it is now. Take it before the view is hidden or changed.
+    convenience init?(of view: NSView) {
+        let rect = view.bounds
+        guard !rect.isEmpty, let bitmap = view.bitmapImageRepForCachingDisplay(in: rect) else { return nil }
         view.cacheDisplay(in: rect, to: bitmap)
         let image = NSImage(size: rect.size)
         image.addRepresentation(bitmap)
-        super.init(frame: NSRect(origin: .zero, size: rect.size))
-        wantsLayer = true
+        let picture = NSImageView()
         picture.image = image
         picture.imageScaling = .scaleNone
-        picture.frame = bounds
-        plate.frame = bounds
-        plate.painter = { _ in Draw.box(card, radius: radius, fill: Theme.page) }
-        addSubview(plate)
-        addSubview(picture)
-        setAccessibilityElement(false)
+        self.init(content: picture, size: rect.size, card: nil, radius: 0)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     /// `lifted` 0 lies flat, 1 casts the full shadow.
-    func pose(scale: CGFloat, tilt: CGFloat, lifted: CGFloat) {
+    func pose(scale: CGFloat, tilt: CGFloat = 0, lifted: CGFloat = 0) {
         guard let layer else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         // On the children's transform: AppKit owns `transform` of a view's own layer.
         layer.sublayerTransform = CATransform3D.centred(scale: scale, angle: tilt, in: layer)
         CATransaction.commit()
-        let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.25 * min(max(lifted, 0), 1))
-        shadow.shadowBlurRadius = 16
-        shadow.shadowOffset = NSSize(width: 0, height: -6)
-        self.shadow = shadow
+        guard lifted > 0 || shadow != nil else { return }
+        let cast = NSShadow()
+        cast.shadowColor = NSColor.black.withAlphaComponent(0.25 * min(max(lifted, 0), 1))
+        cast.shadowBlurRadius = 16
+        cast.shadowOffset = NSSize(width: 0, height: -6)
+        shadow = cast
+    }
+}
+
+/// A copy that accepts no clicks and holds others, such as the clip for rows that leave.
+final class MotionLayer: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+extension SpringDriver {
+    /// Moves a copy away as it fades, then removes it. It must be in a flipped superview.
+    /// `style` `.fade` only fades; `.instant` removes it at once.
+    func leave(_ ghost: NSView, by offset: CGVector = .zero, scale: CGFloat = 1, style: Motion.Style) {
+        let curve: SpringCurve, moves: Bool
+        switch style {
+        case .instant:
+            ghost.removeFromSuperview()
+            return
+        case .fade(let duration): (curve, moves) = (SpringCurve(response: duration * 2), false)
+        case .spring(let spring): (curve, moves) = (spring, true)
+        }
+        let origin = ghost.frame.origin, unit = SpringState.unit
+        let states = [SpringState(curve, value: 0, target: moves ? offset.dx : 0),
+                      SpringState(curve, value: 0, target: moves ? offset.dy : 0),
+                      SpringState(curve, value: 1, target: 0, epsilon: unit),
+                      SpringState(curve, value: 1, target: moves ? scale : 1, epsilon: unit)]
+        start(states, apply: { [weak ghost] values in
+            guard let ghost else { return }
+            ghost.setFrameOrigin(NSPoint(x: origin.x + values[0], y: origin.y + values[1]))
+            ghost.alphaValue = min(max(values[2], 0), 1)
+            if values[3] != 1 { (ghost as? MotionGhost)?.pose(scale: values[3]) }
+        }, done: { [weak ghost] _ in ghost?.removeFromSuperview() })
     }
 }

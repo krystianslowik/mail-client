@@ -233,6 +233,7 @@ enum Snapshot {
     ]
 
     static func run(directory: String) async throws {
+        MotionSettings.instant = true
         let folder = URL(fileURLWithPath: directory, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let now = Calendar.current.date(bySettingHour: 10, minute: 40, second: 0, of: Date()) ?? Date()
