@@ -11,13 +11,12 @@ public actor SyncEngine {
     private let progress: @Sendable (Progress) -> Void
     let accountID: String
     let store: MailStore
-    let client: GmailClient
+    let client: any MailProvider
     let pageSize: Int
-    private let parallel = 8
     let now: @Sendable () -> Date
     private let arrived: @Sendable ([Message]) -> Void
 
-    public init(accountID: String, store: MailStore, client: GmailClient, pageSize: Int = 100,
+    public init(accountID: String, store: MailStore, client: any MailProvider, pageSize: Int = 100,
                 progress: @escaping @Sendable (Progress) -> Void = { _ in },
                 now: @escaping @Sendable () -> Date = Date.init,
                 worker: @escaping @Sendable () -> WorkerClient? = { nil },
@@ -56,40 +55,27 @@ public actor SyncEngine {
 
     /// Fetches the body of a message stored with headers only.
     public func loadBody(_ messageID: String) async throws {
-        guard let message = try await fetch([messageID], format: .full).first else { return }
+        guard let message = try await fetch([messageID], includeBody: true).first else { return }
         try store.save(accountID, message)
     }
 
     /// List-Unsubscribe-Post is not stored; it is asked for when the reader wants out.
     public func unsubscribePost(_ messageID: String) async throws -> String {
-        try await client.message(messageID, format: .metadata).payload?.header("List-Unsubscribe-Post") ?? ""
+        try await client.header("List-Unsubscribe-Post", of: messageID)
     }
 
     /// The bytes of an attachment of a stored message.
     public func attachment(_ messageID: String, _ wanted: Attachment) async throws -> Data {
-        if let id = wanted.attachmentID {
-            do { return try await client.attachmentData(message: messageID, attachment: id) } catch GmailError.notFound {}
-            catch GmailError.badRequest {}
-        }
-        // The stored id went stale, or a small part came inside the message: ask for it again.
-        guard let item = try await raw([messageID], format: .full).first else { throw GmailError.notFound }
-        var queue = item.payload.map { [$0] } ?? []
-        while let part = queue.popLast() {
-            if part.partId == wanted.partID, let data = part.body?.data.flatMap({ Data(base64URL: $0) }) { return data }
-            queue += part.parts ?? []
-        }
-        guard let fresh = try await parse([item], format: .full).first,
-              let part = fresh.attachments.first(where: { $0.partID == wanted.partID }), let id = part.attachmentID
-        else { throw GmailError.notFound }
-        try store.save(accountID, fresh)
-        return try await client.attachmentData(message: messageID, attachment: id)
+        let content = try await client.attachment(wanted, of: messageID)
+        if let fresh = content.refreshed { try store.save(accountID, fresh) }
+        return content.data
     }
 
     /// Puts the attachments of a message into a draft, as a forward does.
     public func copyAttachments(of messageID: String, to draftID: String) async throws {
         // Asked for again only when what is stored may lack parts.
         if try store.message(accountID, messageID)?.partsComplete != true { try await loadBody(messageID) }
-        guard let message = try store.message(accountID, messageID) else { throw GmailError.notFound }
+        guard let message = try store.message(accountID, messageID) else { throw ProviderError.notFound }
         var files: [(filename: String, mimeType: String, data: Data)] = []
         for part in message.attachments {
             files.append((part.filename, part.mimeType, try await attachment(messageID, part)))
@@ -102,22 +88,16 @@ public actor SyncEngine {
         if let known = try store.drafts(accountID: accountID).first(where: { $0.gmailMessageID == messageID }) {
             return known
         }
-        var token: String?
-        var remote: GmailClient.DraftRef?
-        repeat {
-            let page = try await client.drafts(pageToken: token)
-            remote = page.drafts?.first { $0.message.id == messageID }
-            token = page.nextPageToken
-        } while remote == nil && token != nil
-        guard let remote, let message = try await fetch([messageID], format: .full).first else {
-            throw GmailError.notFound
+        guard let remote = try await client.draftID(holding: messageID),
+              let message = try await fetch([messageID], includeBody: true).first else {
+            throw ProviderError.notFound
         }
         var draft = Draft(accountID: accountID, threadID: message.threadID,
                           to: message.participants[.to] ?? [], cc: message.participants[.cc] ?? [],
                           bcc: message.participants[.bcc] ?? [], subject: message.subject,
                           body: message.bodyText ?? "", references: message.references)
         draft.inReplyTo = message.references.split(separator: " ").last.map(String.init) ?? ""
-        draft.gmailDraftID = remote.id
+        draft.gmailDraftID = remote
         draft.gmailMessageID = messageID
         draft.syncedVersion = 1
         var saved = try store.saveDraft(draft)
@@ -126,7 +106,7 @@ public actor SyncEngine {
             try await copyAttachments(of: messageID, to: saved.id)
             saved = try store.draft(saved.id) ?? saved
             // What Gmail has already contains them.
-            try store.setRemoteDraft(saved.id, accountID: accountID, draftID: remote.id, messageID: messageID,
+            try store.setRemoteDraft(saved.id, accountID: accountID, draftID: remote, messageID: messageID,
                                      version: saved.version)
             saved = try store.draft(saved.id) ?? saved
         }
@@ -159,13 +139,13 @@ public actor SyncEngine {
         guard let worker = worker(), let account = try? store.accounts().first(where: { $0.id == accountID }) else { return }
         var handover = Handover(accountID: accountID, email: account.email, store: store, worker: worker)
         handover.now = now
-        try? await handover.run(enabled: account.worker)
+        try? await handover.run(enabled: account.worker && client.capabilities.contains(.worker))
     }
 
     /// The next sync does not see this mail as new, so it is announced even when a rule or upload fails.
     private func applyRules(then fresh: [Message]) async throws {
         let client = client
-        let runner = RuleRunner(store: store) { _, name in try await client.createLabel(name) }
+        let runner = RuleRunner(store: store) { _, name, kind in try await client.createLabel(name, kind: kind) }
         let changed: Bool
         do { changed = try await runner.run(accountID) } catch {
             announce(fresh)
@@ -182,31 +162,30 @@ public actor SyncEngine {
         if !still.isEmpty { arrived(still) }
     }
 
-    /// Uploads queued label changes.
+    /// Uploads queued label changes. Local labels stay here.
     private func push() async throws {
+        let local = try store.localLabelIDs(accountID)
         for change in try store.pendingChanges(accountID) {
             do {
-                let labels = try await upload(change)
+                var remote = change
+                remote.add.removeAll { local.contains($0) }
+                remote.remove.removeAll { local.contains($0) }
+                let labels = remote.add.isEmpty && remote.remove.isEmpty ? nil : try await client.apply(remote)
                 try store.acknowledge(accountID, change, serverLabels: labels)
-            } catch GmailError.notFound {
+            } catch ProviderError.notFound {
                 try store.applyDeletion(accountID, change.messageID)
-            } catch GmailError.badRequest(let reason) {
-                // Permanent, e.g. the label was deleted elsewhere.
+            } catch ProviderError.badRequest(let reason) {
+                // Permanent, e.g. the label was deleted elsewhere. Local labels are not refused with it.
+                var mine = change
+                mine.add.removeAll { !local.contains($0) }
+                mine.remove.removeAll { !local.contains($0) }
+                if !mine.add.isEmpty || !mine.remove.isEmpty {
+                    try store.acknowledge(accountID, mine, serverLabels: nil)
+                }
                 try store.reject(accountID, change, reason: reason)
             }
             // Other errors stop the sync and keep the queue for the next run.
         }
-    }
-
-    /// One queued change, as the calls Gmail has for it. Returns the labels the message then has.
-    private func upload(_ change: PendingChange) async throws -> Set<String> {
-        let add = change.add.filter { $0 != "TRASH" }, remove = change.remove.filter { $0 != "TRASH" }
-        var labels: Set<String> = []
-        if change.add.contains("TRASH") || change.remove.contains("TRASH") {
-            labels = try await client.setTrashed(change.messageID, change.add.contains("TRASH"))
-            if add.isEmpty && remove.isEmpty { return labels }
-        }
-        return try await client.modify(change.messageID, add: add, remove: remove)
     }
 
     /// Returns the new mail worth announcing.
@@ -215,7 +194,7 @@ public actor SyncEngine {
         if let history = state.historyID, state.fullSync == nil {
             do {
                 return try await incremental(since: history)
-            } catch GmailError.historyExpired {
+            } catch ProviderError.historyExpired {
                 // The cursor expired. This is a normal path, not a failure.
                 try store.markArrivalsSince(accountID)
                 _ = try await start()
@@ -231,8 +210,8 @@ public actor SyncEngine {
 
     private func start() async throws -> SyncState.FullSync {
         // Read the cursor before listing, so nothing falls between the two.
-        let profile = try await client.profile()
-        return try store.beginFullSync(accountID, startHistoryID: profile.historyId)
+        let cursor = try await client.startCursor()
+        return try store.beginFullSync(accountID, startHistoryID: cursor)
     }
 
     /// Recent mail with bodies first, then metadata for everything else.
@@ -241,19 +220,16 @@ public actor SyncEngine {
         var token = sync.pageToken
         var processed = 0 // in this run, per phase
         while true {
-            let list: GmailClient.MessageList
+            let list: MessagePage
             do {
-                list = try await client.listMessages(
-                    query: phase == .recent ? "newer_than:90d" : nil, pageToken: token, pageSize: pageSize,
-                    includeSpamTrash: true)
-            } catch GmailError.badRequest where token != nil {
+                list = try await client.list(phase == .recent ? .recent : .all, pageToken: token, pageSize: pageSize)
+            } catch ProviderError.badRequest where token != nil {
                 token = nil // A stored page token expired: restart this phase.
                 continue
             }
-            let ids = (list.messages ?? []).map(\.id)
+            let ids = list.ids
             let done = try store.ids(accountID, among: ids, generation: sync.generation)
-            let messages = try await fetch(ids.filter { !done.contains($0) },
-                                           format: phase == .recent ? .full : .metadata)
+            let messages = try await fetch(ids.filter { !done.contains($0) }, includeBody: phase == .recent)
             processed += ids.count
             progress(Progress(phase: phase, processed: processed))
             token = list.nextPageToken
@@ -272,14 +248,12 @@ public actor SyncEngine {
     /// Once, for a mailbox synced before spam and trash were listed. The history cursor stays.
     private func listBins() async throws {
         guard try !store.binsListed(accountID) else { return }
-        for label in ["TRASH", "SPAM"] {
+        for scope in [ListScope.trash, .spam] {
             var token: String?
             repeat {
-                let list = try await client.listMessages(query: nil, pageToken: token, pageSize: pageSize,
-                                                         label: label, includeSpamTrash: true)
-                let ids = (list.messages ?? []).map(\.id)
-                let known = try store.knownIDs(accountID, among: ids)
-                for message in try await fetch(ids.filter { !known.contains($0) }, format: .metadata) {
+                let list = try await client.list(scope, pageToken: token, pageSize: pageSize)
+                let known = try store.knownIDs(accountID, among: list.ids)
+                for message in try await fetch(list.ids.filter { !known.contains($0) }, includeBody: false) {
                     try store.save(accountID, message)
                 }
                 token = list.nextPageToken
@@ -289,31 +263,19 @@ public actor SyncEngine {
     }
 
     private func incremental(since: String) async throws -> [Message] {
-        var added: Set<String> = [], relabeled: Set<String> = [], deleted: Set<String> = []
-        var token: String?
-        var latest = since
-        repeat {
-            let page = try await client.history(since: since, pageToken: token)
-            for record in page.history ?? [] {
-                added.formUnion((record.messagesAdded ?? []).map(\.message.id))
-                deleted.formUnion((record.messagesDeleted ?? []).map(\.message.id))
-                relabeled.formUnion(((record.labelsAdded ?? []) + (record.labelsRemoved ?? [])).map(\.message.id))
-            }
-            latest = page.historyId
-            token = page.nextPageToken
-        } while token != nil
+        let delta = try await client.changes(since: since)
+        let added = delta.added, deleted = delta.deleted
 
-        let changed = added.union(relabeled).subtracting(deleted)
+        let changed = added.union(delta.changed).subtracting(deleted)
         var known = try store.knownIDs(accountID, among: Array(changed))
         // A search may have stored new mail with its headers only; it still is new.
         known.subtract(try store.headersOnly(accountID, among: Array(known.intersection(added))))
-        let new = try await fetch(Array(changed.subtracting(known)), format: .full)
+        let new = try await fetch(Array(changed.subtracting(known)), includeBody: true)
         // Current labels are read from the server, so record order does not matter and replays are harmless.
-        var labels: [String: Set<String>] = [:]
-        for raw in try await raw(Array(known), format: .minimal) { labels[raw.id] = Set(raw.labelIds ?? []) }
+        let labels = known.isEmpty ? [:] : try await client.currentLabels(Array(known))
         let gone = known.subtracting(labels.keys)
-        try store.applyChanges(accountID, upserts: new, labels: labels, deleted: deleted.union(gone), historyID: latest,
-                               arrived: added)
+        try store.applyChanges(accountID, upserts: new, labels: labels, deleted: deleted.union(gone),
+                               historyID: delta.cursor, arrived: added, mailboxCursors: delta.mailboxCursors)
         try store.dropStaleDrafts(accountID, deletedMessages: deleted.union(gone))
         // Only mail that is new, unread and in the inbox; never one's own, a draft or a backfill.
         let fresh = new.filter {
@@ -323,45 +285,7 @@ public actor SyncEngine {
         return fresh.sorted { $0.date < $1.date }
     }
 
-    func fetch(_ ids: [String], format: GmailClient.Format) async throws -> [Message] {
-        try await parse(try await raw(ids, format: format), format: format)
-    }
-
-    private func parse(_ items: [GmailMessage], format: GmailClient.Format) async throws -> [Message] {
-        var messages: [Message] = []
-        for item in items {
-            let client = client
-            do {
-                messages.append(try await MIME.message(from: item, includeBody: format == .full) {
-                    try await client.attachmentData(message: item.id, attachment: $0)
-                })
-            } catch GmailError.notFound {
-                // Deleted between the two requests.
-            }
-        }
-        return messages
-    }
-
-    /// Bounded parallel fetch. A message deleted in the meantime is skipped.
-    private func raw(_ ids: [String], format: GmailClient.Format) async throws -> [GmailMessage] {
-        let client = client
-        return try await withThrowingTaskGroup(of: GmailMessage?.self) { group in
-            var next = 0
-            var result: [GmailMessage] = []
-            func add() {
-                guard next < ids.count else { return }
-                let id = ids[next]
-                next += 1
-                group.addTask {
-                    do { return try await client.message(id, format: format) } catch GmailError.notFound { return nil }
-                }
-            }
-            for _ in 0..<parallel { add() }
-            while let message = try await group.next() {
-                if let message { result.append(message) }
-                add()
-            }
-            return result
-        }
+    func fetch(_ ids: [String], includeBody: Bool) async throws -> [Message] {
+        ids.isEmpty ? [] : try await client.messages(ids, includeBody: includeBody)
     }
 }

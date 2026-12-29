@@ -1,19 +1,20 @@
 import Foundation
 import GRDB
 
-/// Turns matching rules into queued label changes. Gmail learns of them through the usual queue.
+/// Turns matching rules into queued label changes. The server learns of them through the usual queue.
 public struct RuleRunner: Sendable {
     let store: MailStore
     /// Makes a label an action names but the account lacks.
-    let createLabel: @Sendable (_ accountID: String, _ name: String) async throws -> MailLabel
+    let createLabel: @Sendable (_ accountID: String, _ name: String, _ kind: LabelKind) async throws -> MailLabel
 
     public init(store: MailStore,
-                createLabel: @escaping @Sendable (_ accountID: String, _ name: String) async throws -> MailLabel) {
+                createLabel: @escaping @Sendable (_ accountID: String, _ name: String,
+                                              _ kind: LabelKind) async throws -> MailLabel) {
         self.store = store
         self.createLabel = createLabel
     }
 
-    /// Makes the labels the rules name. Returns the rules that can run whole: one whose label Gmail
+    /// Makes the labels the rules name. Returns the rules that can run whole: one whose label the server
     /// refuses is left out, so that "label and archive" never archives without the label.
     func ready(_ accountID: String, _ rules: [Rule]) async throws -> [Rule] {
         var known = try store.labels(accountID)
@@ -23,13 +24,14 @@ public struct RuleRunner: Sendable {
             for action in rule.actions where action.type == .addLabel || action.type == .moveToFolder {
                 if known.contains(where: { MailLabel.sameName($0.name, action.value) }) { continue }
                 do {
-                    var label = try await createLabel(accountID, action.value)
-                    label.kind = action.type == .moveToFolder ? .folder : .label
+                    let kind: LabelKind = action.type == .moveToFolder ? .folder : .label
+                    var label = try await createLabel(accountID, action.value, kind)
+                    label.kind = kind
                     try store.addLabel(accountID, label)
                     known.append(label)
-                } catch GmailError.badRequest {
+                } catch ProviderError.badRequest {
                     whole = false
-                } catch GmailError.http(409, _) {
+                } catch ProviderError.http(409, _) {
                     whole = false
                 }
             }

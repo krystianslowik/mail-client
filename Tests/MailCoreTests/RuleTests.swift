@@ -211,7 +211,7 @@ struct RuleRunTests {
         #expect(trial.matches == [ThreadKey(me, "t1")] && trial.checked == 2 && trial.unknown == 0)
         #expect(try s.labels("a").contains("INBOX"))
         let client = GmailClient(transport: s.gmail, tokens: StaticToken(), sleep: { _ in })
-        let runner = RuleRunner(store: s.store) { _, name in try await client.createLabel(name) }
+        let runner = RuleRunner(store: s.store) { _, name, _ in try await client.createLabel(name) }
         let changes = try await runner.apply(wanted, to: trial.matches)
         #expect(changes.map(\.messageID) == ["a"])
         try s.store.revert(changes)

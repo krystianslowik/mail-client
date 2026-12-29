@@ -225,7 +225,7 @@ extension MailModel {
     public var laterNote: String? {
         guard overlay == .sendLater else { return nil }
         let account = composer?.draft.accountID ?? drafts.first { $0.id == rescheduling }?.accountID
-        let delegated = accounts.first { $0.id == account }?.worker == true && !workerAddress.isEmpty && hasWorkerSecret
+        let delegated = accounts.first { $0.id == account }?.worker == true && can(account, .worker) && !workerAddress.isEmpty && hasWorkerSecret
         return delegated ? nil : text.appMustRun
     }
 

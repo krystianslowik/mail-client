@@ -1,13 +1,5 @@
 import Foundation
 
-public enum GmailError: Error, Equatable {
-    case notFound
-    /// The history cursor is too old: a full sync is needed.
-    case historyExpired
-    case badRequest(String)
-    case http(Int, String)
-}
-
 public protocol AccessTokenProvider: Sendable {
     func accessToken() async throws -> String
     /// The server rejected the cached token.
@@ -47,7 +39,7 @@ public struct GmailClient: Sendable {
 
     public func profile() async throws -> Profile { try await get("/profile") }
 
-    func labels() async throws -> [MailLabel] {
+    public func labels() async throws -> [MailLabel] {
         let list: LabelList = try await get("/labels")
         return (list.labels ?? []).map { MailLabel(id: $0.id, name: $0.name, isSystem: $0.type == "system", kind: .label) }
     }
@@ -143,7 +135,7 @@ public struct GmailClient: Sendable {
     }
 
     /// The message a draft holds now; it changes with every edit. Nil when the draft is gone.
-    func draftMessageID(_ id: String) async throws -> String? {
+    public func draftMessageID(_ id: String) async throws -> String? {
         struct Held: Decodable { var message: DraftRef.Ref }
         do {
             let held: Held = try await get("/drafts/\(id)", [("format", "minimal")])
@@ -154,7 +146,7 @@ public struct GmailClient: Sendable {
     }
 
     /// The labels of each message of a thread, oldest first.
-    func threadLabels(_ id: String) async throws -> [(id: String, labels: Set<String>)] {
+    public func threadLabels(_ id: String) async throws -> [(id: String, labels: Set<String>)] {
         struct Reply: Decodable {
             struct Item: Decodable { var id: String; var labelIds: [String]? }
             var messages: [Item]?
@@ -170,7 +162,7 @@ public struct GmailClient: Sendable {
         } catch GmailError.notFound { return false }
     }
 
-    func deleteDraft(_ id: String) async throws {
+    public func deleteDraft(_ id: String) async throws {
         _ = try await perform("DELETE", base + "/drafts/\(id)", nil)
     }
 

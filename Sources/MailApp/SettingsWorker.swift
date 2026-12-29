@@ -22,7 +22,7 @@ extension SettingsView {
             row(text.workerSecretLabel, sub: model.hasWorkerSecret ? text.keySaved : text.keyMissing, control: secret),
             row(text.serverLabel, sub: state, control: check),
         ]), gap: 12)
-        let accounts = model.accounts.map { account in
+        let accounts = model.accounts.filter { $0.capabilities.contains(.worker) }.map { account in
             let toggle = Segmented.make([text.on, text.off], selected: account.worker ? 0 : 1) { [model] index in
                 model.update(account: account.id) { $0.worker = index == 0 }
             }

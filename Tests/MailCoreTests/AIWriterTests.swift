@@ -27,7 +27,7 @@ struct AIWriterTests {
                                          bodyText: String(repeating: "x", count: 30_000), bodyHTML: nil, attachments: []))
         }
         let writer = Writer()
-        let runner = AIRunner(rules: RuleRunner(store: store) { _, _ in throw AIError.busy },
+        let runner = AIRunner(rules: RuleRunner(store: store) { _, _, _ in throw AIError.busy },
                               client: AIClient(transport: writer, apiKey: "k"))
         return (store, writer, runner)
     }

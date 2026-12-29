@@ -812,6 +812,7 @@ public final class MailModel {
             return reload()
         }
         // A binned row among others is left alone, with whatever else its thread holds.
+        guard targetsCan(.archive) else { return }
         let live = targets { $0 == nil }
         leaving { perform({ self.text.archived($0) }, way: .right, on: live) { try actions.archive($0) } }
     }
@@ -840,7 +841,7 @@ public final class MailModel {
     /// In spam the same key says it is not.
     public func reportSpam() {
         if targetsBin == .spam { return restore() }
-        guard !listsWriting else { return }
+        guard !listsWriting, targetsCan(.spam) else { return }
         let live = targets { $0 == nil }
         leaving { thrownAway({ self.text.reportedSpam($0) }, on: live) { try actions.markSpam($0) } }
     }
@@ -867,6 +868,18 @@ public final class MailModel {
         return threads.filter { keys.contains($0.key) }
     }
 
+    /// Whether the account can do this. The window hides what it cannot.
+    public func can(_ accountID: String?, _ capability: ProviderCapabilities) -> Bool {
+        accounts.first { $0.id == accountID }?.capabilities.contains(capability) ?? false
+    }
+
+    /// True when every account the action is for can do it.
+    public func targetsCan(_ capability: ProviderCapabilities) -> Bool {
+        targets.allSatisfy { can($0.accountID, capability) }
+    }
+
+    public var canOpenOnWeb: Bool { cursor.map { can($0.accountID, .webLink) } ?? false }
+
     public var targetsStarred: Bool {
         let rows = targetRows
         return !rows.isEmpty && rows.allSatisfy { $0.labelIDs.contains("STARRED") }
@@ -878,7 +891,7 @@ public final class MailModel {
     }
 
     public func toggleStar() {
-        guard bin == nil, !listsWriting else { return }
+        guard bin == nil, !listsWriting, targetsCan(.star) else { return }
         let on = !targetsStarred
         perform({ on ? self.text.starred($0) : self.text.unstarred($0) }) { try actions.star($0, on: on) }
     }
@@ -1096,7 +1109,6 @@ public final class MailModel {
             (OverlayRow(title: text.undo, shortcut: "Z"), { self.undo() }),
             (OverlayRow(title: text.searchMail, shortcut: "/"), { self.startSearch() }),
             (OverlayRow(title: text.toggleSidebar, shortcut: "["), { self.toggleSidebar() }),
-            (OverlayRow(title: text.openInGmail), { self.openInGmail() }),
             (OverlayRow(title: text.refresh, shortcut: "⌘R"), { self.onEffect(.sync) }),
             (OverlayRow(title: text.addAccount), { self.onEffect(.addAccount) }),
             (OverlayRow(title: text.settings, shortcut: "⌘,"), { self.showSettings() }),
@@ -1104,6 +1116,9 @@ public final class MailModel {
             (OverlayRow(title: text.splitsTitle), { self.showSplits() }),
             (OverlayRow(title: text.keyboardShortcuts, shortcut: "?"), { self.show(.shortcuts) }),
         ]
+        if canOpenOnWeb, let at = list.firstIndex(where: { $0.0.title == text.refresh }) {
+            list.insert((OverlayRow(title: text.openInGmail), { self.openInGmail() }), at: at)
+        }
         list.insert(contentsOf: threadCommands, at: 4)
         if canMakeRule {
             list.append((OverlayRow(title: text.ruleFromThread), { self.ruleFromThread() }))
@@ -1159,7 +1174,12 @@ public final class MailModel {
                 read,
             ]
         }
-        return list
+        // What the account cannot do is not offered.
+        var hidden: Set<String> = []
+        if !targetsCan(.archive) { hidden.insert(text.archive) }
+        if !targetsCan(.spam) { hidden.insert(text.reportSpam) }
+        if !targetsCan(.star) { hidden.formUnion([text.star, text.unstar]) }
+        return list.filter { !hidden.contains($0.0.title) }
     }
 
     private var overlayEntries: [(OverlayRow, () -> Void)] {
@@ -1350,6 +1370,7 @@ public final class MailModel {
     /// The link format is Gmail's web UI, not the API.
     public func openInGmail() {
         guard let cursor, let account = accounts.first(where: { $0.id == cursor.accountID }),
+              account.capabilities.contains(.webLink),
               let user = account.email.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
               let url = URL(string: "https://mail.google.com/mail/u/?authuser=\(user)#\(bin == .trash ? "trash" : bin == .spam ? "spam" : "all")/\(cursor.threadID)")
         else { return }

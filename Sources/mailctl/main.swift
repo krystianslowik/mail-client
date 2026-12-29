@@ -107,13 +107,12 @@ case "worker-login":
 case "accounts":
     for a in try store.accounts() { print(a.needsLogin ? "\(a.email)  (needs login)" : a.email) }
 case "sync":
-    let oauth = try oauth()
     var failed = false
     print("First sync can take long. Ctrl-C is safe: the next run resumes.")
     for account in try store.accounts() {
-        let client = GmailClient(transport: transport,
-                                 tokens: AccountTokens(accountID: account.id, oauth: oauth, store: tokens))
         do {
+            let client = try Providers.make(account, store: store, transport: transport, tokens: tokens,
+                                            oauth: { try oauth() })
             print("\(account.email): syncing")
             try await SyncEngine(accountID: account.id, store: store, client: client) { p in
                 let what = p.phase == .recent ? "recent mail with bodies" : "all mail, headers"

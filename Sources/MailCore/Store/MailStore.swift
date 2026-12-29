@@ -34,14 +34,21 @@ public final class MailStore: Sendable {
 
     // MARK: Accounts
 
-    public func addAccount(id: String, email: String) throws {
+    public func addAccount(id: String, email: String, kind: ProviderKind = .gmail,
+                           server: ServerSettings = ServerSettings()) throws {
         try write { db in
+            // The stored cursor and ids mean something to one protocol only.
+            if let old = try String.fetchOne(db, sql: "SELECT kind FROM account WHERE id = ?", arguments: [id]),
+               old != kind.rawValue {
+                throw ProviderError.badRequest("\(email) is already added as a \(old) account")
+            }
             let used = try Int.fetchSet(db, sql: "SELECT slot FROM account")
             let slot = (0...used.count).first { !used.contains($0) } ?? 0
             try db.execute(sql: """
-                INSERT INTO account (id, email, slot) VALUES (?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET email = excluded.email, needs_login = 0
-                """, arguments: [id, email, slot])
+                INSERT INTO account (id, email, slot, kind, settings) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET email = excluded.email, needs_login = 0,
+                  settings = excluded.settings
+                """, arguments: [id, email, slot, kind.rawValue, server.json])
             try db.execute(sql: "INSERT OR IGNORE INTO sync_state (account_id) VALUES (?)", arguments: [id])
         }
     }
@@ -53,8 +60,11 @@ public final class MailStore: Sendable {
     public func accounts() throws -> [Account] {
         try db.read { db in
             try Row.fetchAll(db, sql: "SELECT * FROM account ORDER BY slot").map {
-                Account(id: $0["id"], email: $0["email"], needsLogin: $0["needs_login"], slot: $0["slot"],
+                var account = Account(id: $0["id"], email: $0["email"], needsLogin: $0["needs_login"], slot: $0["slot"],
                         name: $0["name"], color: $0["color"], symbol: $0["symbol"], signature: $0["signature"], ai: $0["ai"], agent: $0["agent"], worker: $0["worker"])
+                account.kind = ProviderKind(rawValue: $0["kind"]) ?? .gmail
+                account.server = ServerSettings(json: $0["settings"])
+                return account
             }
         }
     }
@@ -171,7 +181,8 @@ public final class MailStore: Sendable {
     /// value, so replaying them after an interruption is harmless.
     /// `arrived` are the messages that history reports as added; they are queued for the rules.
     public func applyChanges(_ accountID: String, upserts: [Message], labels: [String: Set<String>],
-                             deleted: Set<String>, historyID: String, arrived: Set<String> = []) throws {
+                             deleted: Set<String>, historyID: String, arrived: Set<String> = [],
+                             mailboxCursors: [String: String] = [:]) throws {
         try inBatches(upserts) { db, slice in
             let generation = try Int.fetchOne(db, sql: "SELECT generation FROM sync_state WHERE account_id = ?",
                                               arguments: [accountID]) ?? 0
@@ -199,6 +210,10 @@ public final class MailStore: Sendable {
             for id in arrived.subtracting(deleted) { try Self.enqueue(db, accountID, id) }
             try db.execute(sql: "UPDATE sync_state SET history_id = ? WHERE account_id = ?",
                            arguments: [historyID, accountID])
+            for (mailbox, cursor) in mailboxCursors {
+                try db.execute(sql: "UPDATE mailbox SET cursor = ? WHERE account_id = ? AND id = ?",
+                               arguments: [cursor, accountID, mailbox])
+            }
         }
     }
 
@@ -297,6 +312,16 @@ public final class MailStore: Sendable {
     }
 
     private static func upsert(_ db: Database, _ accountID: String, _ m: Message, _ generation: Int) throws {
+        // Threads made here (not Gmail's) may have been merged after this value was built.
+        var threadID = m.threadID
+        for header in Self.messageIDs(in: [m.messageIDHeader, m.references]) {
+            if let known = try String.fetchOne(db.cachedStatement(sql: """
+                SELECT thread_id FROM thread_ref WHERE account_id = ? AND rfc_id = ?
+                """), arguments: [accountID, header]) {
+                threadID = known
+                break
+            }
+        }
         // A metadata-only refetch must not erase a stored body.
         let rowID = try Int64.fetchOne(db, sql: """
             INSERT INTO message (account_id, id, thread_id, date, subject, snippet, message_id_header,
@@ -316,7 +341,7 @@ public final class MailStore: Sendable {
               calendar_method = CASE WHEN COALESCE(excluded.body_text, excluded.body_html) IS NULL
                 THEN calendar_method ELSE excluded.calendar_method END
             RETURNING rowid
-            """, arguments: [accountID, m.id, m.threadID, m.date.timeIntervalSince1970, m.subject, m.snippet,
+            """, arguments: [accountID, m.id, threadID, m.date.timeIntervalSince1970, m.subject, m.snippet,
                              m.messageIDHeader, m.references, m.listID, m.listUnsubscribe, m.bodyText,
                              m.bodyHTML, generation, m.autoSubmitted, m.precedence,
                              m.partsComplete, m.calendarMethod])!
@@ -350,26 +375,29 @@ public final class MailStore: Sendable {
     private static func setLabels(_ db: Database, _ accountID: String, _ id: String, _ labels: Set<String>) throws {
         guard try Int.fetchOne(db, sql: "SELECT 1 FROM message WHERE account_id = ? AND id = ?",
                                arguments: [accountID, id]) != nil else { return }
-        try db.execute(sql: "DELETE FROM message_label WHERE account_id = ? AND message_id = ?",
-                       arguments: [accountID, id])
+        // Local labels are not the server's to take away.
+        try db.cachedStatement(sql: """
+            DELETE FROM message_label WHERE account_id = ?1 AND message_id = ?2
+              AND label_id NOT IN (SELECT id FROM label WHERE account_id = ?1 AND local = 1)
+            """).execute(arguments: [accountID, id])
         for label in labels {
-            try db.execute(sql: "INSERT INTO message_label VALUES (?, ?, ?)", arguments: [accountID, id, label])
+            try db.execute(sql: "INSERT OR IGNORE INTO message_label VALUES (?, ?, ?)", arguments: [accountID, id, label])
         }
     }
 
     // MARK: Labels
 
-    /// Replaces the label list. The locally chosen `kind` survives.
+    /// Replaces the server's labels. The locally chosen `kind` and the local labels survive.
     public func saveLabels(_ accountID: String, _ labels: [MailLabel]) throws {
         try write { db in
             for l in labels {
                 try db.execute(sql: """
-                    INSERT INTO label (account_id, id, name, is_system) VALUES (?, ?, ?, ?)
+                    INSERT INTO label (account_id, id, name, is_system, kind) VALUES (?, ?, ?, ?, ?)
                     ON CONFLICT(account_id, id) DO UPDATE SET name = excluded.name, is_system = excluded.is_system
-                    """, arguments: [accountID, l.id, l.name, l.isSystem])
+                    """, arguments: [accountID, l.id, l.name, l.isSystem, l.kind.rawValue])
             }
             let keep = Set(labels.map(\.id))
-            for id in try String.fetchAll(db, sql: "SELECT id FROM label WHERE account_id = ?",
+            for id in try String.fetchAll(db, sql: "SELECT id FROM label WHERE account_id = ? AND local = 0",
                                           arguments: [accountID]) where !keep.contains(id) {
                 try db.execute(sql: "DELETE FROM label WHERE account_id = ? AND id = ?", arguments: [accountID, id])
             }
@@ -396,9 +424,17 @@ public final class MailStore: Sendable {
         try db.read { db in
             try Row.fetchAll(db, sql: "SELECT * FROM label WHERE account_id = ? ORDER BY name",
                              arguments: [accountID]).map {
-                MailLabel(id: $0["id"], name: $0["name"], isSystem: $0["is_system"],
+                var label = MailLabel(id: $0["id"], name: $0["name"], isSystem: $0["is_system"],
                           kind: LabelKind(rawValue: $0["kind"]) ?? .label)
+                label.isLocal = $0["local"]
+                return label
             }
+        }
+    }
+
+    func localLabelIDs(_ accountID: String) throws -> Set<String> {
+        try db.read { db in
+            try String.fetchSet(db, sql: "SELECT id FROM label WHERE account_id = ? AND local = 1", arguments: [accountID])
         }
     }
 
@@ -447,10 +483,21 @@ public final class MailStore: Sendable {
         }
     }
 
-    /// Gmail accepted the change: fold it into server state and drop it from the queue.
-    public func acknowledge(_ accountID: String, _ change: PendingChange, serverLabels: Set<String>) throws {
+    /// The server accepted the change: fold it into server state and drop it from the queue.
+    /// `serverLabels` is nil when the change was about local labels only.
+    public func acknowledge(_ accountID: String, _ change: PendingChange, serverLabels: Set<String>?) throws {
         try write { db in
-            try Self.setLabels(db, accountID, change.messageID, serverLabels)
+            if let serverLabels { try Self.setLabels(db, accountID, change.messageID, serverLabels) }
+            // Local labels have no server to confirm them: they become state here.
+            for (label, present) in change.add.map({ ($0, true) }) + change.remove.map({ ($0, false) }) {
+                try db.execute(sql: present ? """
+                    INSERT OR IGNORE INTO message_label SELECT ?1, ?2, ?3 WHERE EXISTS
+                      (SELECT 1 FROM label WHERE account_id = ?1 AND id = ?3 AND local = 1)
+                    """ : """
+                    DELETE FROM message_label WHERE account_id = ?1 AND message_id = ?2 AND label_id = ?3 AND EXISTS
+                      (SELECT 1 FROM label WHERE account_id = ?1 AND id = ?3 AND local = 1)
+                    """, arguments: [accountID, change.messageID, label])
+            }
             try db.execute(sql: "DELETE FROM pending_label WHERE account_id = ? AND message_id = ? AND seq <= ?",
                            arguments: [accountID, change.messageID, change.throughSequence])
         }
@@ -787,12 +834,13 @@ public final class MailStore: Sendable {
 
     public func addLabel(_ accountID: String, _ label: MailLabel) throws {
         try write { db in
-            try db.execute(sql: "INSERT OR REPLACE INTO label (account_id, id, name, is_system, kind) VALUES (?, ?, ?, ?, ?)",
-                           arguments: [accountID, label.id, label.name, label.isSystem, label.kind.rawValue])
+            try db.execute(sql: """
+                INSERT OR REPLACE INTO label (account_id, id, name, is_system, kind, local) VALUES (?, ?, ?, ?, ?, ?)
+                """, arguments: [accountID, label.id, label.name, label.isSystem, label.kind.rawValue, label.isLocal])
         }
     }
 
-    /// Drops a change Gmail will never accept, so it cannot block the queue.
+    /// Drops a change the server will never accept, so it cannot block the queue.
     public func reject(_ accountID: String, _ change: PendingChange, reason: String) throws {
         try write { db in
             try db.execute(sql: "DELETE FROM pending_label WHERE account_id = ? AND message_id = ? AND seq <= ?",

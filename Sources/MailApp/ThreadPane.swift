@@ -196,7 +196,7 @@ final class ThreadPaneView: NSView {
             toolbarRight.append(Buttons.icon("envelope.badge", label: "\(model.text.readToggle) (U)") { [model] in
                 model.toggleRead()
             })
-            if model.marked.isEmpty {
+            if model.marked.isEmpty && model.canOpenOnWeb {
                 toolbarRight.append(Buttons.icon("arrow.up.forward", label: model.text.openInGmail) { [model] in
                     model.openInGmail()
                 })
@@ -204,9 +204,11 @@ final class ThreadPaneView: NSView {
             (toolbarLeft + toolbarRight).forEach { toolbar.addSubview($0) }
             return
         }
-        toolbarLeft.append(button(model.text.archive, key: "E", symbol: "archivebox") { [model] in
-            model.archive()
-        })
+        if model.targetsCan(.archive) {
+            toolbarLeft.append(button(model.text.archive, key: "E", symbol: "archivebox") { [model] in
+                model.archive()
+            })
+        }
         if model.mailbox == .snoozed {
             toolbarLeft.append(button(model.text.bringBack, symbol: "tray.and.arrow.down") { [model] in
                 model.bringBack()
@@ -238,7 +240,7 @@ final class ThreadPaneView: NSView {
             box.view = why
             toolbarRight.append(why)
         }
-        if model.marked.isEmpty {
+        if model.marked.isEmpty && model.canOpenOnWeb {
             toolbarRight.append(Buttons.icon("arrow.up.forward", label: model.text.openInGmail) { [model] in
                 model.openInGmail()
             })
@@ -257,11 +259,16 @@ final class ThreadPaneView: NSView {
 
     private func showMore(from anchor: NSView) {
         let menu = NSMenu()
-        let entries: [(String, String, () -> Void)] = [
-            (model.targetsStarred ? model.text.unstar : model.text.star, "*", { [model] in model.toggleStar() }),
+        var entries: [(String, String, () -> Void)] = [
             (model.targetsUnread ? model.text.markRead : model.text.markUnread, "U", { [model] in model.toggleRead() }),
-            (model.text.reportSpam, "!", { [model] in model.reportSpam() }),
         ]
+        if model.targetsCan(.star) {
+            entries.insert((model.targetsStarred ? model.text.unstar : model.text.star, "*",
+                            { [model] in model.toggleStar() }), at: 0)
+        }
+        if model.targetsCan(.spam) {
+            entries.append((model.text.reportSpam, "!", { [model] in model.reportSpam() }))
+        }
         for (title, key, action) in entries {
             menu.addItem(ClosureMenuItem("\(title)  (\(key))", handler: action))
         }

@@ -1,7 +1,7 @@
 import Foundation
 import MailCore
 
-/// "Search all of Gmail": only recent mail has its text on this Mac.
+/// Search on the server: only recent mail has its text on this Mac.
 public enum RemoteSearchState: Equatable, Sendable {
     case idle, searching, done, failed
 }
@@ -9,21 +9,28 @@ public enum RemoteSearchState: Equatable, Sendable {
 extension MailModel {
     /// The row at the end of the results; nil when there is nothing more to ask.
     public var remoteSearchRow: String? {
-        guard let search, !SearchQuery(search).isEmpty, !accounts.isEmpty else { return nil }
+        guard let search, !SearchQuery(search).isEmpty, !remoteAccounts.isEmpty else { return nil }
+        // Gmail keeps its name where nothing else is asked.
+        let gmail = remoteAccounts.allSatisfy { $0.kind == .gmail }
         return switch remoteSearch {
-        case .idle: text.searchGmail
-        case .searching: text.searchingGmail
-        case .failed: text.gmailSearchFailed
+        case .idle: gmail ? text.searchGmail : text.searchServer
+        case .searching: gmail ? text.searchingGmail : text.searchingServer
+        case .failed: gmail ? text.gmailSearchFailed : text.serverSearchFailed
         case .done: nil
         }
     }
 
+    /// The accounts on screen that can be asked.
+    private var remoteAccounts: [Account] {
+        accounts.filter { (scope == nil || $0.id == scope) && $0.capabilities.contains(.remoteSearch) }
+    }
+
     public func searchGmail() {
-        guard let search, !SearchQuery(search).isEmpty, !accounts.isEmpty,
+        guard let search, !SearchQuery(search).isEmpty, !remoteAccounts.isEmpty,
               remoteSearch == .idle || remoteSearch == .failed else { return }
         remoteSearch = .searching
         remoteRequest += 1
-        onEffect(.searchGmail(search, accountIDs: scope.map { [$0] } ?? accounts.map(\.id), request: remoteRequest))
+        onEffect(.searchGmail(search, accountIDs: remoteAccounts.map(\.id), request: remoteRequest))
         onChange()
     }
 

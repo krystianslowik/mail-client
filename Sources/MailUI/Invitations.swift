@@ -175,7 +175,7 @@ extension MailModel {
         let to = Set((message.participants[.to] ?? []).map { $0.email.lowercased() })
         guard let me = event.attendees.first(where: { $0.email == own }), to.contains(own) else {
             // An alias or a group may be the guest: Gmail knows.
-            card.answerInGmail = event.attendees.contains { to.contains($0.email) || $0.email == own }
+            card.answerInGmail = canOpenOnWeb && event.attendees.contains { to.contains($0.email) || $0.email == own }
             return card
         }
         if ["ACCEPTED", "DECLINED", "TENTATIVE"].contains(me.status) { card.answered = text.yourAnswer(me.status) }
@@ -185,7 +185,7 @@ extension MailModel {
         let links = ReplyLinks.find(in: Quotes.splitHTML(html) ?? html)
         card.answers = [(InviteAnswer.yes, text.answerYes), (.maybe, text.answerMaybe), (.no, text.answerNo)]
             .compactMap { answer, title in links[answer].map { InviteCard.Answer(title: title, url: $0) } }
-        card.answerInGmail = card.answers.isEmpty
+        card.answerInGmail = canOpenOnWeb && card.answers.isEmpty
         return card
     }
 

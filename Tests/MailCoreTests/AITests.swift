@@ -40,7 +40,7 @@ private struct Setup {
         try store.updateAccount(account)
         try store.save(rule)
         self.store = store
-        rules = RuleRunner(store: store) { _, name in MailLabel(id: "made-\(name)", name: name, isSystem: false, kind: .label) }
+        rules = RuleRunner(store: store) { _, name, _ in MailLabel(id: "made-\(name)", name: name, isSystem: false, kind: .label) }
         runner = AIRunner(rules: rules, client: AIClient(transport: model, apiKey: "k"))
     }
 
@@ -190,7 +190,7 @@ struct AITests {
         try await s.arrive("1")
         _ = try await s.runner.run(me)
         let item = try #require(try s.store.reviews().first)
-        let offline = RuleRunner(store: s.store) { _, _ in throw GmailError.http(503, "") }
+        let offline = RuleRunner(store: s.store) { _, _, _ in throw GmailError.http(503, "") }
         await #expect(throws: GmailError.self) { try await offline.answer(item, "yes") }
         #expect(try s.store.reviews() == [item])
     }
