@@ -804,7 +804,10 @@ public final class MailStore: Sendable {
 
     /// Returns recorded failures once.
     public func takePushFailures() throws -> [PushFailure] {
-        try write { db in
+        // Asked on every refresh of the window, which must not wait for the writer to learn of nothing.
+        guard try db.read({ db in try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM push_failure)") }) == true
+        else { return [] }
+        return try write { db in
             let failures = try Row.fetchAll(db, sql: "SELECT * FROM push_failure ORDER BY id").map {
                 PushFailure(messageID: $0["message_id"], reason: $0["reason"])
             }

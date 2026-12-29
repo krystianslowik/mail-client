@@ -121,6 +121,27 @@ struct InvitationTests {
         #expect(model.invitationFold(card, of: message) == InviteFold(note: "Bring the annex, please."))
     }
 
+    @Test func nothingAboveTheDetailsIsLostOrSaidTwice() throws {
+        var (model, message) = try opened()
+        let ics = "BEGIN:VCALENDAR\nMETHOD:REQUEST\nBEGIN:VEVENT\nSUMMARY:Review\nDTSTART:20270114T090000Z\n"
+            + "ATTENDEE:mailto:praca@example.com\nDESCRIPTION:First part.\\n\\nSecond part.\n"
+            + "END:VEVENT\nEND:VCALENDAR"
+        model.invitationLoaded(message.id, Data(ics.utf8))
+        let card = try #require(model.invitation(message, calendar: warsaw))
+        message.bodyHTML = googleHTML(note: "<div style=\"display:none\"><div>preview</div> more preview</div>"
+            + "<h1>Review</h1><h2>Join with Google Meet</h2><p>Come early.</p>"
+            + "<div>First part.</div><div>Second part.</div>")
+        #expect(model.invitationFold(card, of: message)?.note == "Come early.\n\nFirst part.\nSecond part.")
+    }
+
+    @Test func aLoneMarkKeepsTheDescription() {
+        func note(_ description: String) -> String? {
+            ICalendar.parse(Data("BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:20270114T090000Z\nDESCRIPTION:\(description)\nEND:VEVENT\nEND:VCALENDAR".utf8))?.note
+        }
+        #expect(note("a\\n-::~\\nb") == "a\n-::~\nb")
+        #expect(note("a\\n-::~\\ncall\\n-::~\\nb\\n-::~\\nc") == "a\nb\n-::~\nc")
+    }
+
     @Test func nothingIsFoldedWithoutAReadableCalendar() throws {
         var (model, message) = try opened()
         let card = try #require(model.invitation(message, calendar: warsaw))

@@ -13,11 +13,13 @@ enum Bench {
         try seed(MailStore(path: path))
         report("memory after seeding, before the window")
 
-        // A connection that has read nothing yet.
-        let cold = try MailStore(path: path)
-        let asked = ContinuousClock.now
-        _ = try cold.threads(.inbox, limit: 50)
-        print("bench first list query, cold \(milliseconds(since: asked)) ms")
+        // A connection that has read nothing yet; the system still holds the file from the seeding.
+        do {
+            let cold = try MailStore(path: path)
+            let asked = ContinuousClock.now
+            _ = try cold.threads(.inbox, limit: 50)
+            print("bench first list query, new connection \(milliseconds(since: asked)) ms")
+        }
 
         let start = ContinuousClock.now
         let model = MailModel(store: try MailStore(path: path))
@@ -113,6 +115,9 @@ enum Bench {
             guard let key = model.cursor else { return }
             let render = model.onChange
             measure(index, "database write") { _ = try? MailActions(store: model.store).archive([key]) }
+            // The first reads after the write, one by one: the reload below would otherwise pay for them unseen.
+            measure(index, "push failures") { _ = try? model.store.takePushFailures() }
+            measure(index, "first list query after the write") { _ = try? model.store.threads(.inbox, limit: 550) }
             // Reads the list and the counts and loads the next thread, without showing any of it.
             model.onChange = {}
             measure(index, "reload") { model.reload() }

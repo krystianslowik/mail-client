@@ -32,26 +32,64 @@ public struct InviteFold: Equatable, Sendable {
 extension MailModel {
     /// The headings under which Google's mail begins to repeat the event. Whole lines only: a note
     /// may well begin with one of these words.
-    private static let detailHeadings: Set<String> = [
-        "when", "kiedy", "join with google meet", "dołącz przez google meet", "dołącz w google meet",
+    private static let detailHeadings: Set<String> = ["when", "kiedy"]
+    /// May stand above them. The card has a button for the call.
+    private static let callHeadings: Set<String> = [
+        "join with google meet", "dołącz przez google meet", "dołącz w google meet",
     ]
+
+    /// Without what is set not to be seen, such as a preview line, whatever is nested in it.
+    private static func visible(_ html: String) -> String {
+        var html = html
+        let hidden = "(?i)<(div|span)\\b[^>]*display\\s*:\\s*none[^>]*>"
+        var from = html.startIndex
+        for _ in 0..<50 {
+            guard let open = html.range(of: hidden, options: .regularExpression, range: from..<html.endIndex)
+            else { break }
+            let name = html[open].dropFirst().prefix { $0.isLetter }.lowercased()
+            var depth = 1, end = open.upperBound
+            while depth > 0, let tag = html.range(of: "</?\(name)\\b[^>]*>", options: [.regularExpression, .caseInsensitive],
+                                                  range: end..<html.endIndex) {
+                depth += html[tag].hasPrefix("</") ? -1 : 1
+                end = tag.upperBound
+            }
+            // Never closed: better shown than lost.
+            if depth > 0 {
+                from = open.upperBound
+                continue
+            }
+            let offset = html.distance(from: html.startIndex, to: open.lowerBound)
+            html.removeSubrange(open.lowerBound..<end)
+            from = html.index(html.startIndex, offsetBy: offset)
+        }
+        return html
+    }
+
+    private static func words(_ text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
 
     /// Nil: the whole mail is shown. It is folded only under a card that has all three answers, and
     /// only when the place where the details begin is known, so nothing written above them is lost.
     public func invitationFold(_ card: InviteCard, of message: Message) -> InviteFold? {
         guard card.answers.count == 3, let html = message.bodyHTML, html.utf8.count <= 600_000,
               let event = invitations[message.id] ?? nil else { return nil }
-        // A preview line that no one sees is not a note.
-        let seen = html.replacingOccurrences(of: "(?is)<(div|span)\\b[^>]*display\\s*:\\s*none[^>]*>.*?</\\1\\s*>",
-                                             with: "", options: .regularExpression)
-        let lines = HTMLText.plain(seen).split(separator: "\n", omittingEmptySubsequences: false)
-        guard let details = lines.firstIndex(where: {
-            Self.detailHeadings.contains($0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " :\u{a0}")))
-        }) else { return nil }
-        let above = lines[..<details].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        let lines = HTMLText.plain(Self.visible(html)).split(separator: "\n", omittingEmptySubsequences: false)
+        func heading(_ line: Substring) -> String {
+            line.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " :\u{a0}"))
+        }
+        guard let details = lines.firstIndex(where: { Self.detailHeadings.contains(heading($0)) }) else { return nil }
+        // The card says the title and has the call; everything else above the details stays.
+        let call = event.meeting.map { $0.absoluteString.replacingOccurrences(of: "https://", with: "") }
+        let above = lines[..<details].filter { line in
+            let text = Self.words(String(line))
+            return !Self.callHeadings.contains(heading(line)) && text != Self.words(event.title)
+                && (call == nil || text.replacingOccurrences(of: "https://", with: "") != call)
+        }.joined(separator: "\n").replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         guard above.count <= 4_000 else { return nil }
         var parts = above.isEmpty ? [] : [above]
-        if !event.note.isEmpty && !above.contains(event.note) { parts.append(event.note) }
+        if !event.note.isEmpty && !Self.words(above).contains(Self.words(event.note)) { parts.append(event.note) }
         return InviteFold(note: parts.isEmpty ? nil : parts.joined(separator: "\n\n"))
     }
 

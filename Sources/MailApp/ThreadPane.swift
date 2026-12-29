@@ -410,6 +410,8 @@ final class ThreadPaneView: NSView {
         let fold = invitation.flatMap { model.invitationFold($0, of: message) }
         let folded = fold != nil && !openOriginals.contains(message.id)
         if folded {
+            // Pictures of the folded mail are still no attachments.
+            hidden = Set(InlineImages.wanted(message.bodyHTML ?? "", message.attachments).map(\.partID))
             if let note = fold?.note { body.add(Paragraph.make(note, size: 15, lineSpacing: 5), gap: 4) }
         } else {
             switch content {

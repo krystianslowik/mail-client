@@ -216,13 +216,11 @@ public enum ICalendar {
         if text.range(of: "<(br|p|a|b|i|u|ul|ol|li|div|span)\\b[^>]*>", options: [.regularExpression, .caseInsensitive]) != nil {
             text = HTMLText.plain(text)
         }
-        var inside = false
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).filter { line in
-            if line.hasPrefix("-::~") {
-                inside.toggle()
-                return false
-            }
-            return !inside
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        // Only between a pair of its marks: a lone one must not take the rest of the text with it.
+        let marks = lines.indices.filter { lines[$0].hasPrefix("-::~") }
+        for pair in stride(from: marks.count / 2 * 2 - 2, through: 0, by: -2) {
+            lines.removeSubrange(marks[pair]...marks[pair + 1])
         }
         var result = String.UnicodeScalarView()
         for scalar in lines.joined(separator: "\n").unicodeScalars {
