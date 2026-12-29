@@ -3,7 +3,7 @@ import MailCore
 
 public enum Key: Equatable, Sendable {
     case character(Character)
-    case up, down, enter, escape
+    case up, down, left, right, enter, escape
 }
 
 /// Sections that have something working in them; the others arrive with their features.
@@ -267,6 +267,14 @@ public final class MailModel {
     /// What is wrong with the rule or split being saved.
     public internal(set) var editorProblem: String?
     private var cursorBeforeAction: ThreadKey?
+    var bundleSettings = BundleSettings()
+    /// The bundles of the list on screen, by the key of their row.
+    var bundles: [ThreadKey: MailBundle] = [:]
+    var openBundles: Set<ThreadKey> = []
+    var bundlesTruncated = false
+    public internal(set) var bundleOffer: BundleOffer?
+    var bundlesPutOff: Set<String> = []
+    var bundleLooked: [ThreadKey] = []
     private(set) var labels: [String: [MailLabel]] = [:]
     private(set) var unreadByLabel: [String: Int] = [:]
     private(set) var unreadInbox = 0
@@ -310,6 +318,8 @@ public final class MailModel {
             snoozes = try store.snoozes(accountID: scope)
             workerAddress = try store.workerAddress()
             remoteAdded = 0
+            bundleSettings = try store.bundleSettings()
+            if search != nil { bundles = [:] }
             if let search, !search.trimmingCharacters(in: .whitespaces).isEmpty {
                 if let found, found.query == search {
                     threads = found.threads
@@ -317,6 +327,8 @@ public final class MailModel {
                     threads = try store.search(search, accountID: scope, limit: limit, allowBins: true)
                 }
                 try addRemoteHits(search)
+            } else if let bundled = try bundledThreads() {
+                threads = bundled
             } else {
                 threads = try store.threads(mailbox, accountID: scope, limit: limit)
                 if mailbox == .drafts {
@@ -330,12 +342,16 @@ public final class MailModel {
                     for index in threads.indices { threads[index].date = snoozes[threads[index].key] ?? threads[index].date }
                 }
             }
+            if let pinned { unfold(pinned.key) }
             if let pinned, !threads.contains(where: { $0.key == pinned.key }) {
                 threads.insert(pinned, at: min(index, threads.count))
             }
             if cursor == revealed { try keepRevealed() }
             marked.formIntersection(threads.map(\.key))
-            if !threads.contains(where: { $0.key == cursor }) {
+            if let cursor, !threads.contains(where: { $0.key == cursor }), let header = bundleOf(cursor) {
+                // Folded into a bundle since: the cursor stays with it.
+                setCursor(header)
+            } else if !threads.contains(where: { $0.key == cursor }) {
                 setCursor(threads.isEmpty ? nil : threads[min(index, threads.count - 1)].key)
             } else {
                 try loadMessages()
@@ -348,8 +364,14 @@ public final class MailModel {
             if try !store.takePushFailures().isEmpty {
                 toast = Toast(text: text.pushRejected, canUndo: false)
             }
+            lookForBundle()
         }
         onChange()
+    }
+
+    /// Whether there is older mail to show.
+    public var hasMore: Bool {
+        bundles.isEmpty ? threads.count - remoteAdded >= limit : bundlesTruncated
     }
 
     /// Drafts that Gmail does not know yet have no thread of their own to be listed by.
@@ -381,7 +403,7 @@ public final class MailModel {
         do { try work() } catch { problem = text.databaseError("\(error)") }
     }
 
-    private func setCursor(_ key: ThreadKey?) {
+    func setCursor(_ key: ThreadKey?) {
         if key != cursor {
             pendingRead = nil
             // A reply belongs to its thread; what was typed is already saved.
@@ -434,7 +456,8 @@ public final class MailModel {
 
     // MARK: Navigation
 
-    public var current: ThreadSummary? { threads.first { $0.key == cursor } }
+    /// The thread under the cursor; the row of a bundle is not one.
+    public var current: ThreadSummary? { cursor?.isBundle == true ? nil : threads.first { $0.key == cursor } }
 
     /// Trash or spam, when that is what the list shows.
     public var bin: Mailbox? {
@@ -461,6 +484,10 @@ public final class MailModel {
     public var loadsImages: Bool { remoteImages && bin != .spam }
 
     public func open(_ key: ThreadKey, byUser: Bool = true) {
+        if key.isBundle {
+            setCursor(key)
+            return byUser ? toggleBundle(key) : onChange()
+        }
         setCursor(key)
         threadInFront = true
         if byUser { keptUnread.remove(key) }
@@ -551,6 +578,8 @@ public final class MailModel {
         revealed = nil
         marked = []
         limit = 50
+        openBundles = []
+        bundleLooked = []
         cursor = nil
         threadInFront = false
         drawerOpen = false
@@ -705,6 +734,10 @@ public final class MailModel {
         let split = splits.isEmpty ? nil : key.flatMap { try? store.split(of: $0) }
         go(to: split.map(Mailbox.split) ?? .inbox)
         guard let key else { return }
+        if let header = bundleOf(key) {
+            openBundles.insert(header)
+            reload()
+        }
         // A rule may have moved it out of the inbox before the click.
         if !threads.contains(where: { $0.key == key }), let box = home(of: key) { go(to: box) }
         // Archived without a label, or older than the rows loaded.
@@ -774,7 +807,7 @@ public final class MailModel {
 
     /// Marked threads, or the one under the cursor.
     public var targets: [ThreadKey] {
-        marked.isEmpty ? [cursor].compactMap { $0 } : threads.map(\.key).filter(marked.contains)
+        unfolded(marked.isEmpty ? [cursor].compactMap { $0 } : threads.map(\.key).filter(marked.contains))
     }
 
     @discardableResult
@@ -783,6 +816,7 @@ public final class MailModel {
         let targets = keys ?? targets
         guard !targets.isEmpty else { return false }
         var done = false
+        let bundled = marked.isEmpty ? cursor?.isBundle == true : marked.contains(where: \.isBundle)
         attempt {
             let changes = try work(targets)
             guard !changes.isEmpty else { return }
@@ -798,7 +832,8 @@ public final class MailModel {
             onEffect(.sync)
         }
         reload()
-        if done { lookForHabit(targets) }
+        // Clearing a bundle says nothing about where its sender belongs.
+        if done && !bundled { lookForHabit(targets) }
         return done
     }
 
@@ -860,7 +895,7 @@ public final class MailModel {
     /// In spam the same key says it is not.
     public func reportSpam() {
         if targetsBin == .spam { return restore() }
-        guard !listsWriting, targetsCan(.spam) else { return }
+        guard !listsWriting, !onBundle, targetsCan(.spam) else { return }
         let live = targets { $0 == nil }
         leaving { thrownAway({ self.text.reportedSpam($0) }, on: live) { try actions.markSpam($0) } }
     }
@@ -883,8 +918,9 @@ public final class MailModel {
     }
 
     private var targetRows: [ThreadSummary] {
-        let keys = Set(targets)
-        return threads.filter { keys.contains($0.key) }
+        var keys = Set(targets)
+        // Rows of closed bundles are not in the list; open ones are in both places.
+        return (threads + bundles.values.flatMap(\.threads)).filter { keys.remove($0.key) != nil }
     }
 
     /// Whether the account can do this. The window hides what it cannot.
@@ -897,7 +933,7 @@ public final class MailModel {
         targets.allSatisfy { can($0.accountID, capability) }
     }
 
-    public var canOpenOnWeb: Bool { cursor.map { can($0.accountID, .webLink) } ?? false }
+    public var canOpenOnWeb: Bool { cursor.map { !$0.isBundle && can($0.accountID, .webLink) } ?? false }
 
     public var targetsStarred: Bool {
         let rows = targetRows
@@ -910,7 +946,7 @@ public final class MailModel {
     }
 
     public func toggleStar() {
-        guard bin == nil, !listsWriting, targetsCan(.star) else { return }
+        guard bin == nil, !listsWriting, !onBundle, targetsCan(.star) else { return }
         let on = !targetsStarred
         perform({ on ? self.text.starred($0) : self.text.unstarred($0) }) { try actions.star($0, on: on) }
     }
@@ -1053,7 +1089,7 @@ public final class MailModel {
     }
 
     private func isOnAllTargets(_ name: String) -> Bool {
-        let rows = threads.filter { targets.contains($0.key) }
+        let rows = targetRows
         return !rows.isEmpty && rows.allSatisfy { labelNames(of: $0).contains { MailLabel.sameName($0, name) } }
     }
 
@@ -1136,6 +1172,10 @@ public final class MailModel {
             (OverlayRow(title: text.splitsTitle), { self.showSplits() }),
             (OverlayRow(title: text.keyboardShortcuts, shortcut: "?"), { self.show(.shortcuts) }),
         ]
+        if canBundleSender {
+            list.append((OverlayRow(title: senderIsBundled ? text.unbundleSender : text.bundleSender, shortcut: "B"),
+                         { self.bundleSender() }))
+        }
         if canOpenOnWeb, let at = list.firstIndex(where: { $0.0.title == text.refresh }) {
             list.insert((OverlayRow(title: text.openInGmail), { self.openInGmail() }), at: at)
         }
@@ -1199,6 +1239,7 @@ public final class MailModel {
         if !targetsCan(.archive) { hidden.insert(text.archive) }
         if !targetsCan(.spam) { hidden.insert(text.reportSpam) }
         if !targetsCan(.star) { hidden.formUnion([text.star, text.unstar]) }
+        if onBundle { hidden.formUnion([text.reportSpam, text.star, text.unstar]) }
         return list.filter { !hidden.contains($0.0.title) }
     }
 
@@ -1335,6 +1376,7 @@ public final class MailModel {
             return true
         }
         if !typing, answerKey(key) { return true }
+        if !typing, bundleKey(key) { return true }
         if typing {
             // Only the search field: Enter and arrows leave it for the results.
             guard search != nil, key == .enter || key == .down else { return false }
@@ -1359,6 +1401,7 @@ public final class MailModel {
         case .character("v"): show(.folders)
         case .character("l"): show(.labels)
         case .character("x"): toggleMark()
+        case .character("b"): bundleSender()
         case .character("o"): expandAll()
         case .character("z"): undo()
         case .character("/"): startSearch()
@@ -1389,7 +1432,7 @@ public final class MailModel {
 
     /// The link format is Gmail's web UI, not the API.
     public func openInGmail() {
-        guard let cursor, let account = accounts.first(where: { $0.id == cursor.accountID }),
+        guard let cursor, !cursor.isBundle, let account = accounts.first(where: { $0.id == cursor.accountID }),
               account.capabilities.contains(.webLink),
               let user = account.email.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
               let url = URL(string: "https://mail.google.com/mail/u/?authuser=\(user)#\(bin == .trash ? "trash" : bin == .spam ? "spam" : "all")/\(cursor.threadID)")

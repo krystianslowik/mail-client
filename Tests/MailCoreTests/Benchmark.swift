@@ -63,6 +63,11 @@ struct Benchmark {
         }
         try time("list inbox, all accounts") { _ = try store.threads(.inbox) }
         try time("list inbox, one account") { _ = try store.threads(.inbox, accountID: "b") }
+        var bundling = BundleSettings()
+        bundling.on = [BundleSource(id: "p7@example.com", name: "p7")]
+        try store.save(bundling)
+        try time("bundles, 150k in the inbox") { _ = try store.bundles(.inbox) }
+        try store.save(BundleSettings())
         try time("list rare label") { _ = try store.threads(.named("Temat-40")) }
         try time("search, broad") { _ = try store.search("skrot") }
         try time("search, narrow") { _ = try store.search("49999") }

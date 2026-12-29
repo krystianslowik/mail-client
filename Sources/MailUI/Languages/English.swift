@@ -314,6 +314,19 @@ struct English: Strings {
     let splitsTitle = "Splits"
     let newSplit = "New"
     let newRule = "New"
+    let expandBundle = "Expand bundle"
+    let bundleSender = "Bundle this sender"
+    let unbundleSender = "Stop bundling this sender"
+    let cannotBundle = "Only automated mail can be bundled"
+    let bundleTitle = "Bundle these?"
+    let bundleYes = "Bundle"
+    func bundled(_ name: String) -> String { "Bundling \(name)" }
+    func unbundled(_ name: String) -> String { "No longer bundling \(name)" }
+    func bundleOffer(_ name: String) -> String { "Show mail from \(name) as one row" }
+    func bundleCount(_ count: Int) -> String { "In this list: \(count)" }
+    func bundleRow(_ name: String, _ count: Int, open: Bool) -> String {
+        "\(name), bundle of \(count), \(open ? "expanded" : "collapsed")"
+    }
     let habitTitle = "Make this a rule?"
     func habitFolder(_ who: String, _ name: String) -> String { "From now on, move mail from \(who) to \(name)" }
     func habitLabel(_ who: String, _ name: String) -> String { "From now on, label mail from \(who): \(name)" }

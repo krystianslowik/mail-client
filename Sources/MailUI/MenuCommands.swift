@@ -90,8 +90,8 @@ extension MailModel {
         case .archive: mail && !targets.isEmpty && targetsCan(.archive)
         case .labels, .moveToFolder: mail && !targets.isEmpty && bin == nil
         case .trash, .toggleRead: mail && !targets.isEmpty && !listsWriting
-        case .spam: mail && !targets.isEmpty && !listsWriting && targetsBin != .trash && targetsCan(.spam)
-        case .star: mail && !targets.isEmpty && !listsWriting && bin == nil && targetsCan(.star)
+        case .spam: mail && !targets.isEmpty && !listsWriting && !onBundle && targetsBin != .trash && targetsCan(.spam)
+        case .star: mail && !targets.isEmpty && !onBundle && !listsWriting && bin == nil && targetsCan(.star)
         case .snooze: mail && bin == nil && targets.contains { !$0.threadID.hasPrefix("draft:") }
         case .sidebar, .shortcuts, .reading: true
         }
@@ -148,7 +148,8 @@ extension MailModel {
     /// Every key the app answers to, for the sheet and the settings.
     public var shortcutRows: [OverlayRow] {
         [(text.nextThread, "J  ↓"), (text.previousThread, "K  ↑"), (text.openThread, "↩"), (text.back, "Esc"),
-         (text.expandThread, "O"), (text.mark, "X"), (text.archive, "E"), (text.snooze, "H"),
+         (text.expandThread, "O"), (text.mark, "X"),
+         (text.expandBundle, "␣  →  ←"), (text.bundleSender, "B"), (text.archive, "E"), (text.snooze, "H"),
          (text.moveToFolder, "V"), (text.labels, "L"),
          (text.trashAction, "#  ⌫"), (text.reportSpam, "!"), (text.star, "*"), (text.readToggle, "U"),
          (text.menuSelectAll, "⌘A"), (text.undo, "Z  ⌘Z"), (text.summarize, "S"),

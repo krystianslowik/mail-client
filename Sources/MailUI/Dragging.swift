@@ -31,7 +31,7 @@ public enum Drop: Equatable, Sendable {
 extension MailModel {
     /// What is carried when the row of `key` is dragged: all marked when it is one of them.
     public func carried(from key: ThreadKey) -> [ThreadKey] {
-        guard !listsWriting, !key.threadID.hasPrefix("draft:"), threads.contains(where: { $0.key == key }) else { return [] }
+        guard !listsWriting, !key.isBundle, !key.threadID.hasPrefix("draft:"), threads.contains(where: { $0.key == key }) else { return [] }
         return marked.contains(key) ? threads.map(\.key).filter(marked.contains) : [key]
     }
 

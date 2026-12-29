@@ -285,6 +285,8 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
               !flags.contains(.control), !flags.contains(.option) else { return false }
         let key: Key
         switch code {
+        case 123: key = .left
+        case 124: key = .right
         case 125: key = .down
         case 126: key = .up
         case 36, 76: key = .enter
