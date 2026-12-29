@@ -1,0 +1,171 @@
+import Foundation
+import MailCore
+
+/// What the card above an invitation shows.
+public struct InviteCard: Equatable, Sendable {
+    public struct Answer: Equatable, Sendable {
+        public var title: String
+        public var url: URL
+    }
+    public var state: String
+    public var cancelled: Bool
+    public var title: String
+    public var when: String
+    public var repeats: String?
+    public var place: String?
+    public var meeting: URL?
+    public var organizer: String?
+    public var guests: String?
+    /// The reader's answer as the mail had it.
+    public var answered: String?
+    public var answers: [Answer] = []
+    /// An invitation without links of its own is answered in Gmail.
+    public var answerInGmail = false
+}
+
+extension MailModel {
+    private static func calendarPart(_ message: Message) -> MailCore.Attachment? {
+        let parts = message.attachments
+        return parts.first { $0.mimeType.lowercased() == "text/calendar" }
+            ?? parts.first { $0.mimeType.lowercased() == "application/ics" }
+            ?? parts.first { $0.filename.lowercased().hasSuffix(".ics") }
+    }
+
+    /// The card of a message, asking for its calendar part when that is not here yet.
+    public func invitation(_ message: Message, calendar: Calendar = .current) -> InviteCard? {
+        guard let cursor else { return nil }
+        if let known = invitations[message.id] { return known.map { card($0, message, calendar) } }
+        guard let part = Self.calendarPart(message) else {
+            // An earlier build did not keep a calendar part without a name.
+            if Self.isInvitation(message.subject), message.bodyHTML != nil || message.bodyText != nil,
+               partsAsked.insert("\(cursor.accountID)/\(message.id)").inserted {
+                onEffect(.loadBodies(accountID: cursor.accountID, messageIDs: [message.id]))
+            }
+            return nil
+        }
+        if part.size <= ICalendar.sizeLimit, invitationsAsked.insert(message.id).inserted {
+            onEffect(.loadInvitation(accountID: cursor.accountID, messageID: message.id, part))
+        }
+        return nil
+    }
+
+    /// Messages whose calendar part arrived.
+    public var invitationsReady: Set<String> { Set(invitations.keys) }
+
+    /// Nil data: it did not come, and the next visit of the thread asks again.
+    public func invitationLoaded(_ messageID: String, _ data: Data?) {
+        guard let data else { return }
+        invitations[messageID] = .some(ICalendar.parse(data))
+        onChange()
+    }
+
+    /// Opens Google Calendar with the answer, or the meeting.
+    public func openInvitationLink(_ url: URL) {
+        guard ReplyLinks.isReply(url) || ICalendar.isMeeting(url) else { return }
+        onEffect(.open(url))
+    }
+
+    private func card(_ event: CalendarEvent, _ message: Message, _ calendar: Calendar) -> InviteCard {
+        let own = accounts.first { $0.id == cursor?.accountID }?.email.lowercased() ?? ""
+        let sender = message.participants[.from]?.first
+        // Google's subject says which it is: a guest added late gets a new invitation to an edited event.
+        let updated: Bool = if ["Updated invitation", "Zaktualizowane zaproszenie"].contains(where: message.subject.hasPrefix) {
+            true
+        } else if ["Invitation", "Zaproszenie"].contains(where: message.subject.hasPrefix) {
+            false
+        } else {
+            event.sequence > 0
+        }
+        let state = if event.cancelled {
+            text.inviteCancelled
+        } else if event.method == "REPLY" {
+            text.inviteReply(Self.shown(event.attendees.first) ?? sender.map { $0.name.isEmpty ? $0.email : $0.name } ?? "",
+                             status: event.attendees.first?.status ?? "")
+        } else if event.method == "REQUEST" {
+            updated ? text.inviteUpdated : text.inviteNew
+        } else {
+            text.inviteEvent
+        }
+        var card = InviteCard(state: state, cancelled: event.cancelled,
+                              title: event.title.isEmpty ? text.noSubject : event.title,
+                              when: when(event, calendar), meeting: event.cancelled ? nil : event.meeting)
+        if event.repeats {
+            card.repeats = event.recurrence.map(text.repeats) ?? text.repeatsSomehow
+        } else if event.oneOccurrence {
+            card.repeats = text.oneOccurrence
+        }
+        if !event.location.isEmpty && event.location != event.meeting?.absoluteString { card.place = event.location }
+        card.organizer = Self.shown(event.organizer).map(text.organizedBy)
+        let names = event.attendees.prefix(4).compactMap(Self.shown)
+        if !names.isEmpty && event.method != "REPLY" {
+            card.guests = text.guests(names.joined(separator: ", "), more: event.attendeeCount - names.count)
+        }
+        guard event.method == "REQUEST", !event.cancelled else { return card }
+        // An invitation passed on, by hand or by a filter, carries the first guest's links, which answer
+        // in their name. Buttons are only for mail addressed to the reader, who is a guest.
+        let to = Set((message.participants[.to] ?? []).map { $0.email.lowercased() })
+        guard let me = event.attendees.first(where: { $0.email == own }), to.contains(own) else {
+            // An alias or a group may be the guest: Gmail knows.
+            card.answerInGmail = event.attendees.contains { to.contains($0.email) || $0.email == own }
+            return card
+        }
+        if ["ACCEPTED", "DECLINED", "TENTATIVE"].contains(me.status) { card.answered = text.yourAnswer(me.status) }
+        guard !["re:", "fwd:", "fw:", "odp:", "pd:"].contains(where: { message.subject.lowercased().hasPrefix($0) })
+        else { return card }
+        let html = message.bodyHTML ?? ""
+        let links = ReplyLinks.find(in: Quotes.splitHTML(html) ?? html)
+        card.answers = [(InviteAnswer.yes, text.answerYes), (.maybe, text.answerMaybe), (.no, text.answerNo)]
+            .compactMap { answer, title in links[answer].map { InviteCard.Answer(title: title, url: $0) } }
+        card.answerInGmail = card.answers.isEmpty
+        return card
+    }
+
+    private static func shown(_ person: CalendarPerson?) -> String? {
+        person.map { $0.name.isEmpty ? $0.email : $0.name }
+    }
+
+    /// In the reader's zone. A time whose zone is not known is shown as written, with the zone's name.
+    private func when(_ event: CalendarEvent, _ calendar: Calendar) -> String {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        var utc = gregorian
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        let year = gregorian.component(.year, from: now())
+        func day(_ parts: DateComponents) -> String {
+            let weekday = utc.date(from: DateComponents(year: parts.year, month: parts.month, day: parts.day))
+                .map { utc.component(.weekday, from: $0) } ?? 1
+            let date = parts.year == year ? text.dayMonth(parts.day!, parts.month!)
+                : text.fullDate(parts.day!, parts.month!, parts.year!)
+            return "\(text.weekday(weekday)), \(date)"
+        }
+        func clock(_ parts: DateComponents) -> String { String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0) }
+        /// The clock in the reader's zone, or as written.
+        func local(_ time: CalendarTime) -> (parts: DateComponents, zone: String) {
+            switch time {
+            case .instant(let date):
+                return (gregorian.dateComponents([.year, .month, .day, .hour, .minute], from: date), "")
+            case .wall(let parts, let zone): return (parts, zone)
+            case .day(let parts): return (parts, "")
+            }
+        }
+        if case .day(let first) = event.start {
+            var last = first
+            // The end of whole days is the day after.
+            if case .day(let after) = event.end, let date = utc.date(from: after), let begin = utc.date(from: first),
+               date.timeIntervalSince(begin) > 86_400 {
+                last = utc.dateComponents([.year, .month, .day], from: date - 86_400)
+            }
+            let range = last.day == first.day && last.month == first.month && last.year == first.year
+                ? day(first) : "\(day(first)) – \(day(last))"
+            return "\(range) · \(text.allDay)"
+        }
+        let start = local(event.start)
+        var result = "\(day(start.parts)) · \(clock(start.parts))"
+        if let end = event.end.map(local), event.end != event.start {
+            let same = end.parts.day == start.parts.day && end.parts.month == start.parts.month
+                && end.parts.year == start.parts.year
+            result += same ? "–\(clock(end.parts))" : " – \(day(end.parts)) · \(clock(end.parts))"
+        }
+        return start.zone.isEmpty ? result : "\(result) (\(start.zone))"
+    }
+}

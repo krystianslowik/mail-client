@@ -412,6 +412,46 @@ struct Polish: Strings {
     let keyboardShortcuts = "Skróty klawiszowe"
     let dockBadgeLabel = "Liczba nieprzeczytanych w Docku"
 
+    let inviteNew = "Nowe zaproszenie"
+    let inviteUpdated = "Zmienione"
+    let inviteCancelled = "Odwołane"
+    let inviteEvent = "Wydarzenie"
+    let allDay = "cały dzień"
+    let repeatsSomehow = "Powtarza się"
+    let oneOccurrence = "Jeden termin z serii"
+    let answerYes = "Tak"
+    let answerMaybe = "Może"
+    let answerNo = "Nie"
+    let joinMeeting = "Dołącz"
+    let answerInGmail = "Odpowiedz w Gmailu"
+    let opensGoogleCalendar = "Odpowiedź otwiera Kalendarz Google."
+    func inviteReply(_ name: String, status: String) -> String {
+        switch status {
+        case "ACCEPTED": "\(name): tak"
+        case "DECLINED": "\(name): nie"
+        case "TENTATIVE": "\(name): może"
+        default: "\(name): odpowiedź"
+        }
+    }
+    func yourAnswer(_ status: String) -> String {
+        "Twoja odpowiedź: " + (status == "ACCEPTED" ? "tak" : status == "DECLINED" ? "nie" : "może")
+    }
+    func organizedBy(_ name: String) -> String { "Organizator: \(name)" }
+    func guests(_ names: String, more: Int) -> String { "Goście: \(names)" + (more > 0 ? " i \(more) więcej" : "") }
+    func repeats(_ rule: Recurrence) -> String {
+        let n = rule.interval
+        var result = switch rule.frequency {
+        case .daily: n == 1 ? "Codziennie" : "Co \(n) dni"
+        case .weekly: n == 1 ? "Co tydzień" : "Co " + polishPlural(n, "tydzień", "tygodnie", "tygodni")
+        case .monthly: n == 1 ? "Co miesiąc" : "Co " + polishPlural(n, "miesiąc", "miesiące", "miesięcy")
+        case .yearly: n == 1 ? "Co rok" : "Co " + polishPlural(n, "rok", "lata", "lat")
+        }
+        if !rule.weekdays.isEmpty { result += ": " + rule.weekdays.map(weekday).joined(separator: ", ") }
+        if let count = rule.count { result += ", " + polishPlural(count, "raz", "razy", "razy") }
+        if let until = rule.until { result += ", do " + fullDate(until.day!, until.month!, until.year!) }
+        return result
+    }
+
     func nothingIn(_ title: String) -> String { "Nic nie czeka w: \(title)" }
     func to(_ names: String) -> String { "do \(names)" }
     func cc(_ names: String) -> String { "DW \(names)" }
