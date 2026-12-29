@@ -53,8 +53,8 @@ extension MailModel {
     /// quote: a picture in the hidden history is no attachment either.
     public func withPictures(_ html: String, of message: Message, whole: String? = nil)
         -> (html: String, hidden: Set<String>) {
-        // Without attachments there is nothing to look through the mail for.
-        guard !message.attachments.isEmpty else { return (html, []) }
+        // Only a part with a content ID can be in the mail; without one there is nothing to look for.
+        guard message.attachments.contains(where: { !$0.contentID.isEmpty }) else { return (html, []) }
         let wanted = InlineImages.wanted(whole ?? html, message.attachments)
         guard !wanted.isEmpty, let cursor else { return (html, []) }
         guard let data = pictures[message.id] else {
