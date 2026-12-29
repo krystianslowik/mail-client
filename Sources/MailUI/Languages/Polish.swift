@@ -306,9 +306,9 @@ struct Polish: Strings {
     let newSplit = "Nowy"
     let newRule = "Nowa"
     let habitTitle = "Zrobić z tego regułę?"
-    func habitFolder(_ who: String, _ name: String) -> String { "Przenosić pocztę od \(who) do \(name)" }
-    func habitLabel(_ who: String, _ name: String) -> String { "Etykieta \(name) dla poczty od \(who)" }
-    func habitArchive(_ who: String) -> String { "Od razu archiwizować pocztę od \(who)" }
+    func habitFolder(_ who: String, _ name: String) -> String { "Od teraz przenosić pocztę od \(who) do \(name)" }
+    func habitLabel(_ who: String, _ name: String) -> String { "Od teraz etykieta \(name) dla poczty od \(who)" }
+    func habitArchive(_ who: String) -> String { "Od teraz archiwizować pocztę od \(who)" }
     let habitCreate = "Utwórz"
     let habitLater = "Nie teraz"
     let habitNever = "Nigdy dla tego nadawcy"

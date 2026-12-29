@@ -63,7 +63,7 @@ public enum MailPage {
         // In the dark the mail's colours, chosen for white paper, would not be readable.
         // A phone photo must not shrink the whole mail when the page is fitted to the column.
         let pictures = "img:not(table img){max-width:100%}img[width]:not(table img){height:auto}"
-        return "<style>:root{color-scheme:light dark}\(type)\(pictures)body{color:rgba(14,15,16,.9)}"
+        return "<style>:root{color-scheme:light dark}\(type)\(pictures)body{color:rgba(14,15,16,.9)}a{color:#86590f}"
             + "@media (prefers-color-scheme:dark){html{background:transparent!important}body,body *{color:rgba(255,255,255,.86)!important;"
             + "-webkit-text-fill-color:currentcolor!important;"
             + "background:transparent!important;border-color:rgba(255,255,255,.2)!important}"

@@ -288,9 +288,11 @@ final class RootView: NSView {
             return
         }
         let appears = habit.isHidden
-        let width = max(0, min(360, card.frame.width - 24))
+        // It stays within the list, whatever it has to say.
+        let column = list.convert(list.bounds, to: self)
+        let width = max(0, min(360, column.width - 24))
         let height = habit.fill(offer, width: width)
-        habit.frame = NSRect(x: card.frame.minX + 12, y: bounds.height - 76 - height, width: width, height: height)
+        habit.frame = NSRect(x: column.minX + 12, y: bounds.height - 76 - height, width: width, height: height)
         habit.isHidden = false
         guard appears else { return }
         switch style(.toast) {

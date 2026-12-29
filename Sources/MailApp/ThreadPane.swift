@@ -452,8 +452,7 @@ final class ThreadPaneView: NSView {
         return view
     }
 
-    private func answerRow(hasDraft: Bool) -> Fixed {
-        let row = Fixed.drawing(28) { _ in }
+    private func answerRow(hasDraft: Bool) -> Flow {
         var buttons: [Fixed] = []
         if hasDraft {
             buttons.append(Buttons.make(model.text.editDraft, key: narrow ? nil : "R", symbol: "square.and.pencil") { [model] in
@@ -470,13 +469,7 @@ final class ThreadPaneView: NSView {
         buttons.append(Buttons.make(model.text.forward, key: narrow ? nil : "F", symbol: "arrowshape.turn.up.right") { [model] in
             model.forward()
         })
-        var x: CGFloat = 0
-        for button in buttons {
-            button.frame.origin = NSPoint(x: x, y: 0)
-            x += button.frame.width + 6
-            row.addSubview(button)
-        }
-        return row
+        return Flow(buttons)
     }
 
     /// Small and dimmed: the other view of this one message.
