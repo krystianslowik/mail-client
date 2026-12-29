@@ -1,4 +1,5 @@
 import AppKit
+import MailUI
 import WebKit
 
 /// Renders untrusted mail HTML: no page scripts, no cookies, no remote loads, no navigation.
@@ -14,6 +15,8 @@ final class HTMLView: NSView, Sizing, WKNavigationDelegate {
     private var measuredWidth: CGFloat = 0
     private let html: String
     private let images: Bool
+    /// Painted by its sender, as a newsletter is.
+    let designed: Bool
     var onHeight: () -> Void = {}
     var onLink: (URL) -> Void = { _ in }
     private var pending: Task<Void, Never>?
@@ -37,6 +40,7 @@ final class HTMLView: NSView, Sizing, WKNavigationDelegate {
     init(html: String, images: Bool) {
         self.html = html
         self.images = images
+        designed = MailPage.isDesigned(html)
         super.init(frame: .zero)
     }
 
@@ -68,6 +72,8 @@ final class HTMLView: NSView, Sizing, WKNavigationDelegate {
         if !images { configuration.userContentController.add(rules) }
         let web = Web(frame: .zero, configuration: configuration)
         web.navigationDelegate = self
+        // Written mail sits on the window itself.
+        if !designed { web.setValue(false, forKey: "drawsBackground") }
         self.web = web
         addSubview(web)
         web.frame = bounds
@@ -75,7 +81,7 @@ final class HTMLView: NSView, Sizing, WKNavigationDelegate {
         let source = images ? "https: data:" : "data:"
         // Our doctype first: anything before the mail's own would switch to quirks mode.
         let policy = "<!DOCTYPE html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src \(source)\">"
-        web.loadHTMLString(policy + html, baseURL: nil)
+        web.loadHTMLString(policy + MailPage.style(designed: designed) + html, baseURL: nil)
     }
 
     required init?(coder: NSCoder) { fatalError() }

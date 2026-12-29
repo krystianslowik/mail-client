@@ -299,8 +299,10 @@ final class ThreadPaneView: NSView {
         if case .html = content, !HTMLView.isAvailable { content = .text(message.bodyText ?? "") }
         var isHTML = false
         if case .html = content { isHTML = true }
-        // Designed mail gets the full column width.
-        body.insets = NSEdgeInsets(top: 2, left: isHTML ? 0 : 44, bottom: 20, right: 0)
+        // Designed mail gets the full column width; written mail lines up under the name.
+        var designed = false
+        if case .html(let html) = content { designed = MailPage.isDesigned(html) }
+        body.insets = NSEdgeInsets(top: 2, left: designed ? 0 : 44, bottom: 20, right: 0)
         switch content {
         case .html(let html):
             let images = model.remoteImages || showImages.contains(message.id)
