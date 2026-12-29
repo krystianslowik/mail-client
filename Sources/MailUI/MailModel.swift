@@ -181,6 +181,7 @@ public final class MailModel {
     /// Pictures inside the mails of the thread on screen, by message and part.
     var pictures: [String: [String: Data]] = [:]
     var picturesAsked: Set<String> = []
+    var quoteCache: [String: (html: String, own: String?)] = [:]
     /// The message whose list the reader is being asked about.
     var unsubscribeAsked: String?
     public private(set) var search: String?
@@ -323,6 +324,7 @@ public final class MailModel {
             showAll = false
             pictures = [:]
             picturesAsked = []
+            quoteCache = [:]
             unsubscribeAsked = nil
         }
         cursor = key

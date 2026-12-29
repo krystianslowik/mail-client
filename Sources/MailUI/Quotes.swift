@@ -19,7 +19,7 @@ public enum Quotes {
                 while cut! > 0, lines[cut! - 1].isEmpty || isRule(lines[cut! - 1]) { cut! -= 1 }
             } else if let start = attributionStart(lines, i) {
                 let next = lines[(i + 1)...].firstIndex { !$0.isEmpty }
-                if let next, lines[next].hasPrefix(">") ? trailing[next] : isStrict(lines[start]) { cut = start }
+                if let next, lines[next].hasPrefix(">"), trailing[next] { cut = start }
             } else if lines[i].hasPrefix(">") && trailing[i] {
                 cut = i
             }
@@ -40,7 +40,8 @@ public enum Quotes {
     }
 
     private static func isSeparator(_ line: String) -> Bool {
-        matches(line, "^-{2,} ?(original message|forwarded message|oryginalna wiadomość|wiadomość oryginalna|wiadomość przekazana|przekazana wiadomość) ?-*$")
+        guard line.hasPrefix("--") || line.hasSuffix(":") else { return false }
+        return matches(line, "^-{2,} ?(original message|forwarded message|oryginalna wiadomość|wiadomość oryginalna|wiadomość przekazana|przekazana wiadomość) ?-*$")
             || matches(line, "^(begin forwarded message|początek przekazywanej wiadomości):$")
     }
 
@@ -48,7 +49,7 @@ public enum Quotes {
 
     /// The header Outlook puts above what it quotes.
     private static func isHeaderBlock(_ lines: [String], _ i: Int) -> Bool {
-        guard matches(lines[i], "^\\*?(from|od):") else { return false }
+        guard let first = lines[i].first, "fFoO*".contains(first), matches(lines[i], "^\\*?(from|od):") else { return false }
         let next = lines[(i + 1)..<min(i + 7, lines.count)]
         return next.contains { matches($0, "^\\*?(sent|date|wysłano|data):") }
             && next.contains { matches($0, "^\\*?(subject|temat):") }
@@ -56,7 +57,7 @@ public enum Quotes {
 
     /// "On …, X wrote:", which mail programs may wrap onto two lines. Returns its first line.
     private static func attributionStart(_ lines: [String], _ i: Int) -> Int? {
-        guard matches(lines[i], "(wrote|napisał|napisała|napisał\\(a\\)|pisze)\\s?:$") else { return nil }
+        guard lines[i].hasSuffix(":"), matches(lines[i], "(wrote|napisał|napisała|napisał\\(a\\)|pisze)\\s?:$") else { return nil }
         if i > 0 && !isStrict(lines[i]) && isStrict(lines[i - 1]) { return i - 1 }
         return matches(lines[i], "\\d") || isStrict(lines[i]) ? i : nil
     }
@@ -86,31 +87,61 @@ public enum Quotes {
     private static let blocks: Set<String> = ["div", "p", "br", "hr", "blockquote", "table", "tr", "li", "ul", "ol",
                                               "h1", "h2", "h3", "h4", "h5", "h6", "pre", "body"]
 
+    /// Longer mail is shown whole: looking through it would hold up the window.
+    private static let limit = 600_000
+
     public static func splitHTML(_ html: String) -> String? {
+        // Most mail quotes nothing, and says so without being taken apart.
+        guard html.utf8.count <= limit, ["quote", "cite", "from:", "od:", "-----", "divRplyFwdMsg", "appendonsend",
+                                        "forwarded", "przekaz"]
+            .contains(where: { html.range(of: $0, options: .caseInsensitive) != nil }) else { return nil }
         let (tags, lines, last) = scan(html)
         var cuts: [String.Index] = []
-        // Marks that begin the history: all that follows belongs to it.
+        // Where each blockquote ends, by where it begins.
+        var quotes: [Range<String.Index>] = [], open: [String.Index] = []
+        for tag in tags where tag.name == "blockquote" {
+            if !tag.closing { open.append(tag.range.lowerBound) }
+            else if let start = open.popLast(), open.isEmpty { quotes.append(start..<tag.range.upperBound) }
+        }
+        if let start = open.first { quotes.append(start..<html.endIndex) }
+        func quoted(_ at: String.Index) -> Bool { quotes.contains { $0.contains(at) } }
+        // Marks that begin the history: all that follows belongs to it. Inside a blockquote they are
+        // someone else's history, and an answer may follow.
         let texts = lines.map(\.text)
-        for i in lines.indices where isSeparator(texts[i]) || isHeaderBlock(texts, i) {
+        for i in lines.indices where (isSeparator(texts[i]) || isHeaderBlock(texts, i)) && !quoted(lines[i].words!) {
             cuts.append(lines[i].start)
             break
         }
-        if let tag = tags.first(where: { !$0.closing && matches($0.attributes, "\\bid\\s*=\\s*[\"']?(x_)?(divRplyFwdMsg|appendonsend)\\b") }) {
+        if let tag = tags.first(where: { !$0.closing && !quoted($0.range.lowerBound) && $0.attributes.contains("id") && matches($0.attributes, "\\bid\\s*=\\s*[\"']?(x_)?(divRplyFwdMsg|appendonsend)\\b") }) {
             cuts.append(tag.range.lowerBound)
         }
         // Elements that are a quote: only with nothing but space after them.
         for (i, tag) in tags.enumerated() where !tag.closing {
-            let marked = matches(tag.attributes, "\\bclass\\s*=\\s*(\"[^\"]*|'[^']*)?(gmail_quote(?!_)|yahoo_quoted|protonmail_quote)")
-                || (tag.name == "blockquote" && matches(tag.attributes, "\\btype\\s*=\\s*[\"']?cite"))
+            let classed = tag.attributes.contains("quote")
+            let cited = tag.name == "blockquote" && tag.attributes.contains("cite")
+            guard classed || cited || tag.name == "blockquote" else { continue }
+            let marked = classed && matches(tag.attributes, "\\bclass\\s*=\\s*(\"[^\"]*|'[^']*)?(gmail_quote(?!_)|yahoo_quoted|protonmail_quote)")
+                || cited && matches(tag.attributes, "\\btype\\s*=\\s*[\"']?cite")
+            let close = end(of: i, in: tags, html)
+            guard close >= last else { continue }
             // A bare blockquote may be an indent; the line above must say it is a quote.
             var attribution: String.Index?
-            if marked || tag.name == "blockquote",
-               let line = lines.lastIndex(where: { $0.words! < tag.range.lowerBound }),
-               let first = attributionStart(Array(texts[...line]), line) {
-                attribution = lines[first].start
+            var low = 0, high = lines.count
+            while low < high {
+                let middle = (low + high) / 2
+                if lines[middle].words! < tag.range.lowerBound { low = middle + 1 } else { high = middle }
+            }
+            if low > 0 {
+                let above = max(0, low - 2)
+                if let first = attributionStart(texts[above..<low].map { $0 }, low - 1 - above) {
+                    attribution = lines[above + first].start
+                }
             }
             guard marked || (tag.name == "blockquote" && attribution != nil) else { continue }
-            guard end(of: i, in: tags, html) >= last else { continue }
+            // Gmail puts answers between the quoted lines inside its own wrapper.
+            if tag.name != "blockquote",
+               let inner = tags.indices.dropFirst(i + 1).first(where: { tags[$0].name == "blockquote" && !tags[$0].closing }),
+               tags[inner].range.lowerBound < close, end(of: inner, in: tags, html) < last { continue }
             cuts.append(min(attribution ?? tag.range.lowerBound, tag.range.lowerBound))
             break
         }

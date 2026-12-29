@@ -11,7 +11,6 @@ struct QuotesTests {
         ("Ok\n\n> a\n> b", "Ok"),
         ("Ok\n\n-----Original Message-----\nFrom: a\nrest", "Ok"),
         ("Ok\n\n________________________________\nOd: Jan\nWysłano: wtorek\nDo: Ola\nTemat: Plan\n\ntreść", "Ok"),
-        ("Ok\n\nOn 3 Nov 2026, Jan wrote:\nbez znaków", "Ok"),
     ])
     func textIsCut(_ text: String, _ own: String) {
         #expect(Quotes.splitText(text) == own)
@@ -27,6 +26,7 @@ struct QuotesTests {
         "-- \nOla\n\n---------- Forwarded message ----------\ntreść",
         "> tylko cytat",
         "From: the start\nnothing else",
+        "Ok\n\nOn 3 Nov 2026, Jan wrote:\nbez znaków",
     ])
     func textStays(_ text: String) {
         #expect(Quotes.splitText(text) == nil)
@@ -67,6 +67,25 @@ struct QuotesTests {
     ])
     func htmlStays(_ html: String) {
         #expect(Quotes.splitHTML(html) == nil)
+    }
+
+    @Test(arguments: [
+        // Answers between the quoted lines, inside Gmail's wrapper.
+        #"<div>Hej, niżej</div><div class="gmail_quote"><div class="gmail_attr">On 3 Nov 2026, Jan wrote:</div><blockquote class="gmail_quote">pytanie</blockquote><div>ODPOWIEDŹ</div><blockquote class="gmail_quote">reszta</blockquote></div>"#,
+        // An Outlook header that is part of what is quoted, answered below.
+        #"<p>Hej</p><blockquote type="cite"><p>x</p><p>From: A</p><p>Sent: wt</p><p>Subject: S</p></blockquote><p>ODPOWIEDŹ</p>"#,
+        #"<p>Hej</p><blockquote type="cite"><div id="divRplyFwdMsg">x</div></blockquote><p>ODPOWIEDŹ</p>"#,
+    ])
+    func answersStay(_ html: String) {
+        #expect(HTMLText.plain(Quotes.splitHTML(html) ?? html).contains("ODPOWIEDŹ"))
+    }
+
+    @MainActor
+    @Test func textFromHTMLKeepsAnAnswerUnderTheQuote() throws {
+        let model = MailModel(store: try DemoMail.store())
+        let html = #"<div>Hej</div><div>On 3 Nov 2026, Jan wrote:</div><blockquote>> a</blockquote><div>ODPOWIEDŹ</div>"#
+        let message = Message(id: "x", threadID: "x", date: Date(), subject: "s", bodyHTML: html)
+        #expect(model.unquoted(.text(HTMLText.plain(html)), of: message) == nil)
     }
 
     @Test func aPictureCountsAndLaterStylesStay() throws {

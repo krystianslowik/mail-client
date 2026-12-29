@@ -17,14 +17,23 @@ extension MailModel {
     /// The body without the history quoted under it; nil when there is none to hide.
     public func unquoted(_ body: MessageBody, of message: Message) -> MessageBody? {
         switch body {
-        case .html(let html): return Quotes.splitHTML(html).map { .html($0) }
+        case .html(let html): return unquotedHTML(html, message.id).map { .html($0) }
         case .text(let text):
-            if let own = Quotes.splitText(text) { return .text(own) }
-            // Text made from HTML has lost the marks, so look at the HTML.
-            guard let html = message.bodyHTML, !html.isEmpty, text == HTMLText.plain(html) else { return nil }
-            return Quotes.splitHTML(html).map { .text(HTMLText.plain($0)) }
+            // Text made from HTML has lost the marks, so only the HTML can say.
+            if let html = message.bodyHTML, !html.isEmpty, text == HTMLText.plain(html) {
+                return unquotedHTML(html, message.id).map { .text(HTMLText.plain($0)) }
+            }
+            return Quotes.splitText(text).map { .text($0) }
         case .loading: return nil
         }
+    }
+
+    /// The pane is rebuilt often; a mail is looked through once.
+    private func unquotedHTML(_ html: String, _ id: String) -> String? {
+        if let known = quoteCache[id], known.html == html { return known.own }
+        let own = Quotes.splitHTML(html)
+        quoteCache[id] = (html, own)
+        return own
     }
 
     /// `asHTML` is the choice made for this one message, if any.
