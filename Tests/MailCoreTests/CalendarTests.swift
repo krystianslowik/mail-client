@@ -92,11 +92,11 @@ struct ICalendarTests {
         #expect(ICalendar.parse(ics(["DTSTART:99999999999999999999"])) == nil)
         #expect(ICalendar.parse(Data(String(repeating: "BEGIN:VEVENT\n", count: 100).utf8)) == nil)
         let title = "SUMMARY:a\u{202E}b\u{0007}" + String(repeating: "x", count: 5_000)
-        let guests = (0..<500).map { "ATTENDEE:mailto:g\($0)@example.com" }
+        let guests = (0..<2_500).map { "ATTENDEE:mailto:g\($0)@example.com" }
         let event = ICalendar.parse(ics([start, title, "DURATION:P99999999999999999999W"] + guests))
         #expect(event?.title.hasPrefix("abx") == true)
         #expect(event?.title.count == ICalendar.textLimit + 1)
-        #expect(event?.attendees.count == ICalendar.guestLimit && event?.attendeeCount == 500)
+        #expect(event?.attendees.count == ICalendar.guestLimit && event?.attendeeCount == 2_500)
     }
 
     @Test func onlyKnownMeetingHosts() {
@@ -106,7 +106,8 @@ struct ICalendarTests {
         #expect(meeting("Join: https://meet.google.com/abc-defg-hij\\nbye") == "https://meet.google.com/abc-defg-hij")
         #expect(meeting("https://evil.example/x https://us02web.zoom.us/j/1") == "https://us02web.zoom.us/j/1")
         for bad in ["http://meet.google.com/a", "https://meet.google.com.evil.example/a",
-                    "https://meet.google.com@evil.example/a", "https://evilzoom.us/j/1", "https://meet.google.com:81/a"] {
+                    "https://meet.google.com@evil.example/a", "https://evilzoom.us/j/1", "https://meet.google.com:81/abc-defg-hij",
+                    "https://meet.google.com/linkredirect?dest=https://evil.example"] {
             #expect(meeting(bad) == nil)
         }
     }

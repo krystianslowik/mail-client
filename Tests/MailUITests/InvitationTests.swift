@@ -57,6 +57,44 @@ struct InvitationTests {
         #expect(card.when == "Thu, Jan 14 – Fri, Jan 15 · all day")
     }
 
+    @Test func anotherGuestsForwardedMailIsNotAnswered() throws {
+        var (model, message) = try opened()
+        message.participants[.to] = [Address(email: "bob@example.com")]
+        func card(_ guests: [String]) throws -> InviteCard {
+            let ics = "BEGIN:VCALENDAR\nMETHOD:REQUEST\nBEGIN:VEVENT\nDTSTART:20270114T090000Z\n"
+                + guests.map { "ATTENDEE;PARTSTAT=ACCEPTED:mailto:\($0)\n" }.joined() + "END:VEVENT\nEND:VCALENDAR"
+            model.invitationLoaded(message.id, Data(ics.utf8))
+            return try #require(model.invitation(message, calendar: warsaw))
+        }
+        for guests in [["bob@example.com"], ["bob@example.com", "praca@example.com"]] {
+            let shown = try card(guests)
+            #expect(shown.answers.isEmpty && shown.answered == nil && shown.answerInGmail)
+        }
+    }
+
+    @Test func theSubjectSaysNewOrUpdated() throws {
+        var (model, message) = try opened()
+        let ics = "BEGIN:VCALENDAR\nMETHOD:REQUEST\nBEGIN:VEVENT\nDTSTART:20270114T090000Z\nSEQUENCE:3\n"
+            + "END:VEVENT\nEND:VCALENDAR"
+        model.invitationLoaded(message.id, Data(ics.utf8))
+        for (subject, state) in [("Invitation: a @ b", "New invitation"), ("Updated invitation: a @ b", "Updated"),
+                                 ("Spotkanie", "Updated")] {
+            message.subject = subject
+            #expect(model.invitation(message, calendar: warsaw)?.state == state)
+        }
+    }
+
+    @Test func aDocsNoticeIsWrittenMatterAndANewsletterIsNot() {
+        func designed(_ sender: String) -> Bool {
+            let message = Message(id: "d", threadID: "d", date: Date(), subject: "s",
+                                  participants: [.from: [Address(email: sender)]])
+            return MailModel.isDesigned(DemoMail.docsHTML, of: message) && !MailModel.isDocsNotice(message)
+        }
+        #expect(MailPage.isDesigned(DemoMail.docsHTML))
+        #expect(!designed("comments-noreply@docs.google.com"))
+        #expect(designed("news@example.org"))
+    }
+
     @Test func theLocalZoneDecidesTheDay() throws {
         let (model, message) = try opened()
         var auckland = warsaw

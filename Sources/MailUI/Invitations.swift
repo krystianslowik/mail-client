@@ -68,8 +68,14 @@ extension MailModel {
     private func card(_ event: CalendarEvent, _ message: Message, _ calendar: Calendar) -> InviteCard {
         let own = accounts.first { $0.id == cursor?.accountID }?.email.lowercased() ?? ""
         let sender = message.participants[.from]?.first
-        let updated = event.sequence > 0 || ["Updated invitation", "Zaktualizowane zaproszenie"]
-            .contains { message.subject.hasPrefix($0) }
+        // Google's subject says which it is: a guest added late gets a new invitation to an edited event.
+        let updated: Bool = if ["Updated invitation", "Zaktualizowane zaproszenie"].contains(where: message.subject.hasPrefix) {
+            true
+        } else if ["Invitation", "Zaproszenie"].contains(where: message.subject.hasPrefix) {
+            false
+        } else {
+            event.sequence > 0
+        }
         let state = if event.cancelled {
             text.inviteCancelled
         } else if event.method == "REPLY" {
@@ -95,11 +101,14 @@ extension MailModel {
             card.guests = text.guests(names.joined(separator: ", "), more: event.attendeeCount - names.count)
         }
         guard event.method == "REQUEST", !event.cancelled else { return card }
-        // An invitation passed on by someone carries the first guest's links, which answer in their
-        // name. Buttons are only for mail that is an invitation to this reader.
-        let mine = Set([own] + (message.participants[.to] ?? []).map { $0.email.lowercased() })
-        guard let me = event.attendees.first(where: { $0.email == own })
-                ?? event.attendees.first(where: { mine.contains($0.email) }) else { return card }
+        // An invitation passed on, by hand or by a filter, carries the first guest's links, which answer
+        // in their name. Buttons are only for mail addressed to the reader, who is a guest.
+        let to = Set((message.participants[.to] ?? []).map { $0.email.lowercased() })
+        guard let me = event.attendees.first(where: { $0.email == own }), to.contains(own) else {
+            // An alias or a group may be the guest: Gmail knows.
+            card.answerInGmail = event.attendees.contains { to.contains($0.email) || $0.email == own }
+            return card
+        }
         if ["ACCEPTED", "DECLINED", "TENTATIVE"].contains(me.status) { card.answered = text.yourAnswer(me.status) }
         guard !["re:", "fwd:", "fw:", "odp:", "pd:"].contains(where: { message.subject.lowercased().hasPrefix($0) })
         else { return card }

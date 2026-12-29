@@ -37,6 +37,16 @@ extension DemoMail {
         model.invitationLoaded("card", Data(ics.utf8))
     }
 
+    static let docsHTML = """
+        <table width="100%" style="background-color:#ffffff;color:#3c4043;font-family:Arial">
+        <tr><td style="padding:16px;border:1px solid #dadce0;background:#f8f9fa">
+        <p style="font-size:18px;color:#202124">Marta dodała komentarz w dokumencie</p>
+        <p><a href="https://example.org/doc" style="color:#1a73e8">Plan na kwartał</a></p>
+        <p style="color:#5f6368">Czy możemy przesunąć termin o tydzień?</p>
+        <a href="https://example.org/open" style="background:#1a73e8;color:#fff;padding:8px 16px">Otwórz</a>
+        </td></tr></table>
+        """
+
     /// A comment notice in the shape Google sends, open, for the pictures.
     @MainActor
     public static func docsNotice(_ model: MailModel) {
@@ -45,15 +55,7 @@ extension DemoMail {
             snippet: "Marta dodała komentarz", labelIDs: ["INBOX"],
             participants: [.from: [Address(name: "Marta Zielińska (Docs)", email: "comments-noreply@docs.google.com")],
                            .to: [Address(email: "praca@example.com")]],
-            bodyHTML: """
-                <table width="100%" style="background-color:#ffffff;color:#3c4043;font-family:Arial">
-                <tr><td style="padding:16px;border:1px solid #dadce0;background:#f8f9fa">
-                <p style="font-size:18px;color:#202124">Marta dodała komentarz w dokumencie</p>
-                <p><a href="https://example.org/doc" style="color:#1a73e8">Plan na kwartał</a></p>
-                <p style="color:#5f6368">Czy możemy przesunąć termin o tydzień?</p>
-                <a href="https://example.org/open" style="background:#1a73e8;color:#fff;padding:8px 16px">Otwórz</a>
-                </td></tr></table>
-                """))
+            bodyHTML: docsHTML))
     }
 
     @MainActor

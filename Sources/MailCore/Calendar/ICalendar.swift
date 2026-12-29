@@ -60,7 +60,7 @@ public struct CalendarEvent: Equatable, Sendable {
 public enum ICalendar {
     public static let sizeLimit = 256 * 1024
     static let lineLimit = 5_000
-    static let guestLimit = 100
+    static let guestLimit = 2_000
     static let textLimit = 300
 
     public static func parse(_ data: Data) -> CalendarEvent? {
@@ -358,7 +358,12 @@ public enum ICalendar {
     public static func isMeeting(_ url: URL) -> Bool {
         guard url.scheme?.lowercased() == "https", url.user == nil, url.password == nil, url.port == nil,
               let host = url.host?.lowercased() else { return false }
-        return ["meet.google.com", "teams.microsoft.com", "teams.live.com", "zoom.us"].contains(host)
+        // Meet also has paths that lead elsewhere; only a meeting's own are taken.
+        if host == "meet.google.com" {
+            return url.path.range(of: "^/([a-z]{3}-[a-z]{4}-[a-z]{3}|lookup/[A-Za-z0-9_-]+)$",
+                                  options: .regularExpression) != nil
+        }
+        return ["teams.microsoft.com", "teams.live.com", "zoom.us"].contains(host)
             || host.hasSuffix(".zoom.us")
     }
 }
