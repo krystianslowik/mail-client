@@ -61,8 +61,8 @@ struct ReadingTests {
 
 @MainActor
 struct PictureTests {
-    func part(_ id: String, _ cid: String, type: String = "image/png", size: Int = 3) -> Attachment {
-        Attachment(partID: id, filename: "a.png", mimeType: type, size: size, attachmentID: "x", contentID: cid)
+    func part(_ id: String, _ cid: String, type: String = "image/png", size: Int = 3) -> MailCore.Attachment {
+        MailCore.Attachment(partID: id, filename: "a.png", mimeType: type, size: size, attachmentID: "x", contentID: cid)
     }
 
     @Test func picturesBecomeDataAndOnlyWherePicturesGo() {
