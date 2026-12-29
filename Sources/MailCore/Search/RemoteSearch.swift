@@ -23,6 +23,10 @@ public enum RemoteSearch {
         public var hits: [String: [String]]
         /// An account did not answer; `hits` has the others.
         public var failed: Bool
+        public init(hits: [String: [String]], failed: Bool) {
+            self.hits = hits
+            self.failed = failed
+        }
     }
 
     public static func run(_ query: String, engines: [String: SyncEngine]) async -> Outcome {

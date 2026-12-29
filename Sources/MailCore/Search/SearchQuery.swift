@@ -182,8 +182,9 @@ public struct SearchQuery: Sendable, Equatable {
         let parts = value.split(omittingEmptySubsequences: false) { $0 == "/" || $0 == "-" }.map { Int($0) }
         guard parts.count == 3, let year = parts[0], let month = parts[1], let day = parts[2],
               (1970...9999).contains(year), (1...12).contains(month), (1...31).contains(day) else { return nil }
-        var calendar = Calendar(identifier: .gregorian, timeZone: calendar.timeZone)
-        calendar.locale = Locale(identifier: "en_US_POSIX")
+        let zone = calendar.timeZone
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
         guard let date = calendar.date(from: DateComponents(year: year, month: month, day: day)),
               calendar.component(.day, from: date) == day else { return nil }
         return date
@@ -200,12 +201,5 @@ public struct SearchQuery: Sendable, Equatable {
         default: return nil
         }
         return calendar.date(byAdding: component, value: -count, to: now)
-    }
-}
-
-private extension Calendar {
-    init(identifier: Calendar.Identifier, timeZone: TimeZone) {
-        self.init(identifier: identifier)
-        self.timeZone = timeZone
     }
 }

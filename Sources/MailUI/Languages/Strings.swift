@@ -28,6 +28,9 @@ public protocol Strings: Sendable {
 
     var noAccountsHint: String { get }
     var searchHint: String { get }
+    var searchGmail: String { get }
+    var searchingGmail: String { get }
+    var gmailSearchFailed: String { get }
     var noResults: String { get }
     var downloading: String { get }
 

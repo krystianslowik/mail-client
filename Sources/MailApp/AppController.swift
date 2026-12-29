@@ -207,6 +207,7 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     func windowDidExitFullScreen(_ notification: Notification) { placeWindowButtons() }
 
     private var lastToast: Toast?
+    private var gmailSearch: Task<Void, Never>?
 
     private func render() {
         serveAgents()
@@ -286,7 +287,7 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         let typing = (window.firstResponder as? NSTextView)?.isEditable == true
         let handled = model.handle(key, command: flags.contains(.command), shift: flags.contains(.shift), typing: typing)
         // Leaving the search field for the results.
-        if handled && typing && model.overlay == nil && (key == .enter || key == .down) { window.makeFirstResponder(nil) }
+        if handled && typing && model.overlay == nil && model.cursor != nil && (key == .enter || key == .down) { window.makeFirstResponder(nil) }
         return handled
     }
 
@@ -294,6 +295,19 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
 
     private func perform(_ effect: Effect) {
         switch effect {
+        case .searchGmail(let query, let accountIDs, let request):
+            gmailSearch?.cancel()
+            guard !demo else { return model.remoteSearched(request, .init(hits: [:], failed: false)) }
+            var engines: [String: SyncEngine] = [:]
+            for id in accountIDs { engines[id] = try? engine(id) }
+            let missing = engines.count < accountIDs.count
+            gmailSearch = Task { [weak self, engines] in
+                var outcome = await RemoteSearch.run(query, engines: engines)
+                if missing { outcome.failed = true }
+                if !Task.isCancelled { self?.model.remoteSearched(request, outcome) }
+            }
+        case .cancelGmailSearch:
+            gmailSearch?.cancel()
         case .markReadLater(let key):
             readTask?.cancel()
             readTask = Task { [weak self] in

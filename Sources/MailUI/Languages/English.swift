@@ -27,6 +27,9 @@ struct English: Strings {
 
     let noAccountsHint = "No accounts. Add one from the menu or with ⌘K."
     let searchHint = "Type a name, subject or a word from the text"
+    let searchGmail = "Search all of Gmail"
+    let searchingGmail = "Searching Gmail…"
+    let gmailSearchFailed = "Gmail search failed. Try again"
     let noResults = "No results. Try another word."
     let downloading = "Downloading mail…"
 
