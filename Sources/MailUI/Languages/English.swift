@@ -225,6 +225,25 @@ struct English: Strings {
     let copySetup = "Copy setup command"
     let newToken = "New token"
     let activityLabel = "Recent activity"
+    let remindMe = "Remind if no reply"
+    let remindButton = "Remind me"
+    let followUpsTitle = "Waiting"
+    let noReplyYet = "No reply yet"
+    let stopWaiting = "Stop waiting"
+    let stoppedWaiting = "No longer waiting"
+    let writeFollowUp = "Write follow-up"
+    let waitLonger = "Wait longer"
+    let waitingForAny = "Waiting for: the recipients"
+    let nobodyToWaitFor = "Nobody to wait for"
+    let typeDays = "Working days, or 12.01 9:00"
+    let followUpTemplate = "Hi,\n\njust following up on my last message."
+    let followUpWish = "A short, polite follow-up: there has been no reply to my last message."
+    func workingDays(_ count: Int) -> String { count == 1 ? "1 working day" : "\(count) working days" }
+    func weeks(_ count: Int) -> String { count == 1 ? "1 week" : "\(count) weeks" }
+    func remindAfter(_ delay: String) -> String { "Remind: \(delay)" }
+    func waitingUntil(_ when: String) -> String { "Waiting until \(when)" }
+    func waitingFor(_ who: String) -> String { "Waiting for \(who)" }
+    func waitingOnlyFor(_ who: String) -> String { "Waiting for: \(who)" }
     let snooze = "Snooze"
     let snoozeUntil = "Snooze until"
     let sendLater = "Send later"

@@ -225,6 +225,25 @@ public protocol Strings: Sendable {
     var copySetup: String { get }
     var newToken: String { get }
     var activityLabel: String { get }
+    var remindMe: String { get }
+    var remindButton: String { get }
+    var followUpsTitle: String { get }
+    var noReplyYet: String { get }
+    var stopWaiting: String { get }
+    var stoppedWaiting: String { get }
+    var writeFollowUp: String { get }
+    var waitLonger: String { get }
+    var waitingForAny: String { get }
+    var nobodyToWaitFor: String { get }
+    var typeDays: String { get }
+    var followUpTemplate: String { get }
+    var followUpWish: String { get }
+    func workingDays(_ count: Int) -> String
+    func weeks(_ count: Int) -> String
+    func remindAfter(_ delay: String) -> String
+    func waitingUntil(_ when: String) -> String
+    func waitingFor(_ who: String) -> String
+    func waitingOnlyFor(_ who: String) -> String
     var snooze: String { get }
     var snoozeUntil: String { get }
     var sendLater: String { get }

@@ -75,12 +75,13 @@ struct SnippetTests {
         #expect(h.model.composer != nil && h.model.composer?.snippetList == nil)
     }
 
-    @Test func commandKWhileWritingOffersOnlySnippets() throws {
+    @Test func commandKWhileWritingOffersSnippetsWithTheComposerCommands() throws {
         let h = try composing()
         h.model.handle(.character("k"), command: true, typing: true)
-        #expect(h.model.overlay == .snippets)
+        #expect(h.model.overlay == .commands)
         #expect(!h.model.overlayRows.contains { $0.title == h.model.text.archive })
-        h.model.handle(.enter, typing: true)
+        #expect(h.model.overlayRows.first?.title == h.model.text.send)
+        h.model.choose(try #require(h.model.overlayRows.firstIndex { $0.title.hasPrefix(";") }))
         #expect(h.model.overlay == nil && h.model.composer?.body.contains("Marta") == true)
     }
 
@@ -125,7 +126,7 @@ struct SnippetTests {
         h.model.edit(.body, "say ⟦field:when⟧ now")
         h.model.bodySelected(NSRange(location: 4, length: 12))
         h.model.handle(.character("k"), command: true, typing: true)
-        h.model.handle(.enter, typing: true)
+        h.model.choose(try #require(h.model.overlayRows.firstIndex { $0.title == h.model.text.saveSelection }))
         #expect(h.model.overlay == .snippetName)
         h.model.setOverlayQuery("My Time")
         h.model.handle(.enter, typing: true)

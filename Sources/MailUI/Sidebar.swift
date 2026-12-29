@@ -118,7 +118,8 @@ extension MailModel {
             kind: .review, title: text.reviewTitle, target: .review, count: waiting,
             selected: editor == nil && isSelected(.review))]
         // What is put away shows only while there is some.
-        let later = [(text.snoozedTitle, Mailbox.snoozed, snoozes.count), (text.scheduledTitle, .scheduled, self.waiting.count)]
+        let later = [(text.snoozedTitle, Mailbox.snoozed, snoozes.count), (text.scheduledTitle, .scheduled, self.waiting.count),
+                     (text.followUpsTitle, .followUps, followUps.count)]
             .filter { $0.2 > 0 || mailbox == $0.1 }
             .map { SidebarRow(kind: .mailbox($0.1), title: $0.0, target: $0.1, count: $0.2,
                               selected: editor == nil && isSelected($0.1)) }

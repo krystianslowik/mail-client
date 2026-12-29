@@ -225,6 +225,31 @@ struct Polish: Strings {
     let copySetup = "Kopiuj komendę"
     let newToken = "Nowy token"
     let activityLabel = "Ostatnie działania"
+    let remindMe = "Przypomnij, gdy brak odpowiedzi"
+    let remindButton = "Przypomnij"
+    let followUpsTitle = "Czekam"
+    let noReplyYet = "Brak odpowiedzi"
+    let stopWaiting = "Przestań czekać"
+    let stoppedWaiting = "Już nie czekasz"
+    let writeFollowUp = "Napisz przypomnienie"
+    let waitLonger = "Czekaj dłużej"
+    let waitingForAny = "Czekam na: adresatów"
+    let nobodyToWaitFor = "Nie ma na kogo czekać"
+    let typeDays = "Dni robocze lub 12.01 9:00"
+    let followUpTemplate = "Cześć,\n\nwracam do mojej ostatniej wiadomości."
+    let followUpWish = "Krótkie, uprzejme przypomnienie: nie ma odpowiedzi na moją ostatnią wiadomość."
+    func workingDays(_ count: Int) -> String {
+        count == 1 ? "1 dzień roboczy" : (2...4).contains(count % 10) && !(12...14).contains(count % 100)
+            ? "\(count) dni robocze" : "\(count) dni roboczych"
+    }
+    func weeks(_ count: Int) -> String {
+        count == 1 ? "1 tydzień" : (2...4).contains(count % 10) && !(12...14).contains(count % 100)
+            ? "\(count) tygodnie" : "\(count) tygodni"
+    }
+    func remindAfter(_ delay: String) -> String { "Przypomnienie: \(delay)" }
+    func waitingUntil(_ when: String) -> String { "Czekam do: \(when)" }
+    func waitingFor(_ who: String) -> String { "Czekam na: \(who)" }
+    func waitingOnlyFor(_ who: String) -> String { "Czekam na: \(who)" }
     let snooze = "Odłóż"
     let snoozeUntil = "Odłóż do"
     let sendLater = "Wyślij później"

@@ -114,7 +114,8 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             rowViews.append(view)
         }
         if rows.isEmpty {
-            let hint = model.overlay == .snooze || model.overlay == .sendLater ? model.text.typeTime : model.text.typeToCreate
+            let hint = model.overlay == .snooze || model.overlay == .sendLater ? model.text.typeTime
+                : model.overlay == .followUp ? model.text.typeDays : model.text.typeToCreate
             let empty = Canvas.drawing { bounds in
                 Draw.text(hint, in: bounds.insetBy(dx: 24, dy: 0),
                           font: Theme.font(13), color: Theme.ink2)

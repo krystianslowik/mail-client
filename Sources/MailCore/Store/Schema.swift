@@ -399,6 +399,29 @@ enum Schema {
             CREATE INDEX thread_ref_thread ON thread_ref(account_id, thread_id);
             """)
         }
+        // "Remind me if nobody replies". Local only: no server or worker hears of it.
+        migrator.registerMigration("v12") { db in
+            try db.execute(sql: """
+            -- The wait chosen for a message not sent yet: a FollowUpDelay code, and whom of To (empty: any).
+            ALTER TABLE draft ADD COLUMN follow_up TEXT NOT NULL DEFAULT '';
+            ALTER TABLE draft ADD COLUMN follow_up_from TEXT NOT NULL DEFAULT '';
+            CREATE TABLE follow_up (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              id TEXT NOT NULL,
+              -- Empty until the sent copy of a new message has synced.
+              thread_id TEXT NOT NULL DEFAULT '',
+              rfc_id TEXT NOT NULL DEFAULT '',
+              subject TEXT NOT NULL DEFAULT '',
+              since REAL NOT NULL,
+              due REAL NOT NULL,
+              -- Lower-cased addresses, one per line. Only they can end the wait by answering.
+              awaited TEXT NOT NULL,
+              fired_at REAL,
+              PRIMARY KEY (account_id, id)
+            ) WITHOUT ROWID;
+            CREATE INDEX follow_up_thread ON follow_up(account_id, thread_id);
+            """)
+        }
         return migrator
     }
 }

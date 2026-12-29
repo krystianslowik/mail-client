@@ -115,7 +115,9 @@ extension MailStore {
                     found.append((ThreadKey(account, row["thread_id"]), row["latest"]))
                 }
             }
-            return try Self.summaries(db, found.sorted { $0.latest > $1.latest }.prefix(limit).map(\.key))
+            let fired = try Self.firedKeys(db, accountID: accountID, split: split)
+            let rest = found.sorted { $0.latest > $1.latest }.map(\.key).filter { !fired.contains($0) }
+            return try Self.summaries(db, Array((fired + rest).prefix(limit)))
         }
     }
 

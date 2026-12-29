@@ -23,6 +23,7 @@ final class ThreadPaneView: NSView {
         var remoteImages: Bool
         var review: ReviewItem?
         var scheduled: Draft?
+        var followUp: FollowUp?
         var snoozed: Bool
         var bin: Mailbox?
         var writingList: Bool
@@ -127,7 +128,7 @@ final class ThreadPaneView: NSView {
             marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset,
             language: model.language, reading: model.reading, views: chosenViews,
             writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages,
-            review: model.currentReview, scheduled: model.scheduled, snoozed: model.mailbox == .snoozed,
+            review: model.currentReview, scheduled: model.scheduled, followUp: model.currentFollowUp, snoozed: model.mailbox == .snoozed,
             bin: model.bin, writingList: model.listsWriting,
             icons: model.senderIcons, photos: model.photos, summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize,
             pictures: model.picturesReady, invitations: model.invitationsReady, quotes: openQuotes,
@@ -302,6 +303,7 @@ final class ThreadPaneView: NSView {
             if let problem = state.problem { column.add(note(problem), gap: 10) }
             if let review = state.review { column.add(reviewCard(review), gap: 16) }
             if let scheduled = state.scheduled { column.add(scheduledCard(scheduled), gap: 16) }
+            if let wait = state.followUp, !state.writing { column.add(followUpCard(wait), gap: 16) }
             if let summary = state.summary { column.add(summaryCard(summary), gap: 16) }
             var gap: CGFloat = 20
             for item in state.items {

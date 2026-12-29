@@ -130,7 +130,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
 
     private enum Row: Equatable {
         case status(String)
-        case thread(ThreadSummary, time: String, face: Avatar)
+        case thread(ThreadSummary, time: String, face: Avatar, mark: String?)
         case empty(String)
         case more
         case gmail(String)
@@ -147,7 +147,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     /// For the smoke run, once motion is over: how the rows on screen differ from the model.
     var settledProblems: [String] {
         var problems: [String] = [], keys: [ThreadKey] = []
-        for case .thread(let thread, _, _) in rows { keys.append(thread.key) }
+        for case .thread(let thread, _, _, _) in rows { keys.append(thread.key) }
         if keys != model.threads.map(\.key) {
             problems.append("the list holds \(keys.count) threads, the model \(model.threads.count), or in another order")
         }
@@ -162,7 +162,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
             if view.layer?.animationKeys()?.contains(where: { $0.hasPrefix("row") }) == true {
                 problems.append("row \(index) is still sliding")
             }
-            guard case .thread(let thread, _, _) = rows[index],
+            guard case .thread(let thread, _, _, _) = rows[index],
                   let now = model.threads.first(where: { $0.key == thread.key }) else { continue }
             let star = now.labelIDs.contains("STARRED") ? ", \(model.text.starredTitle)" : ""
             let expected = "\(model.sender(now)), \(now.subject)\(star)"
@@ -195,7 +195,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     private func updateRows() {
         var next: [Row] = []
         if let status = model.syncStatus { next.append(.status(status)) }
-        next += model.threads.map { .thread($0, time: model.time($0.date), face: model.avatar($0)) }
+        next += model.threads.map { .thread($0, time: model.time($0.date), face: model.avatar($0), mark: model.followUpMark($0.key)) }
         if model.threads.isEmpty {
             next.append(.empty(model.emptyText))
         } else if model.threads.count - model.remoteAdded >= model.limit {
@@ -219,7 +219,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         }
         if model.cursor != lastCursor {
             lastCursor = model.cursor
-            if let index = rows.firstIndex(where: { if case .thread(let t, _, _) = $0 { t.key == model.cursor } else { false } }) {
+            if let index = rows.firstIndex(where: { if case .thread(let t, _, _, _) = $0 { t.key == model.cursor } else { false } }) {
                 table.scrollRowToVisible(index)
                 // The first row keeps the space above it.
                 if index == 0 { scroller.contentView.scroll(to: NSPoint(x: 0, y: -10)) }
@@ -244,7 +244,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     private static func tops(_ rows: [Row]) -> [ThreadKey: CGFloat] {
         var tops: [ThreadKey: CGFloat] = [:], y: CGFloat = 0
         for row in rows {
-            if case .thread(let thread, _, _) = row { tops[thread.key] = y }
+            if case .thread(let thread, _, _, _) = row { tops[thread.key] = y }
             y += height(row)
         }
         return tops
@@ -272,7 +272,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
             let side: CGFloat = move.way == .right ? 1 : move.way == .left ? -1 : 0
             let before = Self.tops(old), after = Self.tops(rows)
             if !quiet && !move.returning {
-                for case .thread(let thread, let time, _) in old where after[thread.key] == nil {
+                for case .thread(let thread, let time, _, _) in old where after[thread.key] == nil {
                     let y = (before[thread.key] ?? 0) - oldOrigin
                     guard y > -84, y < leaving.bounds.height else { continue }
                     let ghost = MotionGhost(size: NSSize(width: width, height: 84),
@@ -306,7 +306,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
             guard let view = table.rowView(atRow: index, makeIfNecessary: true) else { continue }
             // Every one: a reused view still has the slide of the row it showed before.
             view.motionStop(key: "row")
-            guard case .thread(let thread, _, _) = rows[index], let slide = slides[thread.key] else { continue }
+            guard case .thread(let thread, _, _, _) = rows[index], let slide = slides[thread.key] else { continue }
             view.motionSlide(from: CGVector(dx: slide.x.value, dy: slide.y.value),
                              velocity: CGVector(dx: slide.x.velocity, dy: slide.y.velocity),
                              curve: slide.y.curve, key: "row")
@@ -327,7 +327,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
 
     /// The row of `key` in this view's coordinates, when it is on screen.
     func rowFrame(_ key: ThreadKey) -> NSRect? {
-        guard let index = rows.firstIndex(where: { if case .thread(let t, _, _) = $0 { t.key == key } else { false } })
+        guard let index = rows.firstIndex(where: { if case .thread(let t, _, _, _) = $0 { t.key == key } else { false } })
         else { return nil }
         let rect = table.rect(ofRow: index)
         return table.visibleRect.intersects(rect) ? convert(rect, from: table) : nil
@@ -335,7 +335,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
 
     /// A copy of the row to carry.
     func picture(of key: ThreadKey, size: NSSize) -> MotionGhost? {
-        for case .thread(let thread, let time, _) in rows where thread.key == key {
+        for case .thread(let thread, let time, _, _) in rows where thread.key == key {
             return MotionGhost(size: size, card: NSRect(x: 10, y: 0, width: size.width - 20, height: 80),
                                painter: painter(thread, time: time, as: (thread.key == model.cursor,
                                                                          model.marked.contains(thread.key))))
@@ -369,14 +369,15 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         view.press = { [weak self] in self?.activate(row) }
         view.lift = nil
         switch rows[row] {
-        case .thread(let thread, let time, _):
+        case .thread(let thread, let time, _, _):
             view.lift = { [weak self, weak view] point in
                 guard let self, let view else { return }
                 _ = self.onDrag(thread.key, view, point)
             }
             view.painter = painter(thread, time: time)
             let star = thread.labelIDs.contains("STARRED") ? ", \(model.text.starredTitle)" : ""
-            view.setAccessibilityLabel("\(model.sender(thread)), \(thread.subject)\(star)")
+            let waits = model.followUpMark(thread.key).map { ", \($0)" } ?? ""
+            view.setAccessibilityLabel("\(model.sender(thread)), \(thread.subject)\(star)\(waits)")
         case .status(let text), .empty(let text):
             view.painter = { bounds in
                 Draw.text(text, in: bounds.insetBy(dx: 20, dy: 0), font: Theme.font(12), color: Theme.ink2)
@@ -402,7 +403,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     /// The system's own swipe: a long one runs the action, a short one leaves its button to click.
     func tableView(_ tableView: NSTableView, rowActionsForRow row: Int,
                    edge: NSTableView.RowActionEdge) -> [NSTableViewRowAction] {
-        guard rows.indices.contains(row), case .thread(let thread, _, _) = rows[row],
+        guard rows.indices.contains(row), case .thread(let thread, _, _, _) = rows[row],
               !thread.key.threadID.hasPrefix("draft:") else { return [] }
         // The leading edge is uncovered by dragging to the right.
         let action = edge == .leading ? model.swipeRight : model.swipeLeft
@@ -448,7 +449,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     private func activate(_ row: Int) {
         guard rows.indices.contains(row) else { return }
         switch rows[row] {
-        case .thread(let thread, _, _):
+        case .thread(let thread, _, _, _):
             if NSEvent.modifierFlags.contains(.command) { model.toggleMark(thread.key) } else { model.open(thread.key) }
         case .more: model.showMore()
         case .gmail: model.searchGmail()
@@ -459,7 +460,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     /// `state` fixes the highlight for a copy; a row in the table reads it when it draws.
     private func painter(_ thread: ThreadSummary, time: String,
                          as state: (current: Bool, marked: Bool)? = nil) -> (NSRect) -> Void {
-        let who = model.sender(thread), face = model.avatar(thread)
+        let who = model.sender(thread), face = model.avatar(thread), mark = model.followUpMark(thread.key)
         return { [model, weak self] row in
             // Read at drawing time: the cursor moves without reloading the table.
             let current = state?.current ?? (thread.key == model.cursor)
@@ -504,8 +505,9 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
             }
             Draw.text(thread.subject, in: NSRect(x: x, y: 31, width: right - x, height: 18),
                       font: Theme.font(13, thread.unread ? .bold : .regular), color: Theme.ink)
-            Draw.text(thread.snippet, in: NSRect(x: x, y: 51, width: right - x, height: 17),
-                      font: Theme.font(12), color: Theme.ink2)
+            // A wait for an answer takes the place of the first words.
+            Draw.text(mark ?? thread.snippet, in: NSRect(x: x, y: 51, width: right - x, height: 17),
+                      font: Theme.font(12, mark == nil ? .regular : .semibold), color: mark == nil ? Theme.ink2 : Theme.ink)
         }
     }
 }

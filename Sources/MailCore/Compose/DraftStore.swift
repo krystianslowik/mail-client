@@ -40,6 +40,8 @@ extension MailStore {
         draft.syncedVersion = row["synced_version"]
         draft.updated = Date(timeIntervalSince1970: row["updated"])
         draft.awaiting = row["awaiting"]
+        draft.followUp = FollowUpDelay(code: row["follow_up"])
+        draft.followUpFrom = row["follow_up_from"]
         draft.files = try Row.fetchAll(db, sql: """
             SELECT id, filename, mime_type, length(data) AS size FROM draft_attachment WHERE draft_id = ? ORDER BY id
             """, arguments: [draft.id]).map {
@@ -72,12 +74,13 @@ extension MailStore {
                 if expected != nil { throw DraftError.missing }
                 try db.execute(sql: """
                     INSERT INTO draft (id, account_id, thread_id, recipients, subject, body, quote, in_reply_to,
-                      reference_ids, rfc_message_id, gmail_draft_id, gmail_message_id, synced_version, updated)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                      reference_ids, rfc_message_id, gmail_draft_id, gmail_message_id, synced_version, updated,
+                      follow_up, follow_up_from)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, arguments: [draft.id, draft.accountID, draft.threadID, recipients, draft.subject, draft.body,
                                      draft.quote, draft.inReplyTo, draft.references, draft.rfcMessageID,
                                      draft.gmailDraftID, draft.gmailMessageID, draft.syncedVersion,
-                                     Date().timeIntervalSince1970])
+                                     Date().timeIntervalSince1970, draft.followUp?.code ?? "", draft.followUpFrom])
                 return
             }
             let old = try Self.draft(db, row)
@@ -230,8 +233,12 @@ extension MailStore {
         }
     }
 
-    func sent(_ id: String) throws {
+    /// `at` is when it went out, which a wait for the answer counts from.
+    func sent(_ id: String, at: Date = Date()) throws {
         try write { db in
+            if let row = try Row.fetchOne(db, sql: "SELECT * FROM draft WHERE id = ?", arguments: [id]) {
+                try Self.armFollowUp(db, try Self.draft(db, row), at: at)
+            }
             if let row = try Row.fetchOne(db, sql: "SELECT account_id, gmail_message_id FROM draft WHERE id = ?", arguments: [id]),
                let message: String = row["gmail_message_id"] {
                 try db.execute(sql: "DELETE FROM message WHERE account_id = ? AND id = ?",
