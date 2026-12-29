@@ -121,6 +121,8 @@ public final class MailModel {
     public internal(set) var splits: [Split] = []
     var splitUnread: [String: Int] = [:]
     public internal(set) var rules: [Rule] = []
+    /// A rule the last filing suggests. One at a time, and nothing happens without an answer.
+    public internal(set) var habit: Habit?
     /// What changed the thread on screen, oldest first.
     public internal(set) var history: [ChangeEntry] = []
     /// Questions a model could not answer, in the accounts on screen.
@@ -764,6 +766,7 @@ public final class MailModel {
             onEffect(.sync)
         }
         reload()
+        if done { lookForHabit(targets) }
         return done
     }
 
@@ -886,6 +889,7 @@ public final class MailModel {
             for (key, date) in lastSnoozes { _ = try store.snooze([key], until: date) }
         }
         lastMove.noteReturn()
+        withdrawHabit()
         lastChanges = []
         lastSnoozes = [:]
         toast = nil
@@ -1088,6 +1092,9 @@ public final class MailModel {
             (OverlayRow(title: text.keyboardShortcuts, shortcut: "?"), { self.show(.shortcuts) }),
         ]
         list.insert(contentsOf: threadCommands, at: 4)
+        if canMakeRule {
+            list.append((OverlayRow(title: text.ruleFromThread), { self.ruleFromThread() }))
+        }
         let inboxes: [(String, Mailbox)] = splits.isEmpty ? [(text.inbox, .inbox)]
             : (splits.map(\.id) + [Split.rest]).map { (splitName($0), .split($0)) }
         let boxes: [(String, Mailbox)] = inboxes + [(text.starredTitle, .starred), (text.drafts, .drafts),

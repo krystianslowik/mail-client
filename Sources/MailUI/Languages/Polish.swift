@@ -287,6 +287,15 @@ struct Polish: Strings {
     let splitsTitle = "Splity"
     let newSplit = "Nowy"
     let newRule = "Nowa"
+    let habitTitle = "Zrobić z tego regułę?"
+    func habitFolder(_ who: String, _ name: String) -> String { "Przenosić pocztę od \(who) do \(name)" }
+    func habitLabel(_ who: String, _ name: String) -> String { "Etykieta \(name) dla poczty od \(who)" }
+    func habitArchive(_ who: String) -> String { "Od razu archiwizować pocztę od \(who)" }
+    let habitCreate = "Utwórz"
+    let habitLater = "Nie teraz"
+    let habitNever = "Nigdy dla tego nadawcy"
+    let habitCreated = "Utworzono regułę"
+    let ruleFromThread = "Utwórz regułę z tego wątku"
     let nameLabel = "Nazwa"
     let symbolTitle = "Symbol"
     let onTop = "Na górze paska"
@@ -323,6 +332,7 @@ struct Polish: Strings {
     func conditionName(_ field: Condition.Field) -> String {
         switch field {
         case .from: "nadawca zawiera"
+        case .fromAddress: "adres nadawcy to"
         case .fromDomain: "domena nadawcy to"
         case .to: "odbiorca zawiera"
         case .toMe: "do mnie"

@@ -286,6 +286,15 @@ public protocol Strings: Sendable {
     var splitsTitle: String { get }
     var newSplit: String { get }
     var newRule: String { get }
+    var habitTitle: String { get }
+    func habitFolder(_ who: String, _ name: String) -> String
+    func habitLabel(_ who: String, _ name: String) -> String
+    func habitArchive(_ who: String) -> String
+    var habitCreate: String { get }
+    var habitLater: String { get }
+    var habitNever: String { get }
+    var habitCreated: String { get }
+    var ruleFromThread: String { get }
     var nameLabel: String { get }
     var symbolTitle: String { get }
     var onTop: String { get }

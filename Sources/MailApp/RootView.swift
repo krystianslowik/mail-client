@@ -25,6 +25,7 @@ final class RootView: NSView {
     private let newMessagePanel = Canvas.drawing { bounds in
         Draw.box(bounds, radius: 16, fill: Theme.page)
     }
+    let habit: HabitCard
     private let toast = Canvas()
     private var toastButton: NSView?
     private var toastShown: Toast?
@@ -55,6 +56,7 @@ final class RootView: NSView {
         editor = EditorView(model: model)
         firstRun = FirstRunView(model: model)
         overlay = OverlayView(model: model)
+        habit = HabitCard(model: model)
         newMessage = ComposerView(model: model, inline: false)
         super.init(frame: .zero)
         // Copies and transforms need layers from the start.
@@ -67,6 +69,8 @@ final class RootView: NSView {
         for view in [card, scrim, drawer, sidebar] as [NSView] { addSubview(view) }
         scrim.action = { [model] in model.toggleSidebar() }
         for view in [list, separator, pane, settings, editor, firstRun] { card.addSubview(view) }
+        habit.isHidden = true
+        addSubview(habit)
         // Hidden until there is something to say: an empty view would still take clicks.
         toast.isHidden = true
         addSubview(toast)
@@ -112,6 +116,7 @@ final class RootView: NSView {
         newMessage.update()
         overlay.update()
         updateToast()
+        updateHabit()
         needsDisplay = true
     }
 
@@ -123,6 +128,7 @@ final class RootView: NSView {
         settings.update()
         editor.update()
         overlay.frame = bounds
+        updateHabit()
         onLayout()
     }
 
@@ -272,6 +278,28 @@ final class RootView: NSView {
         ghost.setFrameOrigin(view.frame.origin)
         addSubview(ghost, positioned: .below, relativeTo: toast)
         driver.leave(ghost, by: offset, scale: scale, style: style)
+    }
+
+    /// Above the toast. Only its coming and going move.
+    private func updateHabit() {
+        guard let offer = model.shownHabit else {
+            if !habit.isHidden { dismiss(habit, by: CGVector(dx: 0, dy: 12), style: style(.toast)) }
+            habit.isHidden = true
+            return
+        }
+        let appears = habit.isHidden
+        let width = max(0, min(360, card.frame.width - 24))
+        let height = habit.fill(offer, width: width)
+        habit.frame = NSRect(x: card.frame.minX + 12, y: bounds.height - 76 - height, width: width, height: height)
+        habit.isHidden = false
+        guard appears else { return }
+        switch style(.toast) {
+        case .spring(let curve):
+            habit.motionSlide(from: CGVector(dx: 0, dy: 16), curve: curve)
+            habit.motionFadeIn(0.18)
+        case .fade(let duration): habit.motionFadeIn(duration)
+        case .instant: break
+        }
     }
 
     private func updateToast() {

@@ -196,6 +196,27 @@ public enum DemoMail {
         model.reload()
     }
 
+    /// The third invoice from one sender filed by hand, so a rule is offered.
+    @MainActor
+    public static func habit(_ model: MailModel) {
+        model.reload()
+        let ids = ["habit1", "habit2", "habit3", "habit4", "habit5"]
+        for (index, id) in ids.enumerated() {
+            try? model.store.save("praca", Message(
+                id: id, threadID: id, date: model.now().addingTimeInterval(Double(-index - 2) * 3600),
+                subject: "Faktura \(index + 1)/2026", snippet: "W załączniku faktura.", labelIDs: ["INBOX"],
+                participants: [.from: [Address(name: "Księgowość", email: "faktury@example.org")],
+                               .to: [Address(email: "praca@example.com")]],
+                bodyText: "W załączniku faktura."))
+        }
+        model.reload()
+        for id in ids.prefix(3) {
+            model.open(ThreadKey("praca", id), byUser: false)
+            model.apply(name: "Faktury", as: .folder)
+        }
+        model.dismissToast()
+    }
+
     /// A rule with a question, and a thread it could not decide.
     @MainActor
     public static func review(_ model: MailModel) {

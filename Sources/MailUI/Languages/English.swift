@@ -287,6 +287,15 @@ struct English: Strings {
     let splitsTitle = "Splits"
     let newSplit = "New"
     let newRule = "New"
+    let habitTitle = "Make this a rule?"
+    func habitFolder(_ who: String, _ name: String) -> String { "Move mail from \(who) to \(name)" }
+    func habitLabel(_ who: String, _ name: String) -> String { "Label mail from \(who): \(name)" }
+    func habitArchive(_ who: String) -> String { "Archive mail from \(who) on arrival" }
+    let habitCreate = "Create"
+    let habitLater = "Not now"
+    let habitNever = "Never for this sender"
+    let habitCreated = "Rule created"
+    let ruleFromThread = "Create rule from this thread"
     let nameLabel = "Name"
     let symbolTitle = "Symbol"
     let onTop = "At the top of the sidebar"
@@ -323,6 +332,7 @@ struct English: Strings {
     func conditionName(_ field: Condition.Field) -> String {
         switch field {
         case .from: "sender contains"
+        case .fromAddress: "sender address is"
         case .fromDomain: "sender domain is"
         case .to: "recipient contains"
         case .toMe: "sent to me"

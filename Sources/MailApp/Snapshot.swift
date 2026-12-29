@@ -97,6 +97,9 @@ enum Snapshot {
         },
         Scenario(name: "why", setup: { DemoMail.why($0) }, why: true),
         Scenario(name: "review") { DemoMail.review($0) },
+        Scenario(name: "habit") { DemoMail.habit($0) },
+        Scenario(name: "pl-habit-small", size: NSSize(width: 760, height: 520), setup: { DemoMail.habit($0) },
+                 language: .pl),
         Scenario(name: "rules-ai") { model in
             DemoMail.review(model)
             model.showRules("hiring")
@@ -300,6 +303,7 @@ enum Snapshot {
             if !root.settings.isHidden { controls += root.settings.headerControls }
             if !root.editor.isHidden { controls += root.editor.headerControls }
             if !root.firstRun.isHidden { controls += root.firstRun.controls }
+            if !root.habit.isHidden { controls += root.habit.controls }
         }
         check(controls, in: frameView, name: name, describe: describe)
         // Last: it rebuilds the toolbar, which the checks above measure.

@@ -11,7 +11,7 @@ public enum Match: Sendable, Equatable {
 /// One test of a thread, shared by rules, splits and the dry run.
 public struct Condition: Codable, Sendable, Equatable {
     public enum Field: String, CaseIterable, Sendable {
-        case from, fromDomain, to, toMe, subject, body, attachment, list, automated, label, internalOnly, ai
+        case from, fromAddress, fromDomain, to, toMe, subject, body, attachment, list, automated, label, internalOnly, ai
     }
 
     /// A name rather than a `Field`, so that a kind from a newer version survives being read.
@@ -41,7 +41,7 @@ public struct Condition: Codable, Sendable, Equatable {
     /// Fields that are tested as they are, without a value to type.
     public static func needsValue(_ field: Field) -> Bool {
         switch field {
-        case .from, .fromDomain, .to, .subject, .body, .label, .ai: true
+        case .from, .fromAddress, .fromDomain, .to, .subject, .body, .label, .ai: true
         case .toMe, .attachment, .list, .automated, .internalOnly: false
         }
     }
@@ -99,6 +99,8 @@ public struct Facts: Sendable {
         let loaded = message.bodyText != nil || message.bodyHTML != nil
         switch field {
         case .from: return .of(from.contains { contains($0.email) || contains($0.name) })
+        // The whole address: "ola@" must not take "karola@" with it.
+        case .fromAddress: return .of(from.contains { Folding.fold($0.email) == wanted })
         case .fromDomain:
             let parent = wanted.hasPrefix("@") ? String(wanted.dropFirst()) : wanted
             return .of(from.contains { Self.within(Self.domain($0.email), parent) })

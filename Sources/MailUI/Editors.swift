@@ -74,7 +74,7 @@ extension MailModel {
         open(.splits(splits.first))
     }
 
-    private func open(_ page: Editor) {
+    func open(_ page: Editor) {
         closeComposer()
         settings = nil
         overlay = nil
@@ -169,6 +169,8 @@ extension MailModel {
         case .rules(let rule?, _):
             guard let rule = complete(rule) else { return refuse() }
             attempt { try store.save(rule) }
+            // What was offered may be what was just written.
+            habit = nil
             editorProblem = nil
             reload()
             editor = .rules(rule, trial: nil)
