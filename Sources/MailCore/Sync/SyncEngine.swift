@@ -121,13 +121,20 @@ public actor SyncEngine {
         do {
             try store.saveLabels(accountID, try await client.labels())
             try await push()
-            try await Outbox(accountID: accountID, store: store, client: client, now: now).run()
+            // Mail that cannot go out (the SMTP server is away) must not hold up what comes in.
+            var unsent: ProviderError?
+            do { try await Outbox(accountID: accountID, store: store, client: client, now: now).run() }
+            catch let error as ProviderError {
+                guard case .notSent = error else { throw error }
+                unsent = error
+            }
             await handOver()
             let fresh = try await pull()
             try await applyRules(then: fresh)
             // After the new mail is announced: a large or failing listing must not hold that up.
             try await listBins()
             try store.setNeedsLogin(accountID, false)
+            if let unsent { throw unsent }
         } catch AuthError.reauthorizationRequired {
             try store.setNeedsLogin(accountID, true)
             throw AuthError.reauthorizationRequired

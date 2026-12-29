@@ -6,6 +6,8 @@ import MailCore
 let usage = """
 mailctl login [email]     add or re-authorize a Google account
 mailctl login microsoft [email]   the same for Microsoft 365 or Outlook.com
+mailctl login --imap <email> <imap-host[:port]> <smtp-host[:port]>
+                          add an IMAP account; asks for the password. Ports 143 and 587 use STARTTLS
 mailctl accounts
 mailctl sync              sync all accounts
 mailctl inbox [n]         newest inbox threads
@@ -47,6 +49,14 @@ func show(_ threads: [ThreadSummary]) {
     }
 }
 
+/// `host[:port]`; the plain ports mean STARTTLS, anything else TLS from the start.
+func endpoint(_ text: String, port: Int, user: String) -> ServerSettings.Endpoint {
+    let parts = text.split(separator: ":", maxSplits: 1).map(String.init)
+    let port = parts.count > 1 ? Int(parts[1]) ?? port : port
+    return .init(host: parts.first ?? "", port: port, security: [143, 587, 25].contains(port) ? .startTLS : .tls,
+                 username: user)
+}
+
 switch arguments.first {
 case "login" where arguments.count > 1 && arguments[1] == "microsoft":
     guard let data = try? Data(contentsOf: paths.config), let config = MicrosoftConfig.read(data) else {
@@ -65,6 +75,30 @@ case "login" where arguments.count > 1 && arguments[1] == "microsoft":
     let grant = try await microsoft.grant(redirect: listener.waitForRedirect(done: "You can close this tab."), for: attempt)
     try microsoft.addAccount(grant, store: store, tokens: tokens)
     print("Added \(grant.email)")
+case "login" where arguments.dropFirst().first == "--imap":
+    guard arguments.count == 5 else { fail(usage) }
+    // Not an argument: those are visible to every program on the machine.
+    guard let typed = getpass("Password: ") else { fail("no password") }
+    let email = arguments[2]
+    let setup = IMAPSetup(email: email, imap: endpoint(arguments[3], port: 993, user: email),
+                          smtp: endpoint(arguments[4], port: 465, user: email), password: String(cString: typed))
+    do {
+        let found = try await setup.check(store)
+        var chosen = found.suggested
+        for role in found.open {
+            print("The server has no \(role.rawValue) folder marked. Folders:")
+            for (index, folder) in found.folders.enumerated() { print("  \(index + 1) \(clean(folder.name))") }
+            let offered = found.folders.firstIndex { $0.id == chosen[role] }.map { $0 + 1 } ?? 0
+            print("Number of the \(role.rawValue) folder (0 for none) [\(offered)]: ", terminator: "")
+            if let line = readLine(), let number = Int(line) {
+                chosen[role] = found.folders.indices.contains(number - 1) ? found.folders[number - 1].id : nil
+            }
+        }
+        try await setup.add(store, tokens: tokens, chosen: chosen)
+    } catch {
+        fail(clean("\(error)"))
+    }
+    print("Added \(email). Labels of this account stay on this Mac.")
 case "login":
     let oauth = try oauth()
     let listener = try LoopbackListener()
@@ -157,6 +191,7 @@ case "labels":
 case "logout":
     guard arguments.count > 1 else { fail(usage) }
     try tokens.delete(arguments[1].lowercased())
+    try tokens.delete(arguments[1].lowercased() + "#smtp")
     let folder = paths.database.deletingLastPathComponent().appendingPathComponent("photos")
     try await PhotoStore(directory: folder, api: transport, images: transport,
                           tokens: KeychainTokenStore(service: PhotoStore.keychainService))

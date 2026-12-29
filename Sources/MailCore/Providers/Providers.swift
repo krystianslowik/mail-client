@@ -18,7 +18,7 @@ public enum Providers {
                                                   oauth: MicrosoftOAuth(config: config, transport: transport),
                                                   store: tokens))
         case .imap:
-            throw ProviderError.badRequest("\(account.kind.rawValue) accounts are not supported yet")
+            return IMAPProvider(account: account, store: store, tokens: tokens)
         }
     }
 }

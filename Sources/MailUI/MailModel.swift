@@ -30,6 +30,8 @@ public enum Effect: Equatable, Sendable {
     case addAccount
     /// Signs in with Microsoft; the address is filled in when an account asks to sign in again.
     case addMicrosoftAccount(email: String?)
+    /// The IMAP form; with an id, to sign that account in again.
+    case addIMAP(String?)
     /// Remember it and rebuild what holds text outside the window.
     case saveLanguage(Language)
     case saveReading(ReadingMode)
@@ -524,6 +526,8 @@ public final class MailModel {
         let account = accounts.first { $0.id == id }
         signIn(account?.kind ?? .gmail, email: account?.email)
     }
+
+    public func addIMAP(_ accountID: String? = nil) { onEffect(.addIMAP(accountID)) }
 
     public func setLogin(_ state: LoginState) {
         login = state

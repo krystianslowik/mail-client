@@ -342,6 +342,8 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             addAccount()
         case .addMicrosoftAccount(let email):
             signInMicrosoft(email: email)
+        case .addIMAP(let id):
+            addIMAP(id)
         case .saveLanguage(let language):
             if !demo { UserDefaults.standard.set(language.rawValue, forKey: "language") }
             onLanguage()
@@ -356,7 +358,10 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         case .removeAccount(let id):
             engines[id] = nil
             if !demo {
-                do { try tokens.delete(id) } catch { return model.reportProblem("\(error)") }
+                do {
+                    try tokens.delete(id)
+                    try tokens.delete(id + "#smtp")
+                } catch { return model.reportProblem("\(error)") }
             }
             forgetPhotos(id)
             model.accountRemoved(id)
@@ -933,6 +938,64 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
                 if !Task.isCancelled { loginFailed("\(error)") }
             }
         }
+    }
+
+    // MARK: IMAP
+
+    @objc func addIMAPAccount() { addIMAP(nil) }
+
+    private func addIMAP(_ accountID: String?) {
+        showWindow()
+        guard !demo else { return alert(model.text.demoTitle, model.text.demoText) }
+        guard window.attachedSheet == nil else { return }
+        let account = model.accounts.first { $0.id == accountID }
+        let view = IMAPFormView(form: account.map { IMAPForm(account: $0) } ?? IMAPForm(), text: model.text)
+        let sheet = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize),
+                             styleMask: [.titled], backing: .buffered, defer: false)
+        sheet.contentView = view
+        var work: Task<Void, Never>?
+        view.cancel = { [weak self, weak sheet] in
+            work?.cancel()
+            if let sheet { self?.window.endSheet(sheet) }
+        }
+        view.submit = { [weak self, weak view, weak sheet] in
+            guard let self, let view, let setup = view.form.setup, !view.form.busy else { return }
+            let store = model.store, tokens = self.tokens, form = view.form
+            view.update {
+                $0.busy = true
+                $0.error = nil
+            }
+            work = Task { [weak self, weak view, weak sheet] in
+                do {
+                    var chosen = form.roles
+                    if form.found == nil {
+                        let found = try await setup.check(store)
+                        if Task.isCancelled { return }
+                        // Nothing to ask about when the server marks every folder.
+                        if !found.open.isEmpty { view?.update { $0.accept(found) }; return }
+                        chosen = [:]
+                    }
+                    let first = self?.model.accounts.isEmpty == true
+                    try await setup.add(store, tokens: tokens, chosen: chosen)
+                    guard let self, let sheet else { return }
+                    window.endSheet(sheet)
+                    imapAdded(setup.id, first: first)
+                } catch {
+                    let text = self?.model.text
+                    if let text, !Task.isCancelled { view?.update { $0.failed(error, text) } }
+                }
+            }
+        }
+        window.beginSheet(sheet)
+        view.focus()
+    }
+
+    private func imapAdded(_ id: String, first: Bool) {
+        engines[id] = nil
+        model.reload()
+        if first { model.seedSplits() }
+        if model.notifications { notifier.ask() }
+        perform(.sync)
     }
 
     private func loginFailed(_ reason: String) {

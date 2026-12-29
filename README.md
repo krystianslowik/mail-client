@@ -75,6 +75,12 @@ Przez Microsoft Graph, logowanie OAuth z PKCE w przeglądarce, bez client secret
 
 Czego tu nie ma: etykiety są tylko na tym Macu (kategorie Outlooka wymagałyby dostępu do ustawień skrzynki), foldery są prawdziwe; zaproszenia z kalendarza nie mają karty; brak podpisu z serwera, zdjęć i workera. Szukanie na serwerze zwraca najwyżej 1000 wyników. Załączniki do 150 MB (limit wysyłki skrzynki bywa mniejszy).
 
+## Konto IMAP
+
+Menu mail-client > Dodaj konto IMAP (albo `swift run mailctl login --imap ja@example.com imap.example.com smtp.example.com`). Tylko TLS lub STARTTLS z weryfikacją certyfikatu; hasło (często "hasło aplikacji") w Keychain. Etykiety kont IMAP zostają na tym Macu, foldery są na serwerze. Nowa poczta jest sprawdzana co minutę (bez IDLE). Konta Microsoft (outlook.com, Office 365) nie przyjmują tu haseł: użyj logowania Exchange.
+
+Testy z Dovecot i Mailpit w Dockerze: `scripts/imap-test.sh` (lokalny Swift) lub `scripts/imap-test.sh --docker`. Bez tego `swift test` je pomija.
+
 ## Zdjęcia współpracowników
 
 Tylko konta Google Workspace. Jednorazowo w projekcie Google Cloud: włącz **People API**, a na ekranie zgody dodaj scope `directory.readonly`. Potem w Ustawieniach, Konta, "Zdjęcia współpracowników" > Włącz. To osobna zgoda z osobnym tokenem: odmowa, blokada administratora czy wyłączone API nie ruszają logowania ani poczty, zostają litery. Zdjęcia leżą w `~/Library/Application Support/mail-client/photos` (lista odświeżana co dobę, obrazki ważne 7 dni, do 20 MB na konto). Wyłączenie usuwa token i kopię z Maca; dostęp po stronie Google cofasz w ustawieniach konta Google.

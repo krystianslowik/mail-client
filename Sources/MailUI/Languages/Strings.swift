@@ -368,6 +368,34 @@ public protocol Strings: Sendable {
     /// Shown in the browser after signing in.
     var loginDone: String { get }
 
+    // IMAP sign-in.
+    var imapOther: String { get }
+    var menuAddIMAP: String { get }
+    var imapTitle: String { get }
+    var imapNote: String { get }
+    var imapLabelsLocal: String { get }
+    var imapEmail: String { get }
+    var imapPassword: String { get }
+    var imapUser: String { get }
+    var imapIncoming: String { get }
+    var imapOutgoing: String { get }
+    var imapPort: String { get }
+    var imapSecurity: String { get }
+    var imapSMTPPassword: String { get }
+    var imapIfDifferent: String { get }
+    var imapMicrosoft: String { get }
+    var imapNotAddress: String { get }
+    var imapOtherKind: String { get }
+    var imapRefused: String { get }
+    var imapChecking: String { get }
+    var imapFoldersNote: String { get }
+    var imapNoFolder: String { get }
+    var imapNewFolder: String { get }
+    var imapSpam: String { get }
+    var imapTrash: String { get }
+    var imapAdd: String { get }
+    func imapFailed(_ reason: String) -> String
+
     var menuAddAccount: String { get }
     var menuHide: String { get }
     var menuQuit: String { get }
