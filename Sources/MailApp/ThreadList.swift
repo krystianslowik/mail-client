@@ -155,7 +155,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         next += model.threads.map { .thread($0, time: model.time($0.date), face: model.avatar($0)) }
         if model.threads.isEmpty {
             next.append(.empty(model.emptyText))
-        } else if model.threads.count >= model.limit {
+        } else if model.threads.count - model.remoteAdded >= model.limit {
             next.append(.more)
         }
         if let title = model.remoteSearchRow { next.append(.gmail(title)) }

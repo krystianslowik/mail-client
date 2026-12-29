@@ -69,10 +69,28 @@ struct Benchmark {
         for query in ["from:p7", "from:me", "to:q12", "subject:temat", "subject:49999", "is:unread", "is:starred",
                       "has:attachment", "filename:plik-49999", "label:temat-40", "before:1969-01-01",
                       "before:2000-01-01 skrot", "newer_than:1y", "-skrot", "-from:p7", "skrot -subject:temat",
-                      "from:p7 skrot", "in:trash", "in:trash skrot", "in:anywhere 49999"] {
+                      "from:p7 skrot", "subject:osoba", "subject:osoba skrot", "in:trash", "in:trash skrot", "in:anywhere 49999"] {
             var count = 0
             try time("search \(query)") { count = try store.search(query, allowBins: true).count }
             print("BENCH   \(count) rows")
+        }
+        try store.db.read { db in
+            let walk = """
+                SELECT t.thread_id FROM thread t WHERE t.account_id = 'a' AND EXISTS (SELECT 1 FROM message x
+                  WHERE x.account_id = t.account_id AND x.thread_id = t.thread_id
+                    AND +x.rowid IN (SELECT rowid FROM message_fts WHERE message_fts MATCH 'skrot'))
+                ORDER BY t.latest DESC LIMIT 50
+                """
+            let text = """
+                SELECT DISTINCT t.thread_id, t.latest FROM message_fts f CROSS JOIN message x ON x.rowid = f.rowid
+                  CROSS JOIN thread t ON t.account_id = x.account_id AND t.thread_id = x.thread_id
+                WHERE message_fts MATCH '49999' AND x.account_id = 'a' ORDER BY t.latest DESC LIMIT 50
+                """
+            for (name, sql) in [("walk", walk), ("text", text)] {
+                for row in try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + sql) {
+                    print("BENCH plan \(name): \(row["detail"] as String)")
+                }
+            }
         }
         try time("unread inbox count") { _ = try store.unreadThreadCount() }
         try time("unread counts per label") { _ = try store.unreadCountsByLabel() }

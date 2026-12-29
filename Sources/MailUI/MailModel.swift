@@ -225,8 +225,10 @@ public final class MailModel {
     /// What Gmail found for the query on screen: message ids by account.
     var remoteHits: [String: [String]] = [:]
     var remoteRequest = 0
+    /// Rows of the list that only Gmail found; they do not count towards the limit.
+    public internal(set) var remoteAdded = 0
     /// The result the last Enter opened; Enter on it again asks Gmail.
-    private var enteredResult: ThreadKey?
+    var enteredResult: ThreadKey?
     /// In a narrow window only one of list and thread is visible.
     public internal(set) var threadInFront = false
     public private(set) var limit = 50
@@ -282,6 +284,7 @@ public final class MailModel {
             drafts = try store.drafts(accountID: scope)
             snoozes = try store.snoozes(accountID: scope)
             workerAddress = try store.workerAddress()
+            remoteAdded = 0
             if let search, !search.trimmingCharacters(in: .whitespaces).isEmpty {
                 if let found, found.query == search {
                     threads = found.threads

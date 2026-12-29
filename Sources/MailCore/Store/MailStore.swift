@@ -731,10 +731,13 @@ public final class MailStore: Sendable {
         }
     }
 
-    /// Stores a message Gmail's search found. While a full sync runs it is marked as not yet
+    /// Stores a message Gmail's search found, unless a sync has stored it meanwhile. While a full sync runs it is marked as not yet
     /// listed, so that the listing still fetches its body.
     func saveFound(_ accountID: String, _ message: Message) throws {
         try write { db in
+            // Writing over it would mark it as not listed again, and it would be deleted.
+            guard try Int.fetchOne(db, sql: "SELECT 1 FROM message WHERE account_id = ? AND id = ?",
+                                   arguments: [accountID, message.id]) == nil else { return }
             let generation = try Int.fetchOne(db, sql: """
                 SELECT generation - (full_start_history_id IS NOT NULL) FROM sync_state WHERE account_id = ?
                 """, arguments: [accountID]) ?? 0

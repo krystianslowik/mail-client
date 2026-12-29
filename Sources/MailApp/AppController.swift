@@ -285,6 +285,11 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             key = .character(character)
         }
         let typing = (window.firstResponder as? NSTextView)?.isEditable == true
+        // Enter can come before the list has caught up with the field.
+        let typed = root.list.searchField.stringValue
+        if typing, key == .enter, model.overlay == nil, model.search != nil, model.search != typed {
+            model.setSearch(typed)
+        }
         let handled = model.handle(key, command: flags.contains(.command), shift: flags.contains(.shift), typing: typing)
         // Leaving the search field for the results.
         if handled && typing && model.overlay == nil && model.cursor != nil && (key == .enter || key == .down) { window.makeFirstResponder(nil) }

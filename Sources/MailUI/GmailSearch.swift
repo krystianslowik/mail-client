@@ -40,6 +40,7 @@ extension MailModel {
         remoteSearch = .idle
         remoteHits = [:]
         remoteRequest += 1
+        enteredResult = nil
     }
 
     /// Adds Gmail's finds to the local ones, newest first.
@@ -48,6 +49,7 @@ extension MailModel {
         let listed = Set(threads.map(\.key))
         let more = try store.hits(remoteHits, for: query).filter { !listed.contains($0.key) }
         guard !more.isEmpty else { return }
+        remoteAdded = more.count
         threads = (threads + more).sorted { $0.date > $1.date }
     }
 }

@@ -62,6 +62,17 @@ struct RemoteSearchTests {
         #expect(try store.message("me", "new")?.bodyText == "świeże")
     }
 
+    /// The sync stored the message while the search was still fetching it.
+    @Test func aFindNeverUndoesWhatTheSyncStored() throws {
+        let sync = try store.beginFullSync("me", startHistoryID: "100")
+        var message = Message(id: "m1", threadID: "t1", date: Date(timeIntervalSince1970: 1), bodyText: "treść")
+        try store.savePage("me", messages: [message], generation: sync.generation, nextPhase: .all, nextPageToken: nil)
+        message.bodyText = nil
+        try store.saveFound("me", message)
+        try store.finishFullSync("me", sync: sync)
+        #expect(try store.message("me", "m1")?.bodyText == "treść")
+    }
+
     @Test func aRunningFullSyncStillFetchesTheBody() async throws {
         gmail.deliver(.init(id: "m1", thread: "t1", body: "cała treść"))
         gmail.matching = { _ in ["m1"] }
