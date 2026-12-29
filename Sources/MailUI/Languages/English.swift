@@ -318,6 +318,7 @@ struct English: Strings {
     let demoTitle = "Demo mode"
     let demoText = "Run without --demo to add an account."
     let oauthMissing = "OAuth is not configured"
+    func oauthUnreadable(_ path: String) -> String { "Cannot read \(path). It takes the file of a Desktop app client." }
     let loginFailed = "Sign-in failed"
     let loginDone = "You can close this tab and go back to the app."
 

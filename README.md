@@ -32,7 +32,7 @@ Agent (MCP): przełącznik przy koncie uruchamia serwer na `127.0.0.1:47113`, "K
 1. Google Cloud: nowy projekt, włącz Gmail API.
 2. OAuth consent screen: External, scope `gmail.modify`, status **In production** (w trybie Testing refresh token wygasa po 7 dniach). Bez weryfikacji Google pokaże ostrzeżenie; limit 100 użytkowników.
 3. Credentials: OAuth client typu **Desktop app**.
-4. Zapisz `~/.config/mail-client/config.json` (chmod 600):
+4. Zapisz pobrany plik JSON jako `~/.config/mail-client/config.json` (chmod 600) albo wpisz same dwa pola:
 
        {"client_id": "...", "client_secret": "..."}
 

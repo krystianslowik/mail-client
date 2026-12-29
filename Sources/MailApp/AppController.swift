@@ -668,7 +668,10 @@ final class AppController: NSObject, NSWindowDelegate {
         let oauth: OAuth
         do { oauth = try self.oauth() } catch {
             let path = (try? AppPaths().config.path) ?? "~/.config/mail-client/config.json"
-            return loginFailed(model.text.oauthMissing + ". " + model.text.createFile(path))
+            // A file that is there and wrong is not the same as no file.
+            return loginFailed(FileManager.default.fileExists(atPath: path)
+                ? model.text.oauthUnreadable(path)
+                : model.text.oauthMissing + ". " + model.text.createFile(path))
         }
         let done = model.text.loginDone
         // A second click starts over, with a new listener and a new browser tab.

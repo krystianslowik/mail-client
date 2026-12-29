@@ -19,6 +19,19 @@ public struct OAuthClientConfig: Codable, Sendable {
         self.clientID = clientID
         self.clientSecret = clientSecret
     }
+
+    /// Takes the two fields alone, or the file as Google gives it for a desktop client. A web client's
+    /// file is refused: its redirect addresses would not let this app sign in.
+    public init(from decoder: any Decoder) throws {
+        enum Downloaded: String, CodingKey { case installed }
+        var values = try decoder.container(keyedBy: CodingKeys.self)
+        let outer = try decoder.container(keyedBy: Downloaded.self)
+        if outer.contains(.installed) {
+            values = try outer.nestedContainer(keyedBy: CodingKeys.self, forKey: .installed)
+        }
+        clientID = try values.decode(String.self, forKey: .clientID)
+        clientSecret = try values.decode(String.self, forKey: .clientSecret)
+    }
 }
 
 public struct OAuth: Sendable {

@@ -318,6 +318,7 @@ struct Polish: Strings {
     let demoTitle = "Tryb demo"
     let demoText = "Uruchom bez --demo, żeby dodać konto."
     let oauthMissing = "Brak konfiguracji OAuth"
+    func oauthUnreadable(_ path: String) -> String { "Nie da się odczytać \(path). Potrzebny plik klienta typu Desktop app." }
     let loginFailed = "Logowanie nieudane"
     let loginDone = "Możesz zamknąć tę kartę i wrócić do aplikacji."
 

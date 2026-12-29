@@ -295,6 +295,7 @@ public protocol Strings: Sendable {
     var demoTitle: String { get }
     var demoText: String { get }
     var oauthMissing: String { get }
+    func oauthUnreadable(_ path: String) -> String
     var loginFailed: String { get }
     /// Shown in the browser after signing in.
     var loginDone: String { get }
