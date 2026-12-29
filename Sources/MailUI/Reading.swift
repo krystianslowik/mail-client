@@ -24,3 +24,31 @@ extension MailModel {
         return .text(message.bodyText ?? HTMLText.plain(html))
     }
 }
+
+extension MailModel {
+    /// The HTML of a message with its own pictures in it, asking for those not here yet. `hidden`
+    /// are the parts the page shows, so they need no chip.
+    public func withPictures(_ html: String, of message: Message) -> (html: String, hidden: Set<String>) {
+        let wanted = InlineImages.wanted(html, message.attachments)
+        guard !wanted.isEmpty, let cursor else { return (html, []) }
+        guard let data = pictures[message.id] else {
+            if picturesAsked.insert(message.id).inserted {
+                onEffect(.loadImages(accountID: cursor.accountID, messageID: message.id, wanted))
+            }
+            return (html, Set(wanted.map(\.partID)))
+        }
+        // What did not come, or is too big after all, stays a chip.
+        let page = InlineImages.embed(html, message.attachments, data: data)
+        return (page.html, page.shown)
+    }
+
+    /// Messages whose pictures arrived.
+    public var picturesReady: Set<String> { Set(pictures.keys) }
+
+    public func imagesLoaded(_ messageID: String, _ data: [String: Data]) {
+        // The thread may have been left meanwhile.
+        guard picturesAsked.contains(messageID) else { return }
+        pictures[messageID] = data
+        onChange()
+    }
+}

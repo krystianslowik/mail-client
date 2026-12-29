@@ -66,8 +66,14 @@ public actor SyncEngine {
             do { return try await client.attachmentData(message: messageID, attachment: id) } catch GmailError.notFound {}
             catch GmailError.badRequest {}
         }
-        // The stored id went stale: ask for the message again and match the part.
-        guard let fresh = try await fetch([messageID], format: .full).first,
+        // The stored id went stale, or a small part came inside the message: ask for it again.
+        guard let item = try await raw([messageID], format: .full).first else { throw GmailError.notFound }
+        var queue = item.payload.map { [$0] } ?? []
+        while let part = queue.popLast() {
+            if part.partId == wanted.partID, let data = part.body?.data.flatMap({ Data(base64URL: $0) }) { return data }
+            queue += part.parts ?? []
+        }
+        guard let fresh = try await parse([item], format: .full).first,
               let part = fresh.attachments.first(where: { $0.partID == wanted.partID }), let id = part.attachmentID
         else { throw GmailError.notFound }
         try store.save(accountID, fresh)
@@ -276,8 +282,12 @@ public actor SyncEngine {
     }
 
     private func fetch(_ ids: [String], format: GmailClient.Format) async throws -> [Message] {
+        try await parse(try await raw(ids, format: format), format: format)
+    }
+
+    private func parse(_ items: [GmailMessage], format: GmailClient.Format) async throws -> [Message] {
         var messages: [Message] = []
-        for item in try await raw(ids, format: format) {
+        for item in items {
             let client = client
             do {
                 messages.append(try await MIME.message(from: item, includeBody: format == .full) {

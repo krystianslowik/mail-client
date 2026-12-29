@@ -58,3 +58,65 @@ struct ReadingTests {
         #expect(model.body(of: message) == .loading)
     }
 }
+
+@MainActor
+struct PictureTests {
+    func part(_ id: String, _ cid: String, type: String = "image/png", size: Int = 3) -> Attachment {
+        Attachment(partID: id, filename: "a.png", mimeType: type, size: size, attachmentID: "x", contentID: cid)
+    }
+
+    @Test func picturesBecomeDataAndOnlyWherePicturesGo() {
+        let html = #"<p>cid:logo@x</p><img src="CID:Logo%40x"><div style="background:url('cid:logo@x')"></div>"#
+        let page = InlineImages.embed(html, [part("1", "logo@x")], data: ["1": Data("abc".utf8)])
+        #expect(page.html == #"<p>cid:logo@x</p><img src="data:image/png;base64,YWJj"><div style="background:url('data:image/png;base64,YWJj')"></div>"#)
+        #expect(page.shown == ["1"])
+    }
+
+    @Test func onlySmallNamedPicturesAreWanted() {
+        let html = #"<img src="cid:a"><img src="cid:b"><img src="cid:c"><img src="cid:d">"#
+        let parts = [part("1", "a", type: "application/pdf"), part("2", "b", type: "image/svg+xml"),
+                     part("3", "c", size: InlineImages.imageLimit + 1), part("4", "d"), part("5", "unused"),
+                     part("6", "a", type: "image/png\" onerror=\"x")]
+        #expect(InlineImages.wanted(html, parts).map(\.partID) == ["4"])
+    }
+
+    @Test func oneMessageHasALimitCountedPerPlace() {
+        let html = String(repeating: #"<img src="cid:a">"#, count: 10)
+        let data = Data(count: InlineImages.imageLimit)
+        let page = InlineImages.embed(html, [part("1", "a", size: data.count)], data: ["1": data])
+        #expect(page.html.components(separatedBy: "data:image/png").count - 1
+                == InlineImages.messageLimit / InlineImages.imageLimit)
+        // A declared size may lie.
+        #expect(InlineImages.embed(html, [part("1", "a", size: 1)],
+                                   data: ["1": Data(count: InlineImages.imageLimit + 1)]).shown.isEmpty)
+    }
+
+    @Test func askedOnceAndAChipUnlessShown() throws {
+        let model = MailModel(store: try DemoMail.store())
+        model.reload()
+        var asked = 0
+        model.onEffect = { if case .loadImages = $0 { asked += 1 } }
+        let message = Message(id: "p", threadID: "p", date: Date(), subject: "s",
+                              attachments: [part("1", "a"), part("2", "b")])
+        let html = #"<img src="cid:a"><img src="cid:b">"#
+        #expect(model.withPictures(html, of: message).hidden == ["1", "2"])
+        _ = model.withPictures(html, of: message)
+        #expect(asked == 1)
+        model.imagesLoaded("p", ["1": Data("abc".utf8)])
+        #expect(model.withPictures(html, of: message).hidden == ["1"])
+        model.move(1)
+        model.imagesLoaded("p", [:])
+        #expect(model.picturesReady.isEmpty)
+    }
+
+    @Test func remoteImagesAreNoticed() {
+        #expect(MailPage.hasRemoteImages(#"<img width="1" src="https://example.org/a.gif">"#))
+        #expect(MailPage.hasRemoteImages("<div style=\"background:url(//example.org/a.png)\">"))
+        #expect(!MailPage.hasRemoteImages(#"<img src="cid:a"><a href="https://example.org">x</a>"#))
+    }
+
+    @Test func pageLoadsNothingButData() {
+        let page = MailPage.document("<p>x</p>", designed: false, remoteImages: false)
+        #expect(page.contains("default-src 'none'; style-src 'unsafe-inline'; img-src data:\">"))
+    }
+}

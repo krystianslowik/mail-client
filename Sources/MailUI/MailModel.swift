@@ -49,6 +49,8 @@ public enum Effect: Equatable, Sendable {
     /// Fetch the attachments of a forwarded message into the draft, then call `draftFilesChanged`.
     case copyAttachments(draftID: String, accountID: String, messageID: String)
     case open(URL)
+    /// Fetch pictures shown inside a mail, then call `imagesLoaded` with what came.
+    case loadImages(accountID: String, messageID: String, [Attachment])
     /// Make the labels the rule names, apply it to these threads, then call `applied`.
     case applyRule(Rule, [ThreadKey])
     /// Ask the user for the model provider's key.
@@ -172,6 +174,9 @@ public final class MailModel {
     public internal(set) var messages: [Message] = []
     private var expanded: [String: Bool] = [:]
     private var showAll = false
+    /// Pictures inside the mails of the thread on screen, by message and part.
+    var pictures: [String: [String: Data]] = [:]
+    var picturesAsked: Set<String> = []
     public private(set) var search: String?
     public internal(set) var overlay: Overlay?
     public private(set) var overlayQuery = ""
@@ -310,6 +315,8 @@ public final class MailModel {
             if composer?.inline == true { composer = nil }
             expanded = [:]
             showAll = false
+            pictures = [:]
+            picturesAsked = []
         }
         cursor = key
         attempt { try loadMessages() }

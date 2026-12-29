@@ -263,6 +263,16 @@ final class AppController: NSObject, NSWindowDelegate {
                     if let self { model.reportProblem(model.text.downloadFailed) }
                 }
             }
+        case .loadImages(let accountID, let messageID, let parts):
+            guard !demo else { return }
+            Task { [weak self] in
+                var data: [String: Data] = [:]
+                for part in parts {
+                    // One that fails stays a chip; no need to report it.
+                    data[part.partID] = try? await self?.engine(accountID).attachment(messageID, part)
+                }
+                self?.model.imagesLoaded(messageID, data)
+            }
         case .saveNotifications(let on):
             if !demo {
                 UserDefaults.standard.set(on, forKey: "notifications")

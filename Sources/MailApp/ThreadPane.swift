@@ -28,6 +28,7 @@ final class ThreadPaneView: NSView {
         var summary: Summary?
         var silent: Bool
         var summarizes: Bool
+        var pictures: Set<String>
     }
 
     let model: MailModel
@@ -104,7 +105,8 @@ final class ThreadPaneView: NSView {
             language: model.language, reading: model.reading, views: chosenViews,
             writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages,
             review: model.currentReview, scheduled: model.scheduled, snoozed: model.mailbox == .snoozed,
-            icons: model.senderIcons, summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize)
+            icons: model.senderIcons, summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize,
+            pictures: model.picturesReady)
         let opening = composer.isHidden
         composer.update()
         // The message being answered stays in sight above the reply.
@@ -300,13 +302,16 @@ final class ThreadPaneView: NSView {
         if case .html = content { isHTML = true }
         // Designed mail gets the full column width; written mail lines up under the name.
         var designed = false
+        var hidden: Set<String> = []
         if case .html(let html) = content { designed = MailPage.isDesigned(html) }
         body.insets = NSEdgeInsets(top: 2, left: designed ? 0 : 44, bottom: 20, right: 0)
         switch content {
         case .html(let html):
             let images = model.remoteImages || showImages.contains(message.id)
-            let cacheKey = "\(message.id)|\(images)"
-            let view = htmlViews[cacheKey] ?? HTMLView(html: html, images: images)
+            let page = model.withPictures(html, of: message)
+            hidden = page.hidden
+            let cacheKey = "\(message.id)|\(images)|\(model.picturesReady.contains(message.id))"
+            let view = htmlViews[cacheKey] ?? htmlView(page.html, images: images, replacing: message.id)
             view.onHeight = { [weak self] in
                 self?.scroller.column.needsLayout = true
                 self?.scroller.column.subviews.forEach { $0.needsLayout = true }
@@ -316,7 +321,7 @@ final class ThreadPaneView: NSView {
             view.onLink = onLink
             htmlViews[cacheKey] = view
             body.add(view)
-            if !images && html.range(of: "<img", options: .caseInsensitive) != nil {
+            if !images && MailPage.hasRemoteImages(html) {
                 body.add(imagesRow(message.id), gap: 10)
             }
         case .text(let text):
@@ -327,7 +332,7 @@ final class ThreadPaneView: NSView {
         if !(message.bodyHTML ?? "").isEmpty && HTMLView.isAvailable {
             body.add(viewSwitch(message.id, toHTML: !isHTML), gap: 8)
         }
-        for attachment in message.attachments { body.add(chip(attachment, of: message.id), gap: 12) }
+        for attachment in message.attachments where !hidden.contains(attachment.partID) { body.add(chip(attachment, of: message.id), gap: 12) }
         if draft {
             let row = Fixed.make(28)
             let edit = Buttons.make(model.text.editDraft, symbol: "square.and.pencil") { [model] in
@@ -337,6 +342,17 @@ final class ThreadPaneView: NSView {
             body.add(row, gap: 12)
         }
         column.add(body)
+    }
+
+    /// A new view of a message; the ones it replaces are dropped.
+    private func htmlView(_ html: String, images: Bool, replacing id: String) -> HTMLView {
+        let view = HTMLView(html: html, images: images)
+        for (key, old) in htmlViews where key.hasPrefix(id + "|") {
+            view.contentHeight = old.contentHeight
+            old.setNearScreen(false)
+            htmlViews[key] = nil
+        }
+        return view
     }
 
     private func answerRow(hasDraft: Bool) -> Fixed {

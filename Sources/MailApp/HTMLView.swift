@@ -10,7 +10,8 @@ final class HTMLView: NSView, Sizing, WKNavigationDelegate {
     }
 
     private(set) var web: Web?
-    private var contentHeight: CGFloat = 120
+    /// Set to the height of the view this one replaces, so the thread does not jump.
+    var contentHeight: CGFloat = 120
     private var loaded = false
     private var measuredWidth: CGFloat = 0
     private let html: String
@@ -77,11 +78,8 @@ final class HTMLView: NSView, Sizing, WKNavigationDelegate {
         self.web = web
         addSubview(web)
         web.frame = bounds
-        // Second line of defence; a policy inside the mail can only tighten it.
-        let source = images ? "https: data:" : "data:"
-        // Our doctype first: anything before the mail's own would switch to quirks mode.
-        let policy = "<!DOCTYPE html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src \(source)\">"
-        web.loadHTMLString(policy + MailPage.style(designed: designed) + html, baseURL: nil)
+        // Second line of defence.
+        web.loadHTMLString(MailPage.document(html, designed: designed, remoteImages: images), baseURL: nil)
     }
 
     required init?(coder: NSCoder) { fatalError() }
