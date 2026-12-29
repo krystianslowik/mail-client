@@ -267,6 +267,16 @@ public protocol Strings: Sendable {
     var summarize: String { get }
     var summarizing: String { get }
     var writeWithAI: String { get }
+    var undoRewrite: String { get }
+    var writingTitle: String { get }
+    var writingHint: String { get }
+    var skillsTitle: String { get }
+    var skillsHint: String { get }
+    var skillNew: String { get }
+    var skillImport: String { get }
+    var skillNewName: String { get }
+    var skillName: String { get }
+    var skillInstructions: String { get }
     var wishHint: String { get }
     var proposeReply: String { get }
     var write: String { get }

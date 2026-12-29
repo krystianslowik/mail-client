@@ -78,7 +78,9 @@ public enum Effect: Equatable, Sendable {
     case checkWorker
     /// Take a message back from the worker; answer with `released`.
     case release(draftID: String, then: AfterRelease)
-    case writeDraft(draftID: String, thread: ThreadKey?, accountID: String, wish: String, language: String)
+    /// `rewriting` is the owner's own text, when a skill is to write it again.
+    case writeDraft(draftID: String, thread: ThreadKey?, accountID: String, wish: String, rewriting: String?,
+                    language: String)
     case tryAI(Rule)
     case answerReview(ReviewItem, String)
     /// Ask Gmail of each account, then call `remoteSearched` with the same number.
@@ -148,6 +150,11 @@ public final class MailModel {
     public internal(set) var summaries: [ThreadKey: Summary] = [:]
     /// The draft the model is writing into.
     public internal(set) var writingDraft: String?
+    /// The text given out to be rewritten, and the last rewrite done, so that it can be taken back.
+    var rewriting: String?
+    var rewritten: (draftID: String, before: String, after: String)?
+    /// The skill whose name and text the settings show.
+    public internal(set) var editedSkill: String?
     public internal(set) var workerAddress = ""
     public var hasWorkerSecret = false
     public internal(set) var workerStatus = WorkerState.unknown
@@ -1229,6 +1236,7 @@ public final class MailModel {
                 (OverlayRow(title: text.remindMe), { self.showFollowUp() }),
             ]
             if canDraft { list.append((OverlayRow(title: text.writeWithAI, shortcut: "⌘J"), { self.showDraftWish() })) }
+            if canUndoRewrite { list.append((OverlayRow(title: text.undoRewrite), { self.undoRewrite() })) }
             return list + snippetEntries
         }
         var list: [(OverlayRow, () -> Void)] = [
@@ -1342,7 +1350,7 @@ public final class MailModel {
         case .shortcuts:
             return shortcutRows.filter { matches($0.title) || matches($0.shortcut) }.map { ($0, {}) }
         case .aiDraft:
-            return [(OverlayRow(title: raw.isEmpty ? text.proposeReply : text.write, shortcut: "↩"), { self.askForDraft(raw) })]
+            return wishRows(raw)
         case .commands:
             var list = commandList.filter { matches($0.0.title) }
             if !raw.isEmpty && composer == nil {

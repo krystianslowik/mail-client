@@ -20,6 +20,8 @@ final class SettingsView: NSView, FormHost {
     var actions: [ControlAction] = []
     var signatureEditor: SignatureEditor?
     var snippetEditor: SignatureEditor?
+    var promptEditor: SignatureEditor?
+    var skillEditor: SignatureEditor?
     var snippetName: NSView?
     var snippetFocus = (edits: 0, leaves: 0)
     private(set) var headerControls: [NSView] = []

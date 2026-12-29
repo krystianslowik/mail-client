@@ -25,6 +25,9 @@ public struct AISettings: Codable, Sendable, Equatable {
     /// Summaries and drafts: asked for by hand, so a stronger model.
     public var writeModel = "claude-opus-5-6"
     public var writeEffort = "medium"
+    /// Said to the model with every draft it writes.
+    public var writePrompt = ""
+    public var skills: [AISkill] = []
     public init() {}
 
     public init(from decoder: Decoder) throws {
@@ -34,6 +37,8 @@ public struct AISettings: Codable, Sendable, Equatable {
         monthlyLimit = try values.decodeIfPresent(Double.self, forKey: .monthlyLimit) ?? monthlyLimit
         writeModel = try values.decodeIfPresent(String.self, forKey: .writeModel) ?? writeModel
         writeEffort = try values.decodeIfPresent(String.self, forKey: .writeEffort) ?? writeEffort
+        writePrompt = try values.decodeIfPresent(String.self, forKey: .writePrompt) ?? writePrompt
+        skills = try values.decodeIfPresent([AISkill].self, forKey: .skills) ?? skills
     }
 }
 

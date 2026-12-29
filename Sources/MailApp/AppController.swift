@@ -501,8 +501,9 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             write(.summary, thread: key, accountID: key.accountID, language: language) { [weak self] text, problem in
                 self?.model.summarized(key, text, problem: problem)
             }
-        case .writeDraft(let draftID, let thread, let accountID, let wish, let language):
-            write(.draft(wish: wish), thread: thread, accountID: accountID, language: language) { [weak self] text, problem in
+        case .writeDraft(let draftID, let thread, let accountID, let wish, let rewriting, let language):
+            let task = rewriting.map { AITask.rewrite(wish: wish, text: $0) } ?? .draft(wish: wish)
+            write(task, thread: thread, accountID: accountID, language: language) { [weak self] text, problem in
                 self?.model.wrote(draftID, text, problem: problem)
             }
         case .copyAgentSetup:
