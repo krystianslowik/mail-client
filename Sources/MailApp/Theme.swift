@@ -30,6 +30,9 @@ enum Theme {
     static let star = dynamic(rgb(0xA87B12), rgb(0xE0B64C))
     /// Swipe tiles carry white text in both appearances.
     static let readTile = rgb(0x6F4A78)
+    static let swipeArchive = rgb(0x466B50)
+    static let swipeTrash = rgb(0x9E4336)
+    static let swipeSnooze = rgb(0x8A6416)
 
     static func tint(_ slot: Int) -> NSColor { accountTints[slot % accountTints.count] }
 

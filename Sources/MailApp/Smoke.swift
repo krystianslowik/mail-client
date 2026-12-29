@@ -170,10 +170,7 @@ enum Smoke {
             scroll(controller, to: -10)
             try await settle(controller, "before swipe \(action)")
             let (key, _) = try firstRow(controller)
-            let table: NSTableView = list.tableView
-            guard let index = (0..<table.numberOfRows).first(where: {
-                !list.tableView(table, rowActionsForRow: $0, edge: .leading).isEmpty
-            }), !list.tableView(table, rowActionsForRow: index, edge: .trailing).isEmpty else {
+            guard list.swipeOffer(for: key, right: true) != nil, list.swipeOffer(for: key, right: false) != nil else {
                 throw Failure(description: "smoke FAIL: a row offers no swipe")
             }
             let unread = model.threads.first { $0.key == key }?.unread

@@ -345,7 +345,7 @@ struct Polish: Strings {
     let cannotBundle = "Grupować można tylko pocztę automatyczną"
     let bundleTitle = "Zgrupować?"
     let bundleYes = "Grupuj"
-    let bundleHelp = "Spacja rozwija. E archiwizuje całość, U oznacza jako przeczytane."
+    let bundleHelp = "`Spacja` rozwija. `E` archiwizuje całość, `U` oznacza jako przeczytane."
     func bundled(_ name: String) -> String { "Grupuję: \(name)" }
     func unbundled(_ name: String) -> String { "Już nie grupuję: \(name)" }
     func bundleOffer(_ name: String) -> String { "Pokazuj pocztę od \(name) w jednym wierszu" }
@@ -491,7 +491,7 @@ struct Polish: Strings {
     let snippetBody = "Treść"
     let snippetNew = "Nowa wstawka"
     let snippetMyName = "Moje imię i nazwisko"
-    let snippetHint = "Wpisz ;nazwa lub ⌘K w wiadomości. {first_name} {company} {domain} {my_name} {date} {field:…} {cursor}. Klawisze: N nowa, J K wybór, ↩ edycja, ⌫ usuń, Z przywróć."
+    let snippetHint = "Wpisz `;nazwa` lub `⌘K` w wiadomości. {first_name} {company} {domain} {my_name} {date} {field:…} {cursor}. Klawisze: `N` nowa, `J` `K` wybór, `↩` edycja, `⌫` usuń, `Z` przywróć."
     let saveSelection = "Zapisz zaznaczenie jako wstawkę"
     let editSnippets = "Edytuj wstawki"
     let snippetDeleted = "Usunięto wstawkę. Z przywraca."

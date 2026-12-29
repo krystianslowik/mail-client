@@ -15,9 +15,21 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     /// Rows still on their way to their place, by thread: the table reuses its row views.
     private var slides: [ThreadKey: Slide] = [:]
     private var seenMove = 0
-    /// Something else already shows the row leaving: the system's swipe, or a carried copy.
+    /// Something else already shows the row leaving: a carried copy.
     private var quiet = false
     private let leaving = MotionLayer()
+    /// The row under two fingers.
+    private var swipe: (key: ThreadKey, track: SwipeTracking)?
+    /// A gesture that began over a row and has not yet shown which way it goes.
+    private var undecided = false
+    /// The coasting that follows a swipe belongs to it, not to the list.
+    private var swallowsMomentum = false
+    /// Where a row was let go, so its copy leaves from there.
+    private var released: (key: ThreadKey, offset: CGFloat)?
+    private var monitor: Any?
+    private var openBundles: Set<ThreadKey> = []
+    /// The last thread under each open bundle, where its line ends.
+    private var lastInBundle: Set<ThreadKey> = []
     private lazy var driver = SpringDriver(view: self)
     /// Threads being carried, drawn faint.
     private var carried: Set<ThreadKey> = []
@@ -49,6 +61,109 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    // MARK: Swipe
+
+    /// Watched here rather than by overriding `scrollWheel`, which would cost the list its smooth
+    /// scrolling.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        guard window != nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            // The event itself cannot cross to the main actor; what it says can.
+            let gesture = Gesture(phase: event.phase.rawValue, momentum: event.momentumPhase.rawValue,
+                                  dx: event.scrollingDeltaX, dy: event.scrollingDeltaY,
+                                  inverted: event.isDirectionInvertedFromDevice, at: event.locationInWindow,
+                                  window: event.windowNumber)
+            let taken = MainActor.assumeIsolated { self?.takes(gesture) ?? false }
+            return taken ? nil : event
+        }
+    }
+
+    private struct Gesture: Sendable {
+        var phase: UInt
+        var momentum: UInt
+        var dx: CGFloat
+        var dy: CGFloat
+        var inverted: Bool
+        var at: NSPoint
+        var window: Int
+    }
+
+    /// True when the event is part of a swipe over a row.
+    private func takes(_ event: Gesture) -> Bool {
+        let phase = NSEvent.Phase(rawValue: event.phase), momentum = NSEvent.Phase(rawValue: event.momentum)
+        if !momentum.isEmpty {
+            let taken = swallowsMomentum
+            if momentum.contains(.ended) || momentum.contains(.cancelled) { swallowsMomentum = false }
+            return taken
+        }
+        if phase.contains(.mayBegin) || phase.contains(.began) {
+            swallowsMomentum = false
+            undecided = event.window == window?.windowNumber && model.overlay == nil && model.composer == nil
+        }
+        if var current = swipe {
+            if phase.contains(.ended) || phase.contains(.cancelled) {
+                release(current, cancelled: phase.contains(.cancelled))
+                return true
+            }
+            let armed = current.track.armed
+            current.track.move(by: event.inverted ? event.dx : -event.dx)
+            // Nothing to do on this side: the row stays where it is.
+            if current.track.travel != 0 && swipeOffer(for: current.key, right: current.track.travel > 0) == nil {
+                current.track = SwipeTracking()
+            }
+            swipe = current
+            if current.track.armed != armed {
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            }
+            redraw(current.key)
+            return true
+        }
+        guard undecided, phase.contains(.began) || phase.contains(.changed) else { return false }
+        let dx = event.dx, dy = event.dy
+        guard dx != 0 || dy != 0 else { return false }
+        undecided = false
+        let point = table.convert(event.at, from: nil)
+        let index = table.row(at: point)
+        guard abs(dx) > abs(dy) * 1.5, scroller.bounds.contains(scroller.convert(event.at, from: nil)),
+              rows.indices.contains(index), case .thread(let thread, _, _, _) = rows[index] else { return false }
+        let fingers = event.inverted ? dx : -dx
+        guard swipeOffer(for: thread.key, right: fingers > 0) != nil else { return false }
+        var track = SwipeTracking()
+        track.move(by: fingers)
+        swipe = (thread.key, track)
+        swallowsMomentum = true
+        redraw(thread.key)
+        return true
+    }
+
+    private func release(_ current: (key: ThreadKey, track: SwipeTracking), cancelled: Bool) {
+        swipe = nil
+        redraw(current.key)
+        let offset = current.track.offset
+        if !cancelled, current.track.armed, let offer = swipeOffer(for: current.key, right: offset > 0) {
+            released = (current.key, offset)
+            offer.run()
+            released = nil
+        }
+        // A row that stayed goes back from where it was let go.
+        guard offset != 0, case .spring(let curve) = MotionSettings.style(.rowReturn),
+              let index = index(of: current.key), let view = table.view(atColumn: 0, row: index, makeIfNecessary: false)
+        else { return }
+        view.motionSlide(from: CGVector(dx: offset, dy: 0), curve: curve)
+    }
+
+    private func index(of key: ThreadKey) -> Int? {
+        rows.firstIndex { if case .thread(let thread, _, _, _) = $0 { thread.key == key } else { false } }
+    }
+
+    private func redraw(_ key: ThreadKey) {
+        guard let index = index(of: key) else { return }
+        table.view(atColumn: 0, row: index, makeIfNecessary: false)?.needsDisplay = true
+    }
 
     private var searching: Task<Void, Never>?
 
@@ -218,6 +333,13 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         }
         if let title = model.remoteSearchRow { next.append(.gmail(title)) }
         let changed = next != rows || language != model.language
+        let open = Set(model.threads.map(\.key).filter { $0.isBundle && model.isBundleOpen($0) })
+        let toggled = open != openBundles
+        openBundles = open
+        lastInBundle = Set(model.threads.indices.filter { index in
+            model.isBundled(model.threads[index].key)
+                && (index + 1 == model.threads.count || !model.isBundled(model.threads[index + 1].key))
+        }.map { model.threads[$0].key })
         let old = rows, oldOrigin = scroller.contentView.bounds.minY
         let was = (cursor: lastCursor, marked: lastMarked)
         lastMarked = model.marked
@@ -240,7 +362,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
                 if index == 0 { scroller.contentView.scroll(to: NSPoint(x: 0, y: -10)) }
             }
         }
-        if changed { animate(from: old, origin: oldOrigin, was: was, move: fresh ? move : nil) }
+        if changed { animate(from: old, origin: oldOrigin, was: was, move: fresh ? move : nil, unfolds: toggled) }
     }
 
     private func repaint() {
@@ -267,7 +389,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
 
     /// The table is already right. Rows are shown from where they were, and those that left as copies.
     private func animate(from old: [Row], origin oldOrigin: CGFloat, was: (cursor: ThreadKey?, marked: Set<ThreadKey>),
-                         move: ListMove?) {
+                         move: ListMove?, unfolds: Bool) {
         let now = CACurrentMediaTime()
         for (key, var slide) in slides {
             slide.x.step(now - slide.since)
@@ -294,9 +416,12 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
                                             card: NSRect(x: 10, y: 0, width: width - 20, height: 80),
                                             painter: painter(thread, time: time, as: (thread.key == was.cursor,
                                                                                       was.marked.contains(thread.key))))
-                    ghost.setFrameOrigin(NSPoint(x: 0, y: y))
+                    // A swiped row goes on the way the fingers took it.
+                    let swiped = released?.key == thread.key ? released?.offset : nil
+                    ghost.setFrameOrigin(NSPoint(x: swiped ?? 0, y: y))
                     leaving.addSubview(ghost)
-                    driver.leave(ghost, by: CGVector(dx: side * width, dy: 0), style: style)
+                    let way = swiped.map { $0 > 0 ? 1 : -1 } ?? side
+                    driver.leave(ghost, by: CGVector(dx: way * width, dy: 0), style: style)
                 }
             }
             if case .spring(let curve) = style {
@@ -316,6 +441,25 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
                 }
             }
         }
+        // A bundle opening or closing: what is below moves from where it was.
+        var appearing: Set<ThreadKey> = []
+        if unfolds && move == nil, case .spring(let curve) = MotionSettings.style(.drawer) {
+            let before = Self.tops(old), after = Self.tops(rows), rest = SpringState(curve, value: 0, target: 0)
+            for (key, top) in after {
+                if let previous = before[key] {
+                    let delta = (previous - oldOrigin) - (top - origin)
+                    guard delta != 0 else { continue }
+                    var slide = slides[key] ?? Slide(x: rest, y: rest, since: now)
+                    slide.y.value += Double(delta)
+                    slides[key] = slide
+                } else if model.isBundled(key) {
+                    appearing.insert(key)
+                    var slide = Slide(x: rest, y: rest, since: now)
+                    slide.y.value = -24
+                    slides[key] = slide
+                }
+            }
+        }
         let visible = table.rows(in: table.visibleRect)
         for index in visible.location..<NSMaxRange(visible) where rows.indices.contains(index) {
             guard let view = table.rowView(atRow: index, makeIfNecessary: true) else { continue }
@@ -325,6 +469,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
             view.motionSlide(from: CGVector(dx: slide.x.value, dy: slide.y.value),
                              velocity: CGVector(dx: slide.x.velocity, dy: slide.y.velocity),
                              curve: slide.y.curve, key: "row")
+            if appearing.contains(thread.key) { view.motionFadeIn(0.2) }
         }
     }
 
@@ -413,48 +558,39 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         return view
     }
 
-    /// The system's own swipe: a long one runs the action, a short one leaves its button to click.
-    func tableView(_ tableView: NSTableView, rowActionsForRow row: Int,
-                   edge: NSTableView.RowActionEdge) -> [NSTableViewRowAction] {
-        guard rows.indices.contains(row), case .thread(let thread, _, _, _) = rows[row],
-              !thread.key.threadID.hasPrefix("draft:") else { return [] }
-        // The leading edge is uncovered by dragging to the right.
-        let action = edge == .leading ? model.swipeRight : model.swipeLeft
+    /// What swiping this row one way would do; nil when nothing.
+    func swipeOffer(for key: ThreadKey, right: Bool) -> SwipeOffer? {
+        guard !key.threadID.hasPrefix("draft:"), let thread = model.threads.first(where: { $0.key == key })
+        else { return nil }
+        let action = right ? model.swipeRight : model.swipeLeft
         let title: String, symbol: String, color: NSColor
         // Trash and spam only give back; spam can also be thrown away.
         let rowBin = model.bin(of: thread)
         if let bin = rowBin, action != .toggleRead,
-           !(action == .archive || (action == .trash && bin == .spam)) { return [] }
+           !(action == .archive || (action == .trash && bin == .spam)) { return nil }
         switch action {
         case .archive:
             if let bin = rowBin {
                 (title, symbol, color) = (bin == .spam ? model.text.notSpam : model.text.restore,
-                                          "tray.and.arrow.down", .systemGreen)
+                                          "tray.and.arrow.down", Theme.swipeArchive)
             } else {
-                (title, symbol, color) = (model.text.archive, "archivebox", .systemGreen)
+                (title, symbol, color) = (model.text.archive, "archivebox", Theme.swipeArchive)
             }
-        case .trash: (title, symbol, color) = (model.text.trashAction, "trash", .systemRed)
-        case .snooze: (title, symbol, color) = (model.text.snooze, "clock", .systemOrange)
+        case .trash: (title, symbol, color) = (model.text.trashAction, "trash", Theme.swipeTrash)
+        case .snooze: (title, symbol, color) = (model.text.snooze, "clock", Theme.swipeSnooze)
         case .toggleRead:
             (title, symbol, color) = thread.unread ? (model.text.markRead, "envelope.open", Theme.readTile)
                 : (model.text.markUnread, "envelope.badge", Theme.readTile)
-        case .folder: (title, symbol, color) = (model.text.folder, "folder", .systemGray)
-        case .label: (title, symbol, color) = (model.text.labels, "tag", .systemGray)
-        case .none: return []
+        case .folder: (title, symbol, color) = (model.text.folder, "folder", Theme.ownTint)
+        case .label: (title, symbol, color) = (model.text.labels, "tag", Theme.ownTint)
+        case .none: return nil
         }
-        let swipe = NSTableViewRowAction(style: .regular, title: title) { [weak self] _, _ in
-            self?.swiped(thread.key, action)
-        }
-        swipe.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
-        swipe.backgroundColor = color
-        return [swipe]
+        return SwipeOffer(title: title, symbol: symbol, color: color) { [weak self] in self?.swiped(key, action) }
     }
 
-    /// The system has shown the row leaving. Also what the smoke run calls: a row action cannot be
-    /// run from outside.
+    /// Also what the smoke run calls: a gesture cannot be made from outside.
     func swiped(_ key: ThreadKey, _ action: SwipeAction) {
-        table.rowActionsVisible = false
-        quietly { model.swipe(key, action) }
+        model.swipe(key, action)
     }
 
     @objc private func clickedRow() { activate(table.clickedRow) }
@@ -470,6 +606,22 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         }
     }
 
+    /// The line from a bundle to one of its threads.
+    private static func branch(last: Bool) {
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: 52, y: 0))
+        path.line(to: NSPoint(x: 52, y: 22))
+        path.curve(to: NSPoint(x: 58, y: 28), controlPoint1: NSPoint(x: 52, y: 25.3), controlPoint2: NSPoint(x: 54.7, y: 28))
+        path.line(to: NSPoint(x: 62, y: 28))
+        if !last {
+            path.move(to: NSPoint(x: 52, y: 22))
+            path.line(to: NSPoint(x: 52, y: 84))
+        }
+        path.lineWidth = 1
+        Theme.line.setStroke()
+        path.stroke()
+    }
+
     /// `state` fixes the highlight for a copy; a row in the table reads it when it draws.
     private func painter(_ thread: ThreadSummary, time: String,
                          as state: (current: Bool, marked: Bool)? = nil) -> (NSRect) -> Void {
@@ -477,7 +629,9 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         // A bundle points right when closed; its threads sit a step in.
         let chevron = thread.key.isBundle
             ? (model.isBundleOpen(thread.key) ? "chevron.down" : "chevron.right") : nil
-        let inset: CGFloat = model.isBundled(thread.key) ? 26 : 10
+        // A bundle's own threads are a step in and smaller, hung on a line from its chevron.
+        let child = model.isBundled(thread.key)
+        let inset: CGFloat = child ? 64 : 10
         return { [model, weak self] row in
             // Read at drawing time: the cursor moves without reloading the table.
             let current = state?.current ?? (thread.key == model.cursor)
@@ -488,15 +642,31 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
             NSGraphicsContext.saveGraphicsState()
             defer { NSGraphicsContext.restoreGraphicsState() }
             if state == nil, self?.carried.contains(thread.key) == true { NSGraphicsContext.current?.cgContext.setAlpha(0.35) }
+            if child { Self.branch(last: self?.lastInBundle.contains(thread.key) == true) }
+            else if chevron != nil && model.isBundleOpen(thread.key) {
+                Theme.line.setFill()
+                NSRect(x: 51.5, y: 68, width: 1, height: row.height - 68).fill()
+            }
+            var swiped: CGFloat = 0
+            if state == nil, let swipe = self?.swipe, swipe.key == thread.key,
+               let offer = self?.swipeOffer(for: thread.key, right: swipe.track.offset > 0) {
+                swiped = swipe.track.offset
+                SwipeTile.draw(offer, offset: swiped, armed: swipe.track.armed,
+                               in: NSRect(x: inset, y: 0, width: bounds.width, height: bounds.height))
+                // What has left its place is cut off where the tile begins.
+                NSBezierPath(rect: NSRect(x: swiped > 0 ? inset + swiped : 0, y: 0,
+                                          width: swiped > 0 ? row.width : inset + bounds.width + swiped,
+                                          height: row.height)).addClip()
+            }
             let move = NSAffineTransform()
-            move.translateX(by: origin.x, yBy: origin.y)
+            move.translateX(by: origin.x + swiped, yBy: origin.y)
             move.concat()
             if current || marked { Draw.box(bounds, radius: 14, fill: Theme.f1) }
             // An "accepted" with nothing written keeps its dot and loses its weight.
             let quiet = model.isQuiet(thread.key)
             let strong = thread.unread && !quiet
-            if thread.unread { Draw.box(NSRect(x: 8, y: 25, width: 6, height: 6), radius: 3, fill: Theme.ink) }
-            let avatar = NSRect(x: 26, y: 12, width: 32, height: 32)
+            if thread.unread { Draw.box(NSRect(x: child ? 3 : 8, y: 25, width: 6, height: 6), radius: 3, fill: Theme.ink) }
+            let avatar = child ? NSRect(x: 12, y: 16, width: 24, height: 24) : NSRect(x: 26, y: 12, width: 32, height: 32)
             if marked {
                 Draw.box(avatar, radius: 10, fill: Theme.main)
                 Draw.symbol("checkmark", in: avatar, size: 13, color: Theme.onMain)
@@ -506,7 +676,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
             if let chevron {
                 Draw.symbol(chevron, in: NSRect(x: 36, y: 50, width: 12, height: 18), size: 10, color: Theme.ink2)
             }
-            let x: CGFloat = 70, right = bounds.width - 12
+            let x: CGFloat = child ? 46 : 70, right = bounds.width - 12
             let timeWidth = Draw.width(time, Theme.font(12))
             Draw.text(time, in: NSRect(x: right - timeWidth, y: 11, width: timeWidth, height: 18),
                       font: Theme.font(12), color: Theme.ink2)

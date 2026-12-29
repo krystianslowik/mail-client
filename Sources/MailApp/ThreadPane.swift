@@ -320,7 +320,7 @@ final class ThreadPaneView: NSView {
         } else if let bundle = state.bundle {
             column.add(Paragraph.make(model.sender(bundle), size: 20, weight: .semibold))
             column.add(Paragraph.make(model.text.bundleCount(bundle.messageCount), size: 12, color: Theme.ink2), gap: 8)
-            column.add(Paragraph.make(model.text.bundleHelp, size: 13, color: Theme.ink2), gap: 16)
+            column.add(Paragraph.keyed(model.text.bundleHelp, size: 13), gap: 16)
         } else {
             column.add(Paragraph.make(model.emptyText, size: 24, weight: .semibold), gap: 120)
             if let problem = state.problem { column.add(note(problem), gap: 10) }

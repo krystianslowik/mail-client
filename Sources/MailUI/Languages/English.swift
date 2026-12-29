@@ -339,7 +339,7 @@ struct English: Strings {
     let cannotBundle = "Only automated mail can be bundled"
     let bundleTitle = "Bundle these?"
     let bundleYes = "Bundle"
-    let bundleHelp = "Space opens it. E archives all, U marks all read."
+    let bundleHelp = "`Space` opens it. `E` archives all, `U` marks all read."
     func bundled(_ name: String) -> String { "Bundling \(name)" }
     func unbundled(_ name: String) -> String { "No longer bundling \(name)" }
     func bundleOffer(_ name: String) -> String { "Show mail from \(name) as one row" }
@@ -485,7 +485,7 @@ struct English: Strings {
     let snippetBody = "Text"
     let snippetNew = "New snippet"
     let snippetMyName = "My name"
-    let snippetHint = "Type ;name or press ⌘K in a message. {first_name} {company} {domain} {my_name} {date} {field:…} {cursor}. Keys: N new, J K choose, ↩ edit, ⌫ delete, Z restore."
+    let snippetHint = "Type `;name` or press `⌘K` in a message. {first_name} {company} {domain} {my_name} {date} {field:…} {cursor}. Keys: `N` new, `J` `K` choose, `↩` edit, `⌫` delete, `Z` restore."
     let saveSelection = "Save selection as snippet"
     let editSnippets = "Edit snippets"
     let snippetDeleted = "Snippet deleted. Z restores it."

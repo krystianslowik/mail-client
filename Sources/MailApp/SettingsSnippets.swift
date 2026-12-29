@@ -8,7 +8,7 @@ extension SettingsView {
         let name = field(model.myName, placeholder: model.systemName, label: text.snippetMyName) { [model] value in
             model.setMyName(value)
         } done: {}
-        column.add(Paragraph.make(text.snippetHint, size: 13, color: Theme.ink2))
+        column.add(Paragraph.keyed(text.snippetHint, size: 13))
         column.add(group([row(text.snippetMyName, control: name)]), gap: 12)
         let edited = model.editedSnippet
         let rows = model.snippets.map { snippet -> Fixed in
