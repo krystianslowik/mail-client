@@ -21,8 +21,8 @@ public struct Mailto: Sendable, Equatable {
         // Split first and decode after, so an encoded separator stays part of its value.
         func decoded(_ value: Substring) -> String { value.removingPercentEncoding ?? String(value) }
         func addresses(_ value: Substring) -> [Address] {
-            let line = value.split(separator: ",").map { Address.plainName(decoded($0)) }.joined(separator: ", ")
-            return Address.list(from: line)
+            // One by one, so a stray quote in one address cannot swallow the next.
+            value.split(separator: ",").flatMap { Address.list(from: Address.plainName(decoded($0))) }
         }
 
         to = addresses(parts.first ?? "")

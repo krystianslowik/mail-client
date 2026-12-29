@@ -70,7 +70,7 @@ struct AddressBook {
 }
 
 private final class Loaded: @unchecked Sendable {
-    var contacts: [Contact] = []
+    var index = ContactIndex()
 }
 
 extension MailModel {
@@ -90,10 +90,10 @@ extension MailModel {
     private func loadContacts() {
         guard let id = composer?.draft.id, addressBook.draftID != id else { return }
         addressBook.draftID = id
-        let loaded = Loaded(), store = store
-        background({ loaded.contacts = try store.contacts() }) { [weak self] error in
+        let loaded = Loaded(), store = store, date = now()
+        background({ loaded.index = ContactIndex(try store.contacts(), now: date) }) { [weak self] error in
             guard let self, error == nil else { return }
-            addressBook.index = ContactIndex(loaded.contacts, now: now())
+            addressBook.index = loaded.index
             guard composer?.completion != nil else { return }
             match()
             onChange()
