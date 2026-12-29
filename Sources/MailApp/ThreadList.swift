@@ -380,11 +380,12 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         let action = edge == .leading ? model.swipeRight : model.swipeLeft
         let title: String, symbol: String, color: NSColor
         // Trash and spam only give back; spam can also be thrown away.
-        if let bin = model.bin, action != .toggleRead,
+        let rowBin = model.bin(of: thread)
+        if let bin = rowBin, action != .toggleRead,
            !(action == .archive || (action == .trash && bin == .spam)) { return [] }
         switch action {
         case .archive:
-            if let bin = model.bin {
+            if let bin = rowBin {
                 (title, symbol, color) = (bin == .spam ? model.text.notSpam : model.text.restore,
                                           "tray.and.arrow.down", .systemGreen)
             } else {

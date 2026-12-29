@@ -42,6 +42,34 @@ struct BinTests {
         #expect(try store.threads(.trash).isEmpty && store.threads(.inbox).count == 1)
     }
 
+    @Test func theTrashIsUploadedWithItsOwnCalls() async throws {
+        gmail.deliver(.init(id: "m1", thread: "t1"))
+        try await engine.sync()
+        gmail.requests = []
+        _ = try actions.trash([thread])
+        try await engine.sync()
+        #expect(gmail.requests.contains("/messages/m1/trash") && gmail.mail["m1"]!.labels == ["TRASH"])
+        _ = try actions.restore([thread], from: .trash)
+        try await engine.sync()
+        #expect(gmail.requests.contains("/messages/m1/untrash") && gmail.mail["m1"]!.labels == ["INBOX"])
+    }
+
+    @Test(arguments: ["TRASH", "SPAM"])
+    func aRefusedBinChangeIsDroppedAndBlocksNothing(label: String) async throws {
+        gmail.deliver(.init(id: "m1", thread: "t1", date: 1))
+        gmail.deliver(.init(id: "m2", thread: "t2", labels: ["INBOX", "UNREAD"], date: 2))
+        try await engine.sync()
+        gmail.intercept = { $0.hasPrefix("/messages/m1/") ? 400 : nil }
+        _ = try label == "TRASH" ? actions.trash([thread]) : actions.markSpam([thread])
+        _ = try actions.markRead([ThreadKey("me", "t2")])
+        try await engine.sync()
+        #expect(try store.pendingChanges("me").isEmpty)
+        #expect(try labels("m1") == ["INBOX"] && store.threads(.inbox).count == 2)
+        #expect(try store.threads(.trash).isEmpty && store.threads(.spam).isEmpty)
+        #expect(gmail.mail["m2"]!.labels == ["INBOX"])
+        #expect(try store.takePushFailures().map(\.messageID) == ["m1"])
+    }
+
     @Test func spamSparesOwnMailAndComesBack() async throws {
         gmail.deliver(.init(id: "m1", thread: "t1", date: 1))
         gmail.deliver(.init(id: "m2", thread: "t1", labels: ["SENT"], date: 2))

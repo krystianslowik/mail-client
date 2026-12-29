@@ -184,7 +184,7 @@ public actor SyncEngine {
     private func push() async throws {
         for change in try store.pendingChanges(accountID) {
             do {
-                let labels = try await client.modify(change.messageID, add: change.add, remove: change.remove)
+                let labels = try await upload(change)
                 try store.acknowledge(accountID, change, serverLabels: labels)
             } catch GmailError.notFound {
                 try store.applyDeletion(accountID, change.messageID)
@@ -194,6 +194,17 @@ public actor SyncEngine {
             }
             // Other errors stop the sync and keep the queue for the next run.
         }
+    }
+
+    /// One queued change, as the calls Gmail has for it. Returns the labels the message then has.
+    private func upload(_ change: PendingChange) async throws -> Set<String> {
+        let add = change.add.filter { $0 != "TRASH" }, remove = change.remove.filter { $0 != "TRASH" }
+        var labels: Set<String> = []
+        if change.add.contains("TRASH") || change.remove.contains("TRASH") {
+            labels = try await client.setTrashed(change.messageID, change.add.contains("TRASH"))
+            if add.isEmpty && remove.isEmpty { return labels }
+        }
+        return try await client.modify(change.messageID, add: add, remove: remove)
     }
 
     /// Returns the new mail worth announcing.

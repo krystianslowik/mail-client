@@ -170,6 +170,17 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
         default:
             let segments = path.split(separator: "/").map(String.init)
             guard segments.count >= 2, var m = mail[segments[1]] else { return json([:], 404) }
+            if segments.last == "trash" || segments.last == "untrash" {
+                if segments.last == "trash" {
+                    m.labels.insert("TRASH")
+                    m.labels.remove("INBOX")
+                } else {
+                    m.labels.remove("TRASH")
+                }
+                mail[m.id] = m
+                record("labelsAdded", m.id)
+                return json(["id": m.id, "labelIds": Array(m.labels)])
+            }
             if segments.last == "modify" {
                 let change = try! JSONDecoder().decode([String: [String]].self, from: request.body!)
                 m.labels.formUnion(change["addLabelIds"] ?? [])

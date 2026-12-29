@@ -88,6 +88,12 @@ public struct GmailClient: Sendable {
         return Set(result.labelIds ?? [])
     }
 
+    /// The trash has calls of its own: Gmail does not promise that `modify` takes the TRASH label.
+    func setTrashed(_ id: String, _ trashed: Bool) async throws -> Set<String> {
+        let result: GmailMessage = try await request("POST", "/messages/\(id)/\(trashed ? "trash" : "untrash")", [], Data())
+        return Set(result.labelIds ?? [])
+    }
+
     public func createLabel(_ name: String) async throws -> MailLabel {
         struct Created: Decodable { var id: String; var name: String }
         let payload = try JSONEncoder().encode(["name": name])

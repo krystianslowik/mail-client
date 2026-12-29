@@ -29,8 +29,8 @@ extension MailModel {
         case .snooze: text.snooze + "…"
         case .labels: text.labels + "…"
         case .moveToFolder: text.moveToFolder + "…"
-        case .trash: bin == .trash ? text.restore : text.trashAction
-        case .spam: bin == .spam ? text.notSpam : text.reportSpam
+        case .trash: targetsBin == .trash ? text.restore : text.trashAction
+        case .spam: targetsBin == .spam ? text.notSpam : text.reportSpam
         case .star: targetsStarred ? text.unstar : text.star
         case .toggleRead: targetsUnread ? text.markRead : text.markUnread
         case .sidebar: text.toggleSidebar
@@ -90,7 +90,7 @@ extension MailModel {
         case .archive: mail && !targets.isEmpty
         case .labels, .moveToFolder: mail && !targets.isEmpty && bin == nil
         case .trash, .toggleRead: mail && !targets.isEmpty && !listsWriting
-        case .spam: mail && !targets.isEmpty && !listsWriting && bin != .trash
+        case .spam: mail && !targets.isEmpty && !listsWriting && targetsBin != .trash
         case .star: mail && !targets.isEmpty && !listsWriting && bin == nil
         case .snooze: mail && bin == nil && targets.contains { !$0.threadID.hasPrefix("draft:") }
         case .sidebar, .shortcuts, .reading: true

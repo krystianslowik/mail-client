@@ -68,6 +68,39 @@ struct GmailSearchTests {
         #expect(asked(h.effects)?.request != request.request)
     }
 
+    /// A live, a trashed and a spam thread in one list, all marked, the cursor on `cursor`.
+    private func mixed(_ cursor: String) throws -> (Harness, (String) throws -> Set<String>) {
+        let h = try Harness()
+        let account = h.model.accounts[0].id
+        for (id, label) in [("live", "INBOX"), ("gone", "TRASH"), ("junk", "SPAM")] {
+            try h.model.store.save(account, Message(id: id, threadID: id, date: h.now, subject: "mieszanka",
+                                                    labelIDs: [label], bodyText: "x"))
+        }
+        h.model.startSearch("in:anywhere mieszanka")
+        h.model.selectAll()
+        h.model.open(ThreadKey(account, cursor), byUser: false)
+        #expect(Set(h.rows) == ["live", "gone", "junk"])
+        return (h, { try h.model.store.message(account, $0)!.labelIDs })
+    }
+
+    @Test(arguments: ["live", "gone", "junk"])
+    func trashOnAMixedSelectionNeverRestores(cursor: String) throws {
+        let (h, labels) = try mixed(cursor)
+        #expect(h.model.title(.trash) == h.model.text.trashAction)
+        h.model.trash()
+        #expect(try labels("live") == ["TRASH"] && labels("gone") == ["TRASH"] && labels("junk") == ["TRASH"])
+    }
+
+    @Test(arguments: ["live", "gone", "junk"])
+    func spamAndArchiveLeaveTheBinnedRowsOfAMixedSelection(cursor: String) throws {
+        let (h, labels) = try mixed(cursor)
+        h.model.reportSpam()
+        #expect(try labels("live") == ["SPAM"] && labels("gone") == ["TRASH"] && labels("junk") == ["SPAM"])
+        let (other, after) = try mixed(cursor)
+        other.model.archive()
+        #expect(try after("live") == [] && after("gone") == ["TRASH"] && after("junk") == ["SPAM"])
+    }
+
     @Test func aResultFromTheBinBehavesAsOne() throws {
         let h = try Harness()
         let account = h.model.accounts[0].id

@@ -410,10 +410,22 @@ public final class MailModel {
     /// Trash or spam, when that is what the list shows.
     public var bin: Mailbox? {
         guard search != nil else { return mailbox.binLabel != nil ? mailbox : nil }
-        // A search row is of a bin when it was made of its messages.
-        guard let labels = current?.labelIDs else { return nil }
-        return labels.contains("TRASH") ? .trash : labels.contains("SPAM") ? .spam : nil
+        return current.flatMap { bin(of: $0) }
     }
+
+    /// The bin of one row. A search can list binned and other threads together.
+    public func bin(of thread: ThreadSummary) -> Mailbox? {
+        guard search != nil else { return mailbox.binLabel != nil ? mailbox : nil }
+        // A search row is of a bin when it was made of its messages.
+        return thread.labelIDs.contains("TRASH") ? .trash : thread.labelIDs.contains("SPAM") ? .spam : nil
+    }
+
+    /// The bin all the threads an action is for are in; nil when they differ. A key gives back only then.
+    public var targetsBin: Mailbox? {
+        let bins = Set(targetRows.map { bin(of: $0) })
+        return bins.count == 1 ? bins.first! : nil
+    }
+    var targetsBinned: Bool { !targetRows.isEmpty && targetRows.allSatisfy { bin(of: $0) != nil } }
     /// The actions of a thread are not for a row that stands for something being written.
     public var listsWriting: Bool { search == nil && (mailbox == .drafts || mailbox == .scheduled) }
     /// Mail in spam never calls home.
@@ -724,9 +736,9 @@ public final class MailModel {
     }
 
     @discardableResult
-    func perform(_ text: (Int) -> String, way: ListMove.Way = .none,
+    func perform(_ text: (Int) -> String, way: ListMove.Way = .none, on keys: [ThreadKey]? = nil,
                  _ work: ([ThreadKey]) throws -> [LabelChange]) -> Bool {
-        let targets = targets
+        let targets = keys ?? targets
         guard !targets.isEmpty else { return false }
         var done = false
         attempt {
@@ -762,7 +774,7 @@ public final class MailModel {
 
     public func archive() {
         // Out of the trash or spam is what "done with it" means there.
-        if bin != nil { return restore() }
+        if targetsBinned { return restore() }
         if mailbox == .snoozed {
             // Done with it: it is not to return. It is already out of the inbox.
             let keys = targets
@@ -775,20 +787,24 @@ public final class MailModel {
             }
             return reload()
         }
-        leaving { perform({ self.text.archived($0) }, way: .right) { try actions.archive($0) } }
+        // A binned row among others is left alone, with whatever else its thread holds.
+        let live = targetRows.filter { bin(of: $0) == nil }.map(\.key)
+        leaving { perform({ self.text.archived($0) }, way: .right, on: live) { try actions.archive($0) } }
     }
 
     /// In the trash the same key takes the thread back out.
     public func trash() {
-        if bin == .trash { return restore() }
+        if targetsBin == .trash { return restore() }
         guard !listsWriting else { return }
-        leaving { thrownAway({ self.text.trashed($0) }) { try actions.trash($0) } }
+        let rest = targetRows.filter { bin(of: $0) != .trash }.map(\.key)
+        leaving { thrownAway({ self.text.trashed($0) }, on: rest) { try actions.trash($0) } }
     }
 
     /// Thrown away is not put away: the time of a snooze goes with the thread.
-    private func thrownAway(_ text: (Int) -> String, _ work: ([ThreadKey]) throws -> [LabelChange]) -> Bool {
-        let keys = targets, due = snoozes.filter { keys.contains($0.key) }
-        guard perform(text, way: .left, work) else { return false }
+    private func thrownAway(_ text: (Int) -> String, on keys: [ThreadKey],
+                            _ work: ([ThreadKey]) throws -> [LabelChange]) -> Bool {
+        let due = snoozes.filter { keys.contains($0.key) }
+        guard perform(text, way: .left, on: keys, work) else { return false }
         if !due.isEmpty {
             attempt { try store.unsnooze(Array(due.keys)) }
             lastSnoozes = due
@@ -799,14 +815,21 @@ public final class MailModel {
 
     /// In spam the same key says it is not.
     public func reportSpam() {
-        if bin == .spam { return restore() }
-        guard bin == nil, !listsWriting else { return }
-        leaving { thrownAway({ self.text.reportedSpam($0) }) { try actions.markSpam($0) } }
+        if targetsBin == .spam { return restore() }
+        guard !listsWriting else { return }
+        let live = targetRows.filter { bin(of: $0) == nil }.map(\.key)
+        leaving { thrownAway({ self.text.reportedSpam($0) }, on: live) { try actions.markSpam($0) } }
     }
 
     public func restore() {
-        guard let bin else { return }
-        leaving { perform({ self.text.restored($0) }, way: .right) { try actions.restore($0, from: bin) } }
+        let bins = Dictionary(targetRows.compactMap { row in bin(of: row).map { (row.key, $0) } },
+                              uniquingKeysWith: { first, _ in first })
+        guard !bins.isEmpty else { return }
+        leaving {
+            perform({ self.text.restored($0) }, way: .right, on: targets.filter { bins[$0] != nil }) { keys in
+                try keys.flatMap { try actions.restore([$0], from: bins[$0]!) }
+            }
+        }
     }
 
     private var targetRows: [ThreadSummary] {
@@ -904,10 +927,10 @@ public final class MailModel {
             keptUnread.formUnion(targets)
             pendingRead = nil
         }
-        let binned = bin != nil
+        let binned = Set(targetRows.filter { bin(of: $0) != nil }.map(\.key))
         let changed = perform({ read ? self.text.markedRead($0) : self.text.markedUnread($0) }) { keys in
             if read { return try actions.markRead(keys) }
-            return try actions.markUnread(keys, binned: binned)
+            return try keys.flatMap { try actions.markUnread([$0], binned: binned.contains($0)) }
         }
         // Nothing to change when it was not read yet; the key still did something.
         if !changed && stillUnread {
@@ -1082,7 +1105,7 @@ public final class MailModel {
         let text = text
         let read = (OverlayRow(title: targetsUnread ? text.markRead : text.markUnread, shortcut: "U"),
                     { self.toggleRead() })
-        if let bin {
+        if let bin = targetsBin {
             let back = (OverlayRow(title: bin == .spam ? text.notSpam : text.restore, shortcut: "E"),
                         { self.restore() })
             return bin == .spam ? [back, (OverlayRow(title: text.trashAction, shortcut: "#"), { self.trash() }), read]

@@ -55,9 +55,9 @@ extension MailModel {
             }
             return allHave(name) ? nil : .label(name)
         case .mailbox(.trash):
-            return bin == .trash ? nil : .trash
+            return rows.allSatisfy { bin(of: $0) == .trash } ? nil : .trash
         case .mailbox(.spam):
-            return bin == nil ? .spam : nil
+            return rows.contains { bin(of: $0) == nil } ? .spam : nil
         case .mailbox(.starred):
             return bin != nil || rows.allSatisfy { $0.labelIDs.contains("STARRED") } ? nil : .star
         case .mailbox(.inbox):
@@ -84,7 +84,7 @@ extension MailModel {
             perform({ self.text.added(name, $0) }) { try actions.setLabel($0, name: name, on: true) }
         case .trash: trash()
         case .spam: reportSpam()
-        case .inbox: if bin != nil { restore() } else { bringBack() }
+        case .inbox: if targetsBinned { restore() } else { bringBack() }
         case .star: perform({ self.text.starred($0) }) { try actions.star($0, on: true) }
         }
         if !kept.contains(first) {
