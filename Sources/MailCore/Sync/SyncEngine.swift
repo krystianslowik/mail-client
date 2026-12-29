@@ -130,6 +130,8 @@ public actor SyncEngine {
             }
             await handOver()
             let fresh = try await pull()
+            // Only now: an answer may have come while the Mac slept.
+            try store.checkFollowUps(accountID, now: now())
             try await applyRules(then: fresh)
             // After the new mail is announced: a large or failing listing must not hold that up.
             try await listBins()

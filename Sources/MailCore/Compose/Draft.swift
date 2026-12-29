@@ -46,6 +46,9 @@ public struct Draft: Sendable, Equatable, Identifiable {
     /// Set while a forward's attachments are not here yet.
     public var awaiting: String?
     public var updated = Date()
+    /// The wait for an answer that starts when this goes out, and the one address of To it is for.
+    public var followUp: FollowUpDelay?
+    public var followUpFrom = ""
 
     public init(id: String = UUID().uuidString, accountID: String, threadID: String? = nil, to: [Address] = [],
                 cc: [Address] = [], bcc: [Address] = [], subject: String = "", body: String = "", quote: String = "",

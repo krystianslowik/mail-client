@@ -149,6 +149,29 @@ enum Snapshot {
             model.choose(0)
             model.go(to: .scheduled)
         },
+        Scenario(name: "remind-picker") { model in
+            model.showFollowUp()
+        },
+        Scenario(name: "pl-remind-composer", setup: { model in
+            model.compose()
+            model.edit(.to, "marta@example.com, jan@example.com")
+            model.edit(.subject, "Umowa")
+            model.edit(.body, "Cześć,")
+            model.showFollowUp()
+            model.choose(2)
+        }, language: .pl),
+        Scenario(name: "no-reply") { model in
+            guard let thread = model.current else { return }
+            _ = try? model.store.setFollowUp(thread.key, .workingDays(2), now: Date())
+            _ = try? model.store.checkFollowUps(thread.accountID, now: Date().addingTimeInterval(14 * 86_400))
+            model.reload()
+        },
+        Scenario(name: "pl-waiting", setup: { model in
+            guard let thread = model.current else { return }
+            _ = try? model.store.setFollowUp(thread.key, .workingDays(3), now: Date())
+            model.reload()
+            model.go(to: .followUps)
+        }, language: .pl),
         Scenario(name: "summary") { model in
             model.setKey(true)
             for var account in model.accounts {

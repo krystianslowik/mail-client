@@ -84,7 +84,7 @@ struct Outbox {
         do {
             let ready = draft
             try await client.send(draftID: remote) { try message(ready) }
-            try store.sent(id)
+            try store.sent(id, at: now())
         } catch ProviderError.badRequest(let reason) {
             try store.setSendState(id, .failed, error: reason)
         } catch ProviderError.notSent(let reason) {
@@ -105,7 +105,7 @@ struct Outbox {
     /// Without proof that it went out it is never sent again on its own.
     private func settle(_ draft: Draft, draftID: String?) async throws {
         switch try await client.sendStatus(draftID: draftID, rfcMessageID: draft.rfcMessageID) {
-        case .sent: try store.sent(draft.id)
+        case .sent: try store.sent(draft.id, at: min(now(), draft.sendAt ?? now()))
         case .notSent: try store.setSendState(draft.id, .queued)
         case .unknown: try store.setSendState(draft.id, .failed, error: "unconfirmed")
         }

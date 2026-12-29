@@ -117,8 +117,7 @@ public struct Facts: Sendable {
         // Not List-Id: internal group mail has one too.
         case .list: return .of(!message.listUnsubscribe.isEmpty)
         case .automated:
-            let auto = message.autoSubmitted.lowercased()
-            return .of(!auto.isEmpty && auto != "no" || ["bulk", "junk", "auto_reply"].contains(message.precedence.lowercased()))
+            return .of(message.isAutomatic)
         case .label:
             return .of(labels.contains { name in
                 let name = Folding.fold(name)

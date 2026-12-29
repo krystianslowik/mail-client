@@ -53,7 +53,7 @@ enum MainMenu {
         submenu(text.menuMessage, [
             command(.reply), command(.replyAll), command(.forward),
             .separator(),
-            command(.archive), command(.snooze), command(.labels), command(.moveToFolder),
+            command(.archive), command(.snooze), command(.followUp), command(.labels), command(.moveToFolder),
             .separator(),
             command(.star), command(.toggleRead), command(.spam), command(.trash),
         ])

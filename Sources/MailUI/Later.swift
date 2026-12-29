@@ -125,12 +125,14 @@ extension MailModel {
         let single = marked.isEmpty
         let keys = targets.filter { !$0.threadID.hasPrefix("draft:") }
         guard !keys.isEmpty else { return }
+        let ended = endFollowUps(keys, firedOnly: true)
         attempt {
             let changes = try store.snooze(keys, until: date)
             // Nothing to move when it was already away; undo must not reach for an older action.
             remember(changes)
+            lastFollowUps = ended
             if !changes.isEmpty { lastMove.note(.left) }
-            toast = Toast(text: text.snoozedUntil(due(date)), canUndo: !changes.isEmpty)
+            toast = Toast(text: text.snoozedUntil(due(date)), canUndo: !changes.isEmpty || !ended.isEmpty)
             marked = []
             onEffect(.sync)
         }

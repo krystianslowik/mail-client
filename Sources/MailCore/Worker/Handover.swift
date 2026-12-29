@@ -84,7 +84,7 @@ public struct Handover: Sendable {
             }
         }
         switch status!.state {
-        case .done: try store.sent(draft.id)
+        case .done: try store.sent(draft.id, at: min(now(), draft.sendAt ?? now()))
         case .failed: try store.failedByWorker(draft.id, status?.error)
         case .cancelled: try store.takeBack(draft.id)
         case .waiting, .sending:
@@ -102,7 +102,7 @@ public struct Handover: Sendable {
             try store.takeBack(draftID)
             return true
         case .done:
-            try store.sent(draftID)
+            try store.sent(draftID, at: min(now(), draft.sendAt ?? now()))
             return false
         default:
             return false

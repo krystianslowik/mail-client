@@ -18,7 +18,7 @@ public enum LoginState: Equatable, Sendable {
 }
 
 public enum Overlay: Equatable, Sendable {
-    case commands, folders, labels, snooze, sendLater, aiDraft, shortcuts
+    case commands, folders, labels, snooze, sendLater, followUp, aiDraft, shortcuts
 }
 
 /// Work the model cannot do itself: network, timers, other apps.
@@ -156,6 +156,12 @@ public final class MailModel {
     public internal(set) var customTime = false
     /// When each snoozed thread returns.
     public internal(set) var snoozes: [ThreadKey: Date] = [:]
+    /// What is being waited on, by thread.
+    public internal(set) var followUps: [ThreadKey: FollowUp] = [:]
+    /// The one address the picker waits for; empty for anyone in To.
+    var followUpOnly = ""
+    /// Waits the last action ended, so that undo brings them back.
+    var lastFollowUps: [FollowUp] = []
     /// The rule a dry run is waiting on the model for.
     var asking: Rule?
     /// Runs slow store work. The app moves it off the main thread.
@@ -235,7 +241,7 @@ public final class MailModel {
     public private(set) var search: String?
     public internal(set) var overlay: Overlay?
     public private(set) var overlayQuery = ""
-    public private(set) var overlayIndex = 0
+    public internal(set) var overlayIndex = 0
     public internal(set) var toast: Toast?
     public private(set) var problem: String?
     public private(set) var sidebarVisible = true
@@ -266,7 +272,7 @@ public final class MailModel {
     private var pendingRead: ThreadKey?
     /// What is wrong with the rule or split being saved.
     public internal(set) var editorProblem: String?
-    private var cursorBeforeAction: ThreadKey?
+    var cursorBeforeAction: ThreadKey?
     private(set) var labels: [String: [MailLabel]] = [:]
     private(set) var unreadByLabel: [String: Int] = [:]
     private(set) var unreadInbox = 0
@@ -308,6 +314,8 @@ public final class MailModel {
             totalUnread = scope == nil ? unreadInbox : try store.unreadThreadCount(accountID: nil)
             drafts = try store.drafts(accountID: scope)
             snoozes = try store.snoozes(accountID: scope)
+            followUps = Dictionary(try store.followUps(accountID: scope).map { ($0.key, $0) },
+                                   uniquingKeysWith: { first, _ in first })
             workerAddress = try store.workerAddress()
             remoteAdded = 0
             if let search, !search.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -326,6 +334,9 @@ public final class MailModel {
                     addLocalDrafts()
                 }
                 if mailbox == .scheduled { addWaiting() }
+                if mailbox == .followUps {
+                    for index in threads.indices { threads[index].date = followUps[threads[index].key]?.due ?? threads[index].date }
+                }
                 if mailbox == .snoozed {
                     for index in threads.indices { threads[index].date = snoozes[threads[index].key] ?? threads[index].date }
                 }
@@ -790,6 +801,7 @@ public final class MailModel {
             lastMove.note(way)
             lastChanges = changes
             lastSnoozes = [:]
+            lastFollowUps = []
             revealed = nil
             pendingSend = nil
             cursorBeforeAction = cursor
@@ -833,7 +845,11 @@ public final class MailModel {
         // A binned row among others is left alone, with whatever else its thread holds.
         guard targetsCan(.archive) else { return }
         let live = targets { $0 == nil }
-        leaving { perform({ self.text.archived($0) }, way: .right, on: live) { try actions.archive($0) } }
+        leaving {
+            puttingAway(live, saying: { self.text.archived($0) }) {
+                perform({ self.text.archived($0) }, way: .right, on: live) { try actions.archive($0) }
+            }
+        }
     }
 
     /// In the trash the same key takes the thread back out.
@@ -841,7 +857,11 @@ public final class MailModel {
         if targetsBin == .trash { return restore() }
         guard !listsWriting else { return }
         let rest = targets { $0 != .trash }
-        leaving { thrownAway({ self.text.trashed($0) }, on: rest) { try actions.trash($0) } }
+        leaving {
+            puttingAway(rest, firedOnly: false, saying: { self.text.trashed($0) }) {
+                thrownAway({ self.text.trashed($0) }, on: rest) { try actions.trash($0) }
+            }
+        }
     }
 
     /// Thrown away is not put away: the time of a snooze goes with the thread.
@@ -862,7 +882,11 @@ public final class MailModel {
         if targetsBin == .spam { return restore() }
         guard !listsWriting, targetsCan(.spam) else { return }
         let live = targets { $0 == nil }
-        leaving { thrownAway({ self.text.reportedSpam($0) }, on: live) { try actions.markSpam($0) } }
+        leaving {
+            puttingAway(live, firedOnly: false, saying: { self.text.reportedSpam($0) }) {
+                thrownAway({ self.text.reportedSpam($0) }, on: live) { try actions.markSpam($0) }
+            }
+        }
     }
 
     public func restore() {
@@ -928,15 +952,17 @@ public final class MailModel {
 
     public func undo() {
         if undoSend() { return }
-        guard !lastChanges.isEmpty else { return }
+        guard !lastChanges.isEmpty || !lastFollowUps.isEmpty else { return }
         attempt {
             try store.revert(lastChanges)
+            try store.restoreFollowUps(lastFollowUps)
             for (key, date) in lastSnoozes { _ = try store.snooze([key], until: date) }
         }
         lastMove.noteReturn()
         withdrawHabit()
         lastChanges = []
         lastSnoozes = [:]
+        lastFollowUps = []
         toast = nil
         cursor = cursorBeforeAction
         onEffect(.sync)
@@ -947,6 +973,7 @@ public final class MailModel {
     func remember(_ changes: [LabelChange]) {
         lastChanges = changes
         lastSnoozes = [:]
+        lastFollowUps = []
         revealed = nil
         pendingSend = nil
         cursorBeforeAction = cursor
@@ -1066,7 +1093,9 @@ public final class MailModel {
             return
         }
         if kind == .folder {
-            perform({ self.text.moved(to: name, $0) }, way: .left) { try actions.move($0, toFolder: name) }
+            puttingAway(targets, saying: { self.text.moved(to: name, $0) }) {
+                perform({ self.text.moved(to: name, $0) }, way: .left) { try actions.move($0, toFolder: name) }
+            }
         } else {
             let on = !isOnAllTargets(name)
             perform({ on ? self.text.added(name, $0) : self.text.removed(name, $0) }) {
@@ -1082,7 +1111,7 @@ public final class MailModel {
     // MARK: Overlay
 
     public func show(_ kind: Overlay) {
-        if ![.commands, .sendLater, .aiDraft, .shortcuts].contains(kind) && targets.isEmpty { return }
+        if ![.commands, .sendLater, .followUp, .aiDraft, .shortcuts].contains(kind) && targets.isEmpty { return }
         // Trash and spam only give back or keep.
         if bin != nil && [.folders, .labels, .snooze].contains(kind) { return }
         overlay = kind
@@ -1109,6 +1138,7 @@ public final class MailModel {
         case .labels: text.labels
         case .snooze: customTime ? text.typeTime : text.snoozeUntil
         case .sendLater: customTime ? text.typeTime : text.sendLater
+        case .followUp: customTime ? text.typeDays : text.remindMe
         case .aiDraft: text.wishHint
         case .shortcuts: text.keyboardShortcuts
         default: text.commands
@@ -1117,6 +1147,16 @@ public final class MailModel {
 
     private var commandList: [(OverlayRow, () -> Void)] {
         let text = text
+        // Over a message being written only what concerns it.
+        if composer != nil {
+            var list: [(OverlayRow, () -> Void)] = [
+                (OverlayRow(title: text.send, shortcut: "⌘↩"), { self.send() }),
+                (OverlayRow(title: text.sendLater, shortcut: "⌘⇧↩"), { self.showSendLater() }),
+                (OverlayRow(title: text.remindMe), { self.showFollowUp() }),
+            ]
+            if canDraft { list.append((OverlayRow(title: text.writeWithAI, shortcut: "⌘J"), { self.showDraftWish() })) }
+            return list
+        }
         var list: [(OverlayRow, () -> Void)] = [
             (OverlayRow(title: text.newMessage, shortcut: "C"), { self.compose() }),
             (OverlayRow(title: text.reply, shortcut: "R"), { self.reply() }),
@@ -1148,7 +1188,8 @@ public final class MailModel {
         let boxes: [(String, Mailbox)] = inboxes + [(text.starredTitle, .starred), (text.drafts, .drafts),
                                                     (text.sent, .sent), (text.allMail, .allMail),
                                                     (text.spamTitle, .spam), (text.trashTitle, .trash),
-                                                    (text.snoozedTitle, .snoozed), (text.scheduledTitle, .scheduled)]
+                                                    (text.snoozedTitle, .snoozed), (text.scheduledTitle, .scheduled),
+                                                    (text.followUpsTitle, .followUps)]
             + (names(.folder) + names(.label)).map { ($0, .named($0)) }
         for (title, box) in boxes {
             list.append((OverlayRow(title: text.goTo(title)), { self.go(to: box) }))
@@ -1186,6 +1227,7 @@ public final class MailModel {
             (OverlayRow(title: text.moveToFolder + "…", shortcut: "V"), { self.show(.folders) }),
             (OverlayRow(title: text.labels + "…", shortcut: "L"), { self.show(.labels) }),
         ]
+        if !listsWriting { list.append((OverlayRow(title: text.remindMe, shortcut: "W"), { self.showFollowUp() })) }
         if !listsWriting {
             list += [
                 (OverlayRow(title: text.trashAction, shortcut: "#"), { self.trash() }),
@@ -1211,6 +1253,8 @@ public final class MailModel {
             return []
         case .snooze, .sendLater:
             return laterEntries
+        case .followUp:
+            return followUpEntries
         case .shortcuts:
             return shortcutRows.filter { matches($0.title) || matches($0.shortcut) }.map { ($0, {}) }
         case .aiDraft:
@@ -1260,6 +1304,10 @@ public final class MailModel {
             if command {
                 if key == .character("j") {
                     showDraftWish()
+                    return true
+                }
+                if key == .character("k") {
+                    show(.commands)
                     return true
                 }
                 guard key == .enter else { return false }
@@ -1316,7 +1364,7 @@ public final class MailModel {
             case .up where count > 0: overlayIndex = (overlayIndex + count - 1) % count
             case .enter: choose(overlayIndex)
             // A digit picks a time at once.
-            case .character(let c) where (overlay == .snooze || overlay == .sendLater) && !customTime:
+            case .character(let c) where (overlay == .snooze || overlay == .sendLater || overlay == .followUp) && !customTime:
                 guard let digit = c.wholeNumberValue, (1...count).contains(digit) else { return true }
                 choose(digit - 1)
             default: return false
@@ -1355,6 +1403,7 @@ public final class MailModel {
         case .character("*"): toggleStar()
         case .character("u"): toggleRead()
         case .character("h"): showSnooze()
+        case .character("w"): showFollowUp()
         case .character("s"): summarize()
         case .character("v"): show(.folders)
         case .character("l"): show(.labels)

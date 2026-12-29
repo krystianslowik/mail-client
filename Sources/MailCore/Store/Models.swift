@@ -59,6 +59,11 @@ public struct Message: Sendable, Equatable {
     public var partsComplete = false
     /// The METHOD of the text/calendar part, in capitals; empty when there is none.
     public var calendarMethod = ""
+    /// Sent by a machine, by its own account of itself.
+    public var isAutomatic: Bool {
+        let auto = autoSubmitted.lowercased()
+        return !auto.isEmpty && auto != "no" || ["bulk", "junk", "auto_reply"].contains(precedence.lowercased())
+    }
 
     public init(id: String, threadID: String, date: Date, subject: String = "", snippet: String = "",
                 labelIDs: Set<String> = [], participants: [ParticipantRole: [Address]] = [:],
@@ -193,6 +198,8 @@ public enum Mailbox: Hashable, Sendable {
     case review
     /// Threads put away until later.
     case snoozed
+    /// Threads waiting for an answer.
+    case followUps
     /// Messages waiting for their time to be sent.
     case scheduled
     case starred

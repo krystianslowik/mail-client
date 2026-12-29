@@ -509,6 +509,15 @@ public final class MailStore: Sendable {
     public func threads(_ mailbox: Mailbox, accountID: String? = nil, limit: Int = 50) throws -> [ThreadSummary] {
         if case .split(let id) = mailbox { return try threads(split: id, accountID: accountID, limit: limit) }
         return try db.read { db in
+            // What nobody answered in time comes first, however old.
+            if mailbox == .inbox {
+                let fired = try Self.firedKeys(db, accountID: accountID)
+                if !fired.isEmpty {
+                    let ids = try Self.accountIDs(db, accountID).map { ($0, "INBOX") }
+                    let rest = try Self.newest(db, ids, limit: limit).filter { !fired.contains($0) }
+                    return try Self.summaries(db, Array((fired + rest).prefix(limit)))
+                }
+            }
             let labels: [(account: String, label: String)]
             switch mailbox {
             case .inbox, .sent, .drafts, .starred:
@@ -536,6 +545,12 @@ public final class MailStore: Sendable {
                       AND NOT EXISTS (SELECT 1 FROM thread_label l WHERE l.account_id = s.account_id
                         AND l.thread_id = s.thread_id AND l.label_id = 'INBOX')
                     ORDER BY s.wake_at LIMIT ?2
+                    """, arguments: [accountID, limit]).map { ThreadKey($0["account_id"], $0["thread_id"]) }
+                return try Self.summaries(db, keys)
+            case .followUps:
+                let keys = try Row.fetchAll(db, sql: """
+                    SELECT account_id, thread_id FROM follow_up WHERE (?1 IS NULL OR account_id = ?1)
+                      AND thread_id <> '' ORDER BY due LIMIT ?2
                     """, arguments: [accountID, limit]).map { ThreadKey($0["account_id"], $0["thread_id"]) }
                 return try Self.summaries(db, keys)
             // The model lists these from its drafts.

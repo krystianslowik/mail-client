@@ -177,7 +177,7 @@ extension MailModel {
         reload()
     }
 
-    private func open(composer next: Composer) {
+    func open(composer next: Composer) {
         closeComposer()
         overlay = nil
         settings = nil

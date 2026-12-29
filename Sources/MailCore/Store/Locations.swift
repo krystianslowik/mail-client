@@ -236,7 +236,7 @@ extension MailStore {
             }
             let kept = threads.max { (sizes[$0]!, $1) < (sizes[$1]!, $0) } ?? fallback
             for other in threads where other != kept {
-                for table in ["message", "thread_ref", "draft", "ai_review", "change_log"] {
+                for table in ["message", "thread_ref", "draft", "ai_review", "change_log", "follow_up"] {
                     try db.execute(sql: "UPDATE OR REPLACE \(table) SET thread_id = ? WHERE account_id = ? AND thread_id = ?",
                                    arguments: [kept, accountID, other])
                 }
