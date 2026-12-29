@@ -61,6 +61,13 @@ public protocol Strings: Sendable {
     var commandsButton: String { get }
     var sidebarButton: String { get }
     var treatAsLabel: String { get }
+    var openBundle: String { get }
+    var closeBundle: String { get }
+    var stopBundling: String { get }
+    var copyAddress: String { get }
+    var ruleFor: String { get }
+    func selectedCount(_ count: Int) -> String
+    func archiveAll(_ count: Int) -> String
     var treatAsFolder: String { get }
     var signIn: String { get }
     var cancel: String { get }

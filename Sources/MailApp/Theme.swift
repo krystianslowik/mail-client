@@ -33,6 +33,7 @@ enum Theme {
     static let swipeArchive = rgb(0x466B50)
     static let swipeTrash = rgb(0x9E4336)
     static let swipeSnooze = rgb(0x8A6416)
+    static let danger = dynamic(rgb(0x9E4336), rgb(0xE08A7C))
 
     static func tint(_ slot: Int) -> NSColor { accountTints[slot % accountTints.count] }
 

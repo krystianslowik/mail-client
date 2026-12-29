@@ -60,6 +60,13 @@ struct Polish: Strings {
     let commandsButton = "Polecenia (⌘K)"
     let sidebarButton = "Pasek boczny ([)"
     let treatAsLabel = "Traktuj jako etykietę"
+    let openBundle = "Rozwiń paczkę"
+    let closeBundle = "Zwiń paczkę"
+    let stopBundling = "Nie łącz tego nadawcy"
+    let copyAddress = "Kopiuj adres"
+    let ruleFor = "Nowa reguła dla etykiety…"
+    func selectedCount(_ count: Int) -> String { "Zaznaczone: \(count)" }
+    func archiveAll(_ count: Int) -> String { "Archiwizuj całość (\(count))" }
     let treatAsFolder = "Traktuj jako folder"
     let signIn = "Zaloguj"
     let cancel = "Anuluj"

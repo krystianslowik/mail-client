@@ -111,6 +111,14 @@ extension MailModel {
         onChange()
     }
 
+    /// A rule that files mail under this name; the owner says which mail.
+    public func newRule(filing name: String, as kind: LabelKind) {
+        editorProblem = nil
+        let action = RuleAction(kind == .folder ? .moveToFolder : .addLabel, name)
+        editor = .rules(Rule(name: name, conditions: [Condition(.fromDomain)], actions: [action]), trial: nil)
+        onChange()
+    }
+
     public func newSplit() {
         editorProblem = nil
         editor = .splits(Split(name: "", conditions: [Condition(.fromDomain)]))

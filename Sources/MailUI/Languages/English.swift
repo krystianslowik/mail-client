@@ -60,6 +60,13 @@ struct English: Strings {
     let commandsButton = "Commands (⌘K)"
     let sidebarButton = "Sidebar ([)"
     let treatAsLabel = "Treat as label"
+    let openBundle = "Open bundle"
+    let closeBundle = "Close bundle"
+    let stopBundling = "Stop bundling this sender"
+    let copyAddress = "Copy address"
+    let ruleFor = "New rule for this label…"
+    func selectedCount(_ count: Int) -> String { "\(count) selected" }
+    func archiveAll(_ count: Int) -> String { "Archive all \(count)" }
     let treatAsFolder = "Treat as folder"
     let signIn = "Sign in"
     let cancel = "Cancel"

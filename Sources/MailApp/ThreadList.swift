@@ -528,12 +528,14 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         view.setAccessibilityRole(.button)
         view.press = { [weak self] in self?.activate(row) }
         view.lift = nil
+        view.menuAsked = nil
         switch rows[row] {
         case .thread(let thread, let time, _, _):
             view.lift = { [weak self, weak view] point in
                 guard let self, let view else { return }
                 _ = self.onDrag(thread.key, view, point)
             }
+            view.menuAsked = { [weak self] in self?.model.showMenu(row: thread.key) }
             view.painter = painter(thread, time: time)
             view.setAccessibilityLabel(label(thread))
         case .status(let text), .empty(let text):
@@ -711,12 +713,21 @@ private final class RowView: NSView {
     var painter: ((NSRect) -> Void)?
     var press: () -> Void = {}
     var lift: ((NSPoint) -> Void)?
+    var menuAsked: (() -> Void)?
     private var down: NSPoint?
 
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) { painter?(bounds) }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
-    override func mouseDown(with event: NSEvent) { down = event.locationInWindow }
+    override func rightMouseDown(with event: NSEvent) { menuAsked?() }
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) {
+            down = nil
+            menuAsked?()
+        } else {
+            down = event.locationInWindow
+        }
+    }
     override func mouseDragged(with event: NSEvent) {
         let at = event.locationInWindow
         guard let start = down, let lift, hypot(at.x - start.x, at.y - start.y) >= 10 else { return }
@@ -724,7 +735,8 @@ private final class RowView: NSView {
         lift(start)
     }
     override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { press() }
+        if down != nil && bounds.contains(convert(event.locationInWindow, from: nil)) { press() }
+        down = nil
     }
     override func accessibilityPerformPress() -> Bool {
         press()

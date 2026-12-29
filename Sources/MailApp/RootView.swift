@@ -19,6 +19,7 @@ final class RootView: NSView {
     }
     let overlay: OverlayView
     let newMessage: ComposerView
+    private let contextMenu: ContextMenuView
     private let newMessageScrim = Canvas.drawing { bounds in
         Theme.scrim.setFill()
         bounds.fill(using: .sourceOver)
@@ -61,6 +62,7 @@ final class RootView: NSView {
         overlay = OverlayView(model: model)
         habit = HabitCard(model: model)
         newMessage = ComposerView(model: model, inline: false)
+        contextMenu = ContextMenuView(model: model)
         super.init(frame: .zero)
         // Copies and transforms need layers from the start.
         wantsLayer = true
@@ -87,6 +89,7 @@ final class RootView: NSView {
         addSubview(newMessageScrim)
         addSubview(newMessagePanel)
         addSubview(overlay)
+        addSubview(contextMenu)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -158,6 +161,8 @@ final class RootView: NSView {
         firstRun.update()
         newMessage.update()
         overlay.update()
+        contextMenu.frame = bounds
+        contextMenu.update()
         updateToast()
         updateHabit()
         needsDisplay = true
@@ -171,6 +176,7 @@ final class RootView: NSView {
         settings.update()
         editor.update()
         overlay.frame = bounds
+        contextMenu.frame = bounds
         updateHabit()
         onLayout()
     }

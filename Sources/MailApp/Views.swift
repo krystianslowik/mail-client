@@ -7,6 +7,10 @@ class Canvas: NSView {
     var painter: ((NSRect) -> Void)? { didSet { needsDisplay = true } }
     var action: (() -> Void)?
     var contextMenu: (() -> NSMenu?)?
+    /// The app's own menu; a right click or a click with ⌃.
+    var onRightClick: (() -> Void)?
+    /// Its release is not a click.
+    private var controlClick = false
     /// Places the children, for the few canvases that have any with a moving position.
     var onLayout: ((NSRect) -> Void)? { didSet { needsLayout = true } }
 
@@ -31,10 +35,17 @@ class Canvas: NSView {
     override func draw(_ dirtyRect: NSRect) { painter?(bounds) }
 
     override func mouseDown(with event: NSEvent) {
+        controlClick = event.modifierFlags.contains(.control) && onRightClick != nil
+        if controlClick { return onRightClick!() }
         if action == nil { super.mouseDown(with: event) }
     }
 
+    override func rightMouseDown(with event: NSEvent) {
+        if let onRightClick { onRightClick() } else { super.rightMouseDown(with: event) }
+    }
+
     override func mouseUp(with event: NSEvent) {
+        if controlClick { return controlClick = false }
         if let action, bounds.contains(convert(event.locationInWindow, from: nil)) {
             action()
         } else {

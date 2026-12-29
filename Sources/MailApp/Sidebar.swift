@@ -332,15 +332,8 @@ final class SidebarView: NSView {
             chevron.frame = NSRect(x: 0, y: 0, width: 32, height: CGFloat(Grid.row))
             view.addSubview(chevron)
         }
-        if case .named(let name)? = row.target {
-            let isFolder = model.names(.folder).contains { MailLabel.sameName($0, name) }
-            view.contextMenu = { [model] in
-                let menu = NSMenu()
-                menu.addItem(ClosureMenuItem(isFolder ? model.text.treatAsLabel : model.text.treatAsFolder) {
-                    model.setKind(name, isFolder ? .label : .folder)
-                })
-                return menu
-            }
+        if case .named? = row.target {
+            view.onRightClick = { [model] in model.showMenu(sidebar: row) }
         }
         return view
     }

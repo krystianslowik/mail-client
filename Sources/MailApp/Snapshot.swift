@@ -282,6 +282,13 @@ enum Snapshot {
         Scenario(name: "pl-bundles-small", size: NSSize(width: 760, height: 520),
                  setup: { DemoMail.bundles($0) }, language: .pl),
         Scenario(name: "bundle-offer") { DemoMail.bundles($0, bundle: false) },
+        Scenario(name: "menu-thread") { model in
+            if let key = model.threads.first?.key { model.showMenu(row: key) }
+        },
+        Scenario(name: "menu-selection-dark", dark: true) { model in
+            for thread in model.threads.prefix(3) { model.toggleMark(thread.key) }
+            if let key = model.threads.first?.key { model.showMenu(row: key) }
+        },
         Scenario(name: "first-run") { model in
             for account in model.accounts { model.accountRemoved(account.id) }
         },

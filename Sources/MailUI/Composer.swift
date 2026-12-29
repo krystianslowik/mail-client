@@ -90,10 +90,15 @@ extension MailModel {
     public func reply() { answer(.sender) }
     public func replyAll() { answer(.all) }
     public func forward() { answer(.forward) }
+    /// The same for one message of the thread rather than its last.
+    func reply(to id: String) { answer(.sender, to: id) }
+    func replyAll(to id: String) { answer(.all, to: id) }
+    func forward(_ id: String) { answer(.forward, to: id) }
 
-    private func answer(_ kind: ReplyKind) {
+    private func answer(_ kind: ReplyKind, to id: String? = nil) {
         guard let thread = current, marked.isEmpty,
-              let message = messages.last(where: { !$0.labelIDs.contains("DRAFT") }) else { return }
+              let message = messages.last(where: { !$0.labelIDs.contains("DRAFT") && (id == nil || $0.id == id) })
+        else { return }
         if kind != .forward, let existing = localDraft(of: thread.key) {
             // A scheduled answer is changed from its card, not by pressing reply.
             if existing.state == .queued {

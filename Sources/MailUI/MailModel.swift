@@ -127,6 +127,10 @@ public final class MailModel {
     public var text: any Strings { language.strings }
     public var reading: ReadingMode = .auto
     public internal(set) var panes = PaneWidths()
+    public internal(set) var menu: ContextMenu?
+    var menuActions: [Int: () -> Void] = [:]
+    var menuTargets: [ThreadKey] = []
+    var menuSerial = 0
     /// Settings cover the list and the thread while this is set.
     public internal(set) var settings: SettingsSection?
     /// The rules or splits editor, in place of the list and the thread.
@@ -1391,6 +1395,11 @@ public final class MailModel {
     /// Returns false when the key is not ours. While a text field is edited pass `typing`.
     @discardableResult
     public func handle(_ key: Key, command: Bool = false, shift: Bool = false, typing: Bool = false) -> Bool {
+        if menu != nil {
+            // A shortcut with ⌘ closes the menu and does its own work.
+            if !command { return menuKey(key) }
+            closeMenu()
+        }
         // While something is being written, mail keys do nothing.
         if composer != nil && overlay == nil {
             if command {

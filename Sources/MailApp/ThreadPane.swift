@@ -398,6 +398,7 @@ final class ThreadPaneView: NSView {
             Draw.text(second, in: NSRect(x: 44, y: 33, width: bounds.width - 44, height: 17),
                       font: Theme.font(expanded ? 12 : 13), color: Theme.ink2)
         }
+        header.onRightClick = { [model] in model.showMenu(message: message.id) }
         column.add(header, gap: gap)
         guard expanded else { return }
 
