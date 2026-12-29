@@ -98,6 +98,14 @@ struct English: Strings {
         "---------- Forwarded message ----------\nFrom: \(from)\nDate: \(date)\nSubject: \(subject)\nTo: \(to)"
     }
 
+    let unsubscribe = "Unsubscribe"
+    func unsubscribeQuestion(_ sender: String) -> String { "Unsubscribe from \(sender)?" }
+    func unsubscribeVia(_ target: String) -> String { "Through \(target)" }
+    let keepSubscription = "Cancel"
+    let unsubscribed = "Unsubscribe request sent"
+    let unsubscribeFailed = "Could not unsubscribe"
+    let showQuoted = "Show quoted text"
+    let hideQuoted = "Hide quoted text"
     let saveToDownloads = "Save to Downloads"
     let open = "Open"
     let downloadFailed = "Could not download the file"

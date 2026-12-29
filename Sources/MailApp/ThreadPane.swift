@@ -30,6 +30,10 @@ final class ThreadPaneView: NSView {
         var summary: Summary?
         var silent: Bool
         var summarizes: Bool
+        var pictures: Set<String>
+        var quotes: Set<String>
+        var offer: UnsubscribeOffer?
+        var asksUnsubscribe: Bool
     }
 
     let model: MailModel
@@ -43,6 +47,8 @@ final class ThreadPaneView: NSView {
     private var showImages: Set<String> = []
     /// Messages switched by hand to HTML (true) or text (false).
     private var chosenViews: [String: Bool] = [:]
+    /// Messages whose quoted history was asked for.
+    private var openQuotes: Set<String> = []
     private(set) var htmlViews: [String: HTMLView] = [:]
     var compact = false
     /// Too little room for key caps; the shortcuts are listed in ⌘K.
@@ -118,7 +124,9 @@ final class ThreadPaneView: NSView {
             writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages,
             review: model.currentReview, scheduled: model.scheduled, snoozed: model.mailbox == .snoozed,
             bin: model.bin, writingList: model.listsWriting,
-            icons: model.senderIcons, summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize)
+            icons: model.senderIcons, summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize,
+            pictures: model.picturesReady, quotes: openQuotes,
+            offer: model.unsubscribeOffer, asksUnsubscribe: model.asksUnsubscribe)
         let opening = composer.isHidden
         composer.update()
         // The message being answered stays in sight above the reply.
@@ -135,6 +143,7 @@ final class ThreadPaneView: NSView {
         if !sameThread {
             showImages = []
             chosenViews = [:]
+            openQuotes = []
             htmlViews = [:]
         }
         updateToolbar(thread)
@@ -265,6 +274,13 @@ final class ThreadPaneView: NSView {
         } else if let thread = state.thread {
             column.add(Paragraph.make(thread.subject.isEmpty ? model.text.noSubject : thread.subject, size: 20, weight: .semibold))
             column.add(Paragraph.make(model.threadMeta, size: 12, color: Theme.ink2), gap: 8)
+            if let offer = state.offer {
+                if state.asksUnsubscribe {
+                    column.add(unsubscribeCard(offer), gap: 8)
+                } else {
+                    column.add(unsubscribeRow(), gap: 8)
+                }
+            }
             if !state.labels.isEmpty { column.add(chips(state.labels, folders: state.folders), gap: 10) }
             if state.folders.count > 1 {
                 column.add(note(model.text.inManyFolders(state.folders.count)), gap: 10)
@@ -370,15 +386,22 @@ final class ThreadPaneView: NSView {
         if case .html = content, !HTMLView.isAvailable { content = .text(message.bodyText ?? "") }
         var isHTML = false
         if case .html = content { isHTML = true }
-        // Designed mail gets the full column width; written mail lines up under the name.
+        // Designed or written is decided by the whole mail, not by what is left of it.
         var designed = false
         if case .html(let html) = content { designed = MailPage.isDesigned(html) }
+        let unquoted = model.unquoted(content, of: message)
+        let quoteOpen = openQuotes.contains(message.id)
+        if let unquoted, !quoteOpen { content = unquoted }
+        // Designed mail gets the full column width; written mail lines up under the name.
+        var hidden: Set<String> = []
         body.insets = NSEdgeInsets(top: 2, left: designed ? 0 : 44, bottom: 20, right: 0)
         switch content {
         case .html(let html):
             let images = model.loadsImages || showImages.contains(message.id)
-            let cacheKey = "\(message.id)|\(images)"
-            let view = htmlViews[cacheKey] ?? HTMLView(html: html, images: images)
+            let page = model.withPictures(html, of: message, whole: message.bodyHTML)
+            hidden = page.hidden
+            let cacheKey = "\(message.id)|\(images)|\(model.picturesReady.contains(message.id))|\(quoteOpen)"
+            let view = htmlViews[cacheKey] ?? htmlView(page.html, designed: designed, images: images, replacing: message.id)
             view.onHeight = { [weak self] in
                 self?.scroller.column.needsLayout = true
                 self?.scroller.column.subviews.forEach { $0.needsLayout = true }
@@ -388,7 +411,7 @@ final class ThreadPaneView: NSView {
             view.onLink = onLink
             htmlViews[cacheKey] = view
             body.add(view)
-            if !images && html.range(of: "<img", options: .caseInsensitive) != nil {
+            if !images && MailPage.hasRemoteImages(html) {
                 body.add(imagesRow(message.id), gap: 10)
             }
         case .text(let text):
@@ -396,10 +419,11 @@ final class ThreadPaneView: NSView {
         case .loading:
             body.add(Paragraph.make(model.text.loadingBody, size: 13, color: Theme.ink2))
         }
+        if unquoted != nil { body.add(quoteSwitch(message.id, open: quoteOpen), gap: 8) }
         if !(message.bodyHTML ?? "").isEmpty && HTMLView.isAvailable {
             body.add(viewSwitch(message.id, toHTML: !isHTML), gap: 8)
         }
-        for attachment in message.attachments { body.add(chip(attachment, of: message.id), gap: 12) }
+        for attachment in message.attachments where !hidden.contains(attachment.partID) { body.add(chip(attachment, of: message.id), gap: 12) }
         if draft {
             let row = Fixed.make(28)
             let edit = Buttons.make(model.text.editDraft, symbol: "square.and.pencil") { [model] in
@@ -409,6 +433,17 @@ final class ThreadPaneView: NSView {
             body.add(row, gap: 12)
         }
         column.add(body)
+    }
+
+    /// A new view of a message; the ones it replaces are dropped.
+    private func htmlView(_ html: String, designed: Bool, images: Bool, replacing id: String) -> HTMLView {
+        let view = HTMLView(html: html, designed: designed, images: images)
+        for (key, old) in htmlViews where key.hasPrefix(id + "|") {
+            view.contentHeight = old.contentHeight
+            old.setNearScreen(false)
+            htmlViews[key] = nil
+        }
+        return view
     }
 
     private func answerRow(hasDraft: Bool) -> Fixed {
@@ -450,6 +485,39 @@ final class ThreadPaneView: NSView {
             Draw.text(title, in: bounds, font: Theme.font(11), color: Theme.ink2)
         }
         button.frame = NSRect(x: 0, y: 0, width: width, height: 18)
+        row.addSubview(button)
+        return row
+    }
+
+    /// Quiet until asked for.
+    private func unsubscribeRow() -> Fixed {
+        let row = Fixed.make(28)
+        row.addSubview(Buttons.make(model.text.unsubscribe, kind: .quiet) { [model] in model.askUnsubscribe() })
+        return row
+    }
+
+    private func unsubscribeCard(_ offer: UnsubscribeOffer) -> any Sizing {
+        let column = Column()
+        column.insets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
+        column.add(Paragraph.make(model.text.unsubscribeQuestion(offer.sender), size: 13, weight: .semibold))
+        column.add(Paragraph.make(model.text.unsubscribeVia(offer.target), size: 13, color: Theme.ink2), gap: 6)
+        column.add(Flow([
+            Buttons.make(model.text.unsubscribe) { [model] in model.confirmUnsubscribe() },
+            Buttons.make(model.text.keepSubscription, kind: .quiet) { [model] in model.cancelUnsubscribe() },
+        ]), gap: 12)
+        return Boxed(column)
+    }
+
+    private func quoteSwitch(_ id: String, open: Bool) -> Fixed {
+        let row = Fixed.make(18)
+        let button = Canvas(label: open ? model.text.hideQuoted : model.text.showQuoted, action: { [weak self] in
+            if open { self?.openQuotes.remove(id) } else { self?.openQuotes.insert(id) }
+            self?.update()
+        }) { bounds in
+            Draw.box(bounds, radius: 6, fill: Theme.f1)
+            Draw.text("…", in: bounds, font: Theme.font(12, .semibold), color: Theme.ink2, align: .center)
+        }
+        button.frame = NSRect(x: 0, y: 0, width: 30, height: 18)
         row.addSubview(button)
         return row
     }

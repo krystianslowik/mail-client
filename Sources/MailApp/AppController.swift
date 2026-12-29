@@ -19,6 +19,8 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     let window: MainWindow
     private let demo: Bool
     private let transport = URLSessionTransport()
+    /// For list links from strangers: no token, no cookies, no redirects.
+    private let bare = URLSessionTransport(followsRedirects: false)
     private let tokens = KeychainTokenStore()
     private let keys = KeychainTokenStore(service: "dev.slowik.mail-client.ai")
     private static let keyName = "anthropic"
@@ -335,6 +337,37 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
                     try Downloads.put(data, named: attachment.filename, save: save)
                 } catch {
                     if let self { model.reportProblem(model.text.downloadFailed) }
+                }
+            }
+        case .loadImages(let accountID, let messageID, let parts):
+            guard !demo else { return }
+            Task { [weak self] in
+                var data: [String: Data] = [:]
+                for part in parts {
+                    // One that fails stays a chip; no need to report it.
+                    data[part.partID] = try? await self?.engine(accountID).attachment(messageID, part)
+                }
+                self?.model.imagesLoaded(messageID, data)
+            }
+        case .checkUnsubscribe(let accountID, let messageID, let links):
+            guard !demo else { return }
+            Task { [weak self] in
+                do {
+                    guard let self else { return }
+                    let post = try await engine(accountID).unsubscribePost(messageID)
+                    model.leave(links, post: post, from: accountID)
+                } catch {
+                    self?.model.unsubscribed(false)
+                }
+            }
+        case .unsubscribe(let url):
+            guard !demo else { return }
+            Task { [weak self, bare] in
+                do {
+                    try await UnsubscribeLinks.oneClick(url, transport: bare)
+                    self?.model.unsubscribed(true)
+                } catch {
+                    self?.model.unsubscribed(false)
                 }
             }
         case .saveNotifications(let on):
