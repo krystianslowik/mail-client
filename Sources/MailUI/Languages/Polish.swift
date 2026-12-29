@@ -84,6 +84,8 @@ struct Polish: Strings {
     let subjectLabel = "Temat"
     let noRecipient = "Dodaj adresata"
     let tooLarge = "Załączniki do 25 MB"
+    let noFolders = "Nie można załączyć folderu"
+    let pastedImage = "obraz"
     let checkSent = "sprawdź Wysłane przed ponowieniem"
     let editDraft = "Edytuj szkic"
     let removeFile = "Usuń"
@@ -138,6 +140,9 @@ struct Polish: Strings {
     let defaultSender = "Nowe maile z konta"
     let currentAccount = "pierwsze konto"
     let signatureLabel = "Podpis"
+    let importSignature = "Pobierz z Gmaila"
+    let noGmailSignature = "W Gmailu nie ma podpisu"
+    let signatureFailed = "Nie udało się pobrać podpisu z Gmaila"
     let quoteSetting = "Cytuj poprzednią wiadomość"
     let remoteImagesLabel = "Zdalne obrazki"
     let block = "Blokuj"
@@ -409,6 +414,7 @@ struct Polish: Strings {
     func inManyFolders(_ count: Int) -> String { "Ten wątek jest w \(count) folderach naraz. Wybierz jeden (V)." }
     func syncFailed(_ account: String, _ error: String) -> String { "\(account): brak synchronizacji (\(error))" }
     func labelFailed(_ name: String, _ error: String) -> String { "Nie utworzyłem etykiety \(name): \(error)" }
+    func cannotRead(_ name: String) -> String { "Nie można odczytać \(name)" }
     func createFile(_ path: String) -> String { "Utwórz \(path) według README." }
     func dayMonth(_ day: Int, _ month: Int) -> String { "\(day) \(["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"][month - 1])" }
     func fullDate(_ day: Int, _ month: Int, _ year: Int) -> String { String(format: "%d.%02d.%d", day, month, year) }

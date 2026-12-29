@@ -18,6 +18,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundleShortVersionString</key><string>0.2</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>CFBundleURLTypes</key><array><dict>
+<key>CFBundleURLName</key><string>Email address</string>
+<key>CFBundleURLSchemes</key><array><string>mailto</string></array>
+</dict></array>
 </dict></plist>
 PLIST
 codesign --force -s - "$app"

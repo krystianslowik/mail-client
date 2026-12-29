@@ -65,7 +65,14 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         window.contentView = root
         window.delegate = self
         root.onLayout = { [weak self] in self?.placeWindowButtons() }
-        root.pane.onLink = { url in NSWorkspace.shared.open(url) }
+        root.pane.onLink = { [weak self] url in
+            guard url.scheme?.lowercased() == "mailto" else {
+                NSWorkspace.shared.open(url)
+                return
+            }
+            // Written from the account that received the mail.
+            self?.model.compose(link: url, account: self?.model.cursor?.accountID)
+        }
         model.onChange = { [weak self] in self?.render() }
         model.onEffect = { [weak self] in self?.perform($0) }
         model.background = { work, done in
@@ -165,6 +172,13 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         // Not under a sheet or an alert.
         guard NSApp.modalWindow == nil, window.attachedSheet == nil else { return false }
         return model.isEnabled(command) && (!closed || command.opensWindow)
+    }
+
+    /// Links the system handed to the app. Only the first mailto: opens a message.
+    func open(links: [URL]) {
+        guard let url = links.first(where: { $0.scheme?.lowercased() == "mailto" }) else { return }
+        showWindow()
+        model.compose(link: url)
     }
 
     // MARK: Window buttons
@@ -374,6 +388,17 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             if !demo {
                 UserDefaults.standard.set(on, forKey: "notifications")
                 if on { notifier.ask() }
+            }
+        case .importSignature(let accountID):
+            guard !demo, let email = model.accounts.first(where: { $0.id == accountID })?.email else { return }
+            Task { [weak self] in
+                do {
+                    guard let client = try self?.client(accountID) else { return }
+                    let html = try await client.signature(email)
+                    self?.model.importedSignature(accountID, html)
+                } catch {
+                    if let self { model.reportProblem(model.text.signatureFailed) }
+                }
             }
         case .importDraft(let accountID, let messageID):
             guard !demo else { return }

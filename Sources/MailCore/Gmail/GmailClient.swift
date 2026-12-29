@@ -95,6 +95,16 @@ public struct GmailClient: Sendable {
         return MailLabel(id: created.id, name: created.name, isSystem: false, kind: .label)
     }
 
+    /// The signature set in Gmail for this address, as HTML. `gmail.modify` covers reading it.
+    public func signature(_ email: String) async throws -> String {
+        struct SendAs: Decodable { var signature: String? }
+        guard let address = email.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else {
+            throw GmailError.badRequest(email)
+        }
+        let sendAs: SendAs = try await get("/settings/sendAs/\(address)")
+        return sendAs.signature ?? ""
+    }
+
     // MARK: Drafts
 
     struct DraftRef: Decodable, Sendable {

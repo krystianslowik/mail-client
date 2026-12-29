@@ -13,6 +13,8 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
         var recent = true
         var bodyInAttachment = false
         var date = 1_700_000_000
+        /// Extra MIME parts, as Gmail describes them.
+        var parts: [[String: Any]] = []
     }
 
     private let lock = NSLock()
@@ -183,6 +185,11 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
                     payload["body"] = m.bodyInAttachment
                         ? ["attachmentId": "body", "size": m.body.utf8.count]
                         : ["data": data, "size": m.body.utf8.count]
+                }
+                if !m.parts.isEmpty {
+                    let text: [String: Any] = ["mimeType": "text/html", "body": payload.removeValue(forKey: "body") ?? [:]]
+                    payload["mimeType"] = "multipart/related"
+                    payload["parts"] = [text] + m.parts
                 }
                 result["payload"] = payload
             }

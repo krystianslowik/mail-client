@@ -55,6 +55,8 @@ public enum Effect: Equatable, Sendable {
     case checkUnsubscribe(accountID: String, messageID: String, UnsubscribeLinks)
     /// POST to the list, then call `unsubscribed`.
     case unsubscribe(URL)
+    /// Read the signature set in Gmail, then call `importedSignature`.
+    case importSignature(accountID: String)
     /// Make the labels the rule names, apply it to these threads, then call `applied`.
     case applyRule(Rule, [ThreadKey])
     /// Ask the user for the model provider's key.
@@ -152,6 +154,9 @@ public final class MailModel {
         }
     }
     public internal(set) var composer: Composer?
+    var addressBook = AddressBook()
+    /// Grows when a signature arrives from outside its box, so the page shows it.
+    public internal(set) var signatureImports = 0
     /// How long a sent message can still be taken back.
     public var undoSeconds = 10
     public var notifications = true
@@ -1135,6 +1140,11 @@ public final class MailModel {
                 return true
             }
             if key == .escape {
+                // The list of addresses closes first, and only it.
+                if closeCompletion() {
+                    onChange()
+                    return true
+                }
                 closeComposer()
                 return true
             }

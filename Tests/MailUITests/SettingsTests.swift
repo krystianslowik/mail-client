@@ -81,3 +81,15 @@ struct FirstRunTests {
         #expect(h.model.login == .idle && h.effects.contains(.cancelLogin))
     }
 }
+
+@MainActor
+struct SignatureImportTests {
+    @Test func gmailSignatureBecomesPlainTextAndAnEmptyOneKeepsTheOld() throws {
+        let h = try Harness()
+        h.model.importedSignature("praca", "<div>Ala<br>Norwid</div>")
+        #expect(h.model.accounts.first { $0.id == "praca" }?.signature == "Ala\nNorwid")
+        h.model.importedSignature("praca", "")
+        #expect(h.model.accounts.first { $0.id == "praca" }?.signature == "Ala\nNorwid")
+        #expect(h.model.toast?.text == h.model.text.noGmailSignature)
+    }
+}

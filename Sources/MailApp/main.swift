@@ -6,6 +6,12 @@ import MailUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: AppController?
     private let arguments = CommandLine.arguments
+    /// Links that arrived before the window was there.
+    private var links: [URL] = []
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if let controller { controller.open(links: urls) } else { links += urls }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task {
@@ -34,6 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.controller = controller
                 MainMenu.build(controller)
                 controller.start()
+                controller.open(links: links)
+                links = []
                 NSApp.activate(ignoringOtherApps: true)
             } catch {
                 FileHandle.standardError.write(Data("\(error)\n".utf8))

@@ -84,6 +84,8 @@ struct English: Strings {
     let subjectLabel = "Subject"
     let noRecipient = "Add a recipient"
     let tooLarge = "Attachments are limited to 25 MB"
+    let noFolders = "Folders cannot be attached"
+    let pastedImage = "image"
     let checkSent = "check Sent before sending again"
     let editDraft = "Edit draft"
     let removeFile = "Remove"
@@ -138,6 +140,9 @@ struct English: Strings {
     let defaultSender = "New mail from"
     let currentAccount = "first account"
     let signatureLabel = "Signature"
+    let importSignature = "Import from Gmail"
+    let noGmailSignature = "No signature in Gmail"
+    let signatureFailed = "Could not read the Gmail signature"
     let quoteSetting = "Quote the previous message"
     let remoteImagesLabel = "Remote images"
     let block = "Block"
@@ -409,6 +414,7 @@ struct English: Strings {
     func inManyFolders(_ count: Int) -> String { "This thread is in \(count) folders. Pick one (V)." }
     func syncFailed(_ account: String, _ error: String) -> String { "\(account): sync failed (\(error))" }
     func labelFailed(_ name: String, _ error: String) -> String { "Could not create label \(name): \(error)" }
+    func cannotRead(_ name: String) -> String { "Could not read \(name)" }
     func createFile(_ path: String) -> String { "Create \(path) as described in the README." }
     func dayMonth(_ day: Int, _ month: Int) -> String { "\(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][month - 1]) \(day)" }
     func fullDate(_ day: Int, _ month: Int, _ year: Int) -> String { "\(dayMonth(day, month)), \(year)" }
