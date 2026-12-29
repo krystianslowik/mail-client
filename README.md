@@ -44,6 +44,10 @@ Konto Google Workspace może wymagać zgody administratora na aplikację.
 
 Bez podpisu Developer ID macOS może pytać o dostęp do Keychain po każdym przebudowaniu.
 
+## Ikony nadawców
+
+Dwie litery i kolor liczony z adresu; w widoku wszystkich kont kolor oznacza konto. Zaproszenia z kalendarza mają ikonę kalendarza. Ikony firm (Ustawienia, Czytanie; domyślnie wyłączone) idą przez icons.duckduckgo.com: usługa dostaje samą domenę główną nadawcy, nigdy domenę własnej firmy ani dostawców typu gmail.com.
+
 ## Gesty
 
 Przesunięcie wątku dwoma palcami w prawo archiwizuje, w lewo odkłada. Zmiana w Ustawieniach, Czytanie.

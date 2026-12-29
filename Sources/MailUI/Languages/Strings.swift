@@ -248,6 +248,8 @@ public protocol Strings: Sendable {
     var nothing: String { get }
     func markedRead(_ count: Int) -> String
     func markedUnread(_ count: Int) -> String
+    var senderIconsLabel: String { get }
+    var senderIconsNote: String { get }
     var rulesTitle: String { get }
     var splitsTitle: String { get }
     var newSplit: String { get }

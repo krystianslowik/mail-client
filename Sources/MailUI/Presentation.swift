@@ -88,8 +88,4 @@ extension MailModel {
         return thread.participants.map { $0 == ThreadSummary.me ? text.me : $0 }.joined(separator: ", ")
     }
 
-    /// Whose initial the row shows: the first person who is not the reader.
-    public func initial(_ thread: ThreadSummary) -> String {
-        String((thread.participants.first { $0 != ThreadSummary.me } ?? text.me).prefix(1)).uppercased()
-    }
 }

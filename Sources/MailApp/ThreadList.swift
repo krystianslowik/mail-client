@@ -115,7 +115,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
 
     private enum Row: Equatable {
         case status(String)
-        case thread(ThreadSummary, time: String, slot: Int)
+        case thread(ThreadSummary, time: String, face: Avatar)
         case empty(String)
         case more
     }
@@ -151,7 +151,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     private func updateRows() {
         var next: [Row] = []
         if let status = model.syncStatus { next.append(.status(status)) }
-        next += model.threads.map { .thread($0, time: model.time($0.date), slot: model.tint($0.accountID)) }
+        next += model.threads.map { .thread($0, time: model.time($0.date), face: model.avatar($0)) }
         if model.threads.isEmpty {
             next.append(.empty(model.emptyText))
         } else if model.threads.count >= model.limit {
@@ -195,8 +195,8 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         view.setAccessibilityRole(.button)
         view.press = { [weak self] in self?.activate(row) }
         switch rows[row] {
-        case .thread(let thread, let time, let slot):
-            view.painter = painter(thread, time: time, slot: slot)
+        case .thread(let thread, let time, _):
+            view.painter = painter(thread, time: time)
             view.setAccessibilityLabel("\(model.sender(thread)), \(thread.subject)")
         case .status(let text), .empty(let text):
             view.painter = { bounds in
@@ -254,8 +254,8 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         }
     }
 
-    private func painter(_ thread: ThreadSummary, time: String, slot: Int) -> (NSRect) -> Void {
-        let tint = Theme.tint(slot), who = model.sender(thread), initial = model.initial(thread)
+    private func painter(_ thread: ThreadSummary, time: String) -> (NSRect) -> Void {
+        let who = model.sender(thread), face = model.avatar(thread)
         return { [model] row in
             // Read at drawing time: the cursor moves without reloading the table.
             let current = thread.key == model.cursor, marked = model.marked.contains(thread.key)
@@ -270,11 +270,11 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
             if current || marked { Draw.box(bounds, radius: 14, fill: Theme.f1) }
             if thread.unread { Draw.box(NSRect(x: 8, y: 25, width: 6, height: 6), radius: 3, fill: Theme.ink) }
             let avatar = NSRect(x: 26, y: 12, width: 32, height: 32)
-            Draw.box(avatar, radius: 10, fill: marked ? Theme.main : tint)
             if marked {
+                Draw.box(avatar, radius: 10, fill: Theme.main)
                 Draw.symbol("checkmark", in: avatar, size: 13, color: Theme.onMain)
             } else {
-                Draw.text(initial, in: avatar, font: Theme.font(13, .semibold), color: .white, align: .center)
+                Draw.avatar(face, in: avatar)
             }
             let x: CGFloat = 70, right = bounds.width - 12
             let timeWidth = Draw.width(time, Theme.font(12))

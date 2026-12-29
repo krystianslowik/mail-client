@@ -68,6 +68,16 @@ final class RootView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// An icon arrived: what is drawn changes, the views do not.
+    func repaintAvatars() {
+        func repaint(_ view: NSView) {
+            view.needsDisplay = true
+            view.subviews.forEach(repaint)
+        }
+        repaint(list)
+        repaint(pane)
+    }
+
     private var background: (from: NSColor, to: NSColor) {
         Theme.background(model.scope.map(model.tint))
     }

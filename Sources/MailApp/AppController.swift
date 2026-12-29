@@ -86,6 +86,10 @@ final class AppController: NSObject, NSWindowDelegate {
         model.background({ try store.resortIfNeeded() }) { [weak model] _ in model?.reload() }
         if model.notifications && !model.accounts.isEmpty { notifier.ask() }
         model.setKey(apiKey() != nil)
+        if !demo, let data = try? AppPaths().database.deletingLastPathComponent() {
+            Icons.shared.store = IconStore(directory: data.appendingPathComponent("icons"), transport: transport)
+            Icons.shared.arrived = { [weak self] in self?.root.repaintAvatars() }
+        }
         workerSettings.value = workerSecret() ?? ""
         model.hasWorkerSecret = !workerSettings.value.isEmpty
         perform(.sync)

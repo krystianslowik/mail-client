@@ -134,6 +134,9 @@ public struct ThreadSummary: Sendable, Equatable {
     /// First names in order of appearance.
     public var participants: [String]
     public var labelIDs: Set<String>
+    /// The first sender who is not the reader, for the square beside the row.
+    public var peerName: String?
+    public var peerEmail: String?
 
     public init(accountID: String, threadID: String, subject: String, snippet: String, from: String, date: Date,
                 messageCount: Int, unread: Bool, participants: [String], labelIDs: Set<String>) {

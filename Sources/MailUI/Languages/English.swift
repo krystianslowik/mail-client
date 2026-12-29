@@ -249,6 +249,8 @@ struct English: Strings {
     let nothing = "Nothing"
     func markedRead(_ count: Int) -> String { count == 1 ? "Marked read" : "Marked read: \(count)" }
     func markedUnread(_ count: Int) -> String { count == 1 ? "Marked unread" : "Marked unread: \(count)" }
+    let senderIconsLabel = "Company icons"
+    let senderIconsNote = "DuckDuckGo learns the domains you get mail from"
     let rulesTitle = "Rules"
     let splitsTitle = "Splits"
     let newSplit = "New"

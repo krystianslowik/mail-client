@@ -89,6 +89,7 @@ enum Preferences {
         model.notifications = defaults.object(forKey: "notifications") as? Bool ?? true
         model.quoteReplies = defaults.object(forKey: "quoteReplies") as? Bool ?? true
         model.remoteImages = defaults.bool(forKey: "remoteImages")
+        model.senderIcons = defaults.bool(forKey: "senderIcons")
         model.undoSeconds = defaults.object(forKey: "undoSeconds") as? Int ?? 10
         model.afterArchive = AfterArchive(rawValue: defaults.string(forKey: "afterArchive") ?? "") ?? .next
         model.defaultSender = defaults.string(forKey: "defaultSender")
@@ -100,6 +101,7 @@ enum Preferences {
         let defaults = UserDefaults.standard
         defaults.set(model.quoteReplies, forKey: "quoteReplies")
         defaults.set(model.remoteImages, forKey: "remoteImages")
+        defaults.set(model.senderIcons, forKey: "senderIcons")
         defaults.set(model.undoSeconds, forKey: "undoSeconds")
         defaults.set(model.afterArchive.rawValue, forKey: "afterArchive")
         defaults.set(model.defaultSender, forKey: "defaultSender")

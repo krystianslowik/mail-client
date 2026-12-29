@@ -24,6 +24,7 @@ final class ThreadPaneView: NSView {
         var review: ReviewItem?
         var scheduled: Draft?
         var snoozed: Bool
+        var icons: Bool
         var summary: Summary?
         var silent: Bool
         var summarizes: Bool
@@ -103,7 +104,7 @@ final class ThreadPaneView: NSView {
             language: model.language, reading: model.reading, views: chosenViews,
             writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages,
             review: model.currentReview, scheduled: model.scheduled, snoozed: model.mailbox == .snoozed,
-            summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize)
+            icons: model.senderIcons, summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize)
         let opening = composer.isHidden
         composer.update()
         // The message being answered stays in sight above the reply.
@@ -270,9 +271,8 @@ final class ThreadPaneView: NSView {
 
     private func add(_ message: Message, expanded: Bool, to column: Column, thread: ThreadSummary, gap: CGFloat) {
         let name = model.senderName(message, accountID: thread.accountID)
-        let own = message.participants[.from]?.first.map { model.isOwn($0, thread.accountID) } ?? false
         let draft = message.labelIDs.contains("DRAFT")
-        let tint = own ? Theme.ownTint : Theme.tint(model.tint(thread.accountID))
+        let face = model.avatar(message, accountID: thread.accountID)
         let second = expanded ? model.recipients(message, accountID: thread.accountID) : message.snippet
         let time = model.time(message.date)
         let title = draft ? "\(name) · \(model.text.draft)" : name
@@ -280,8 +280,7 @@ final class ThreadPaneView: NSView {
             Theme.line.setFill()
             NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
             let avatar = NSRect(x: 0, y: 15, width: 32, height: 32)
-            Draw.box(avatar, radius: 10, fill: tint)
-            Draw.text(String(name.prefix(1)).uppercased(), in: avatar, font: Theme.font(13, .semibold), color: .white, align: .center)
+            Draw.avatar(face, in: avatar)
             let timeWidth = Draw.width(time, Theme.font(12))
             Draw.text(time, in: NSRect(x: bounds.width - timeWidth, y: 13, width: timeWidth, height: 18),
                       font: Theme.font(12), color: Theme.ink2)

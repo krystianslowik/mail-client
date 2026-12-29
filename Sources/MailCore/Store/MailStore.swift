@@ -546,18 +546,23 @@ public final class MailStore: Sendable {
                 return name.isEmpty ? r["email"] : name
             } ?? ""
             var participants: [String] = []
+            var peer: (name: String, email: String)?
             for p in try Row.fetchAll(senders, arguments: thread) {
                 let name: String = p["name"], email: String = p["email"]
+                if peer == nil && email != own[key.accountID] { peer = (name.isEmpty ? email : name, email) }
                 let short = email == own[key.accountID] ? ThreadSummary.me
                     : String((name.isEmpty ? email : name).split(separator: " ").first ?? "")
                 if !participants.contains(short) { participants.append(short) }
             }
             let labels = try String.fetchSet(labelIDs, arguments: thread)
             let latest: Double = row["latest"]
-            return ThreadSummary(accountID: key.accountID, threadID: key.threadID, subject: row["subject"],
+            var summary = ThreadSummary(accountID: key.accountID, threadID: key.threadID, subject: row["subject"],
                                  snippet: row["snippet"], from: from, date: Date(timeIntervalSince1970: latest),
                                  messageCount: row["total"], unread: labels.contains("UNREAD"),
                                  participants: participants, labelIDs: labels)
+            summary.peerName = peer?.name
+            summary.peerEmail = peer?.email
+            return summary
         }
     }
 

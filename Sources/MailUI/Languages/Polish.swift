@@ -249,6 +249,8 @@ struct Polish: Strings {
     let nothing = "Nic"
     func markedRead(_ count: Int) -> String { count == 1 ? "Oznaczono jako przeczytane" : "Oznaczono jako przeczytane: \(count)" }
     func markedUnread(_ count: Int) -> String { count == 1 ? "Oznaczono jako nieprzeczytane" : "Oznaczono jako nieprzeczytane: \(count)" }
+    let senderIconsLabel = "Ikony firm"
+    let senderIconsNote = "DuckDuckGo pozna domeny, z których dostajesz pocztę"
     let rulesTitle = "Reguły"
     let splitsTitle = "Splity"
     let newSplit = "Nowy"

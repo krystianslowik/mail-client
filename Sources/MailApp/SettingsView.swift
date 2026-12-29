@@ -79,7 +79,7 @@ final class SettingsView: NSView, FormHost {
         var all: [String] = ["\(model.hasKey)", "\(model.aiSpent)", "\(model.accounts.map(\.ai))",
                    "\(model.accounts.map(\.agent))", "\(model.agentServer)", "\(model.aiSettings)", "\(model.agentLog.map(\.date))",
                    "\(model.hasWorkerSecret)", "\(model.workerStatus)", "\(model.accounts.map(\.worker))",
-                   "\(model.notifications)", "\(model.quoteReplies)", "\(model.remoteImages)", model.afterArchive.rawValue, model.swipeRight.rawValue, model.swipeLeft.rawValue,
+                   "\(model.notifications)", "\(model.quoteReplies)", "\(model.remoteImages)", "\(model.senderIcons)", model.afterArchive.rawValue, model.swipeRight.rawValue, model.swipeLeft.rawValue,
                    "\(model.undoSeconds)", model.defaultSender ?? "", model.shownAccount?.id ?? ""]
         all += model.accounts.map { "\($0.id)|\($0.needsLogin)|\($0.color ?? -1)|\($0.symbol ?? -1)" }
         if section == .accounts { all.append(model.syncStatus ?? "") }
@@ -131,6 +131,10 @@ final class SettingsView: NSView, FormHost {
                 model.remoteImages = index == 1
                 model.savePreferences()
             }
+            let icons = Segmented.make([text.on, text.off], selected: model.senderIcons ? 0 : 1) { [model] index in
+                model.senderIcons = index == 0
+                model.savePreferences()
+            }
             let after = AfterArchive.allCases
             let next = Segmented.make([text.nextChoice, text.previousChoice, text.listChoice],
                                       selected: after.firstIndex(of: model.afterArchive) ?? 0) { [model] index in
@@ -138,7 +142,8 @@ final class SettingsView: NSView, FormHost {
                 model.savePreferences()
             }
             column.add(group([row(text.openMailAsLabel, sub: text.autoHint, control: picker),
-                              row(text.remoteImagesLabel, sub: text.imagesWarning, control: images)]))
+                              row(text.remoteImagesLabel, sub: text.imagesWarning, control: images),
+                              row(text.senderIconsLabel, sub: text.senderIconsNote, control: icons)]))
             column.add(group([row(text.afterArchiveLabel, control: next)]), gap: 16)
             let actions = SwipeAction.allCases, names = actions.map(model.name)
             let right = popUp(names, selected: actions.firstIndex(of: model.swipeRight) ?? 0,

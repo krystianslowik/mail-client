@@ -139,6 +139,8 @@ public final class MailModel {
     public var notifications = true
     public var quoteReplies = true
     public var remoteImages = false
+    /// Company icons beside senders. Off until asked for: it tells DuckDuckGo the domains.
+    public var senderIcons = false
     public var afterArchive = AfterArchive.next
     /// What dragging a row with two fingers does, each way.
     public var swipeRight = SwipeAction.archive
