@@ -282,7 +282,7 @@ final class RootView: NSView {
 
     /// Above the toast. Only its coming and going move.
     private func updateHabit() {
-        guard let offer = model.shownHabit else {
+        guard let offer = model.shownOffer else {
             if !habit.isHidden { dismiss(habit, by: CGVector(dx: 0, dy: 12), style: style(.toast)) }
             habit.isHidden = true
             return

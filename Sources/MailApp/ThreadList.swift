@@ -164,12 +164,21 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
             }
             guard case .thread(let thread, _, _, _) = rows[index],
                   let now = model.threads.first(where: { $0.key == thread.key }) else { continue }
-            let star = now.labelIDs.contains("STARRED") ? ", \(model.text.starredTitle)" : ""
-            let expected = "\(model.sender(now)), \(now.subject)\(star)"
+            let expected = label(now)
             let shown = (table.view(atColumn: 0, row: index, makeIfNecessary: false) as? RowView)?.accessibilityLabel()
             if shown != expected { problems.append("row \(index) shows \(shown ?? "nothing"), not \(expected)") }
         }
         return problems
+    }
+
+    private func label(_ thread: ThreadSummary) -> String {
+        if thread.key.isBundle {
+            let name = model.text.bundleRow(model.sender(thread), thread.messageCount, open: model.isBundleOpen(thread.key))
+            return "\(name), \(thread.subject)"
+        }
+        let star = thread.labelIDs.contains("STARRED") ? ", \(model.text.starredTitle)" : ""
+        let waits = model.followUpMark(thread.key).map { ", \($0)" } ?? ""
+        return "\(model.sender(thread)), \(thread.subject)\(star)\(waits)"
     }
 
     private func setUpTable() {
@@ -204,7 +213,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         }
         if model.threads.isEmpty {
             next.append(.empty(model.emptyText))
-        } else if model.threads.count - model.remoteAdded >= model.limit {
+        } else if model.hasMore {
             next.append(.more)
         }
         if let title = model.remoteSearchRow { next.append(.gmail(title)) }
@@ -381,9 +390,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
                 _ = self.onDrag(thread.key, view, point)
             }
             view.painter = painter(thread, time: time)
-            let star = thread.labelIDs.contains("STARRED") ? ", \(model.text.starredTitle)" : ""
-            let waits = model.followUpMark(thread.key).map { ", \($0)" } ?? ""
-            view.setAccessibilityLabel("\(model.sender(thread)), \(thread.subject)\(star)\(waits)")
+            view.setAccessibilityLabel(label(thread))
         case .status(let text), .empty(let text):
             view.painter = { bounds in
                 Draw.text(text, in: bounds.insetBy(dx: 20, dy: 0), font: Theme.font(12), color: Theme.ink2)
@@ -467,13 +474,17 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     private func painter(_ thread: ThreadSummary, time: String,
                          as state: (current: Bool, marked: Bool)? = nil) -> (NSRect) -> Void {
         let who = model.sender(thread), face = model.avatar(thread), mark = model.followUpMark(thread.key)
+        // A bundle points right when closed; its threads sit a step in.
+        let chevron = thread.key.isBundle
+            ? (model.isBundleOpen(thread.key) ? "chevron.down" : "chevron.right") : nil
+        let inset: CGFloat = model.isBundled(thread.key) ? 26 : 10
         return { [model, weak self] row in
             // Read at drawing time: the cursor moves without reloading the table.
             let current = state?.current ?? (thread.key == model.cursor)
             let marked = state?.marked ?? model.marked.contains(thread.key)
             // The row is the card, inset from the sides, and the gap under it.
-            let origin = NSPoint(x: 10, y: 0)
-            let bounds = NSRect(x: 0, y: 0, width: row.width - 20, height: 80)
+            let origin = NSPoint(x: inset, y: 0)
+            let bounds = NSRect(x: 0, y: 0, width: row.width - inset - 10, height: 80)
             NSGraphicsContext.saveGraphicsState()
             defer { NSGraphicsContext.restoreGraphicsState() }
             if state == nil, self?.carried.contains(thread.key) == true { NSGraphicsContext.current?.cgContext.setAlpha(0.35) }
@@ -491,6 +502,9 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
                 Draw.symbol("checkmark", in: avatar, size: 13, color: Theme.onMain)
             } else {
                 Draw.avatar(face, in: avatar)
+            }
+            if let chevron {
+                Draw.symbol(chevron, in: NSRect(x: 36, y: 50, width: 12, height: 18), size: 10, color: Theme.ink2)
             }
             let x: CGFloat = 70, right = bounds.width - 12
             let timeWidth = Draw.width(time, Theme.font(12))

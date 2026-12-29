@@ -339,6 +339,20 @@ struct Polish: Strings {
     let splitsTitle = "Splity"
     let newSplit = "Nowy"
     let newRule = "Nowa"
+    let expandBundle = "Rozwiń grupę"
+    let bundleSender = "Grupuj tego nadawcę"
+    let unbundleSender = "Nie grupuj tego nadawcy"
+    let cannotBundle = "Grupować można tylko pocztę automatyczną"
+    let bundleTitle = "Zgrupować?"
+    let bundleYes = "Grupuj"
+    let bundleHelp = "Spacja rozwija. E archiwizuje całość, U oznacza jako przeczytane."
+    func bundled(_ name: String) -> String { "Grupuję: \(name)" }
+    func unbundled(_ name: String) -> String { "Już nie grupuję: \(name)" }
+    func bundleOffer(_ name: String) -> String { "Pokazuj pocztę od \(name) w jednym wierszu" }
+    func bundleCount(_ count: Int) -> String { "Wątki: \(count)" }
+    func bundleRow(_ name: String, _ count: Int, open: Bool) -> String {
+        "\(name), grupa: \(count), \(open ? "rozwinięta" : "zwinięta")"
+    }
     let habitTitle = "Zrobić z tego regułę?"
     func habitFolder(_ who: String, _ name: String) -> String { "Od teraz przenosić pocztę od \(who) do \(name)" }
     func habitLabel(_ who: String, _ name: String) -> String { "Od teraz etykieta \(name) dla poczty od \(who)" }

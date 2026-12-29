@@ -228,6 +228,43 @@ public enum DemoMail {
         model.dismissToast()
     }
 
+    /// Repository and build mail for bundles: fictional, with a review request that stays out.
+    /// `bundle` turns both sources on; without it they are only offered.
+    @MainActor
+    public static func bundles(_ model: MailModel, bundle: Bool = true) {
+        let repo = "acme/web <web.acme.github.com>"
+        let mail: [(String, String, String, String, String)] = [
+            ("gh1", "Maria", "subscribed", repo, "[acme/web] Cache the avatar tiles (#418)"),
+            ("gh2", "Jonas", "push", repo, "[acme/web] Tidy the build script (#417)"),
+            ("gh3", "Maria", "state_change", repo, "[acme/web] Drop the old banner (#409)"),
+            ("gh4", "Lena", "subscribed", repo, "[acme/web] Dark mode for tables (#402)"),
+            ("gh5", "Jonas", "subscribed", repo, "[acme/web] Faster first paint (#398)"),
+            ("gh6", "Lena", "review_requested", repo, "[acme/web] New checkout form (#420)"),
+            ("ci1", "CI", "", "", "Build 812 passed"), ("ci2", "CI", "", "", "Build 811 failed"),
+            ("ci3", "CI", "", "", "Build 810 passed"), ("ci4", "CI", "", "", "Build 809 passed"),
+            ("ci5", "CI", "", "", "Build 808 passed"),
+        ]
+        for (index, (id, name, reason, list, subject)) in mail.enumerated() {
+            let github = !reason.isEmpty
+            try? model.store.save("praca", Message(
+                id: id, threadID: id, date: model.now().addingTimeInterval(Double(-index - 1) * 600),
+                subject: subject, snippet: subject, labelIDs: index < 3 ? ["INBOX", "UNREAD"] : ["INBOX"],
+                participants: [
+                    .from: [Address(name: name, email: github ? "notifications@github.com" : "builds@ci.example.org")],
+                    .to: [Address(email: "praca@example.com")],
+                    .cc: github ? [Address(email: "\(reason)@noreply.github.com")] : [],
+                ],
+                listID: list, listUnsubscribe: "<https://example.org/unsubscribe>", bodyText: subject))
+        }
+        if bundle {
+            var settings = BundleSettings()
+            settings.on = [BundleSource(id: "github:acme/web", name: "GitHub · acme/web"),
+                           BundleSource(id: "builds@ci.example.org", name: "CI")]
+            try? model.store.save(settings)
+        }
+        model.reload()
+    }
+
     /// A rule with a question, and a thread it could not decide.
     @MainActor
     public static func review(_ model: MailModel) {

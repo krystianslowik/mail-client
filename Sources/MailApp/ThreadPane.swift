@@ -5,6 +5,7 @@ import MailUI
 final class ThreadPaneView: NSView {
     private struct Signature: Equatable {
         var thread: ThreadSummary?
+        var bundle: ThreadSummary?
         var items: [ThreadItem]
         var images: Set<String>
         var problem: String?
@@ -125,7 +126,7 @@ final class ThreadPaneView: NSView {
         let next = Signature(
             thread: thread, items: model.threadItems, images: showImages, problem: model.problem,
             folders: thread.map(model.folders) ?? [], labels: thread.map(model.labelNames) ?? [],
-            marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset,
+            bundle: model.shownBundle, marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset,
             language: model.language, reading: model.reading, views: chosenViews,
             writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages,
             review: model.currentReview, scheduled: model.scheduled, followUp: model.currentFollowUp, snoozed: model.mailbox == .snoozed,
@@ -316,6 +317,10 @@ final class ThreadPaneView: NSView {
                 gap = 0
             }
             if !state.writing && !state.items.isEmpty { column.add(answerRow(hasDraft: state.hasDraft), gap: 4) }
+        } else if let bundle = state.bundle {
+            column.add(Paragraph.make(model.sender(bundle), size: 20, weight: .semibold))
+            column.add(Paragraph.make(model.text.bundleCount(bundle.messageCount), size: 12, color: Theme.ink2), gap: 8)
+            column.add(Paragraph.make(model.text.bundleHelp, size: 13, color: Theme.ink2), gap: 16)
         } else {
             column.add(Paragraph.make(model.emptyText, size: 24, weight: .semibold), gap: 120)
             if let problem = state.problem { column.add(note(problem), gap: 10) }

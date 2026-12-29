@@ -484,6 +484,19 @@ public protocol Strings: Sendable {
     func guests(_ names: String, more: Int) -> String
     func repeats(_ rule: Recurrence) -> String
 
+    var expandBundle: String { get }
+    var bundleSender: String { get }
+    var unbundleSender: String { get }
+    var cannotBundle: String { get }
+    var bundleTitle: String { get }
+    var bundleYes: String { get }
+    var bundleHelp: String { get }
+    func bundled(_ name: String) -> String
+    func unbundled(_ name: String) -> String
+    func bundleOffer(_ name: String) -> String
+    func bundleCount(_ count: Int) -> String
+    func bundleRow(_ name: String, _ count: Int, open: Bool) -> String
+
     func nothingIn(_ title: String) -> String
     func to(_ names: String) -> String
     func cc(_ names: String) -> String

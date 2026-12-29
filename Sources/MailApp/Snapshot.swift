@@ -274,6 +274,14 @@ enum Snapshot {
             DemoMail.review(model)
             model.showSettings(.ai)
         },
+        Scenario(name: "bundles") { DemoMail.bundles($0) },
+        Scenario(name: "bundles-open-dark", dark: true) { model in
+            DemoMail.bundles(model)
+            if let row = model.threads.first(where: { $0.key.isBundle }) { model.open(row.key) }
+        },
+        Scenario(name: "pl-bundles-small", size: NSSize(width: 760, height: 520),
+                 setup: { DemoMail.bundles($0) }, language: .pl),
+        Scenario(name: "bundle-offer") { DemoMail.bundles($0, bundle: false) },
         Scenario(name: "first-run") { model in
             for account in model.accounts { model.accountRemoved(account.id) }
         },
