@@ -39,6 +39,9 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     private var monitor: Any?
     private var timer: Task<Void, Never>?
     private var loginTask: Task<Void, Never>?
+    /// The consent for photos in the browser; apart from the sign-in.
+    private var photoTask: Task<Void, Never>?
+    private var photoAsking: String?
 
     var onLanguage: () -> Void = {}
     private let notifier = Notifier.shared
@@ -112,6 +115,10 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         if !demo, let data = try? AppPaths().database.deletingLastPathComponent() {
             Icons.shared.store = IconStore(directory: data.appendingPathComponent("icons"), transport: transport)
             Icons.shared.arrived = { [weak self] in self?.root.repaintAvatars() }
+            let photos = PhotoStore(directory: data.appendingPathComponent("photos"), api: transport, images: bare,
+                                    tokens: KeychainTokenStore(service: PhotoStore.keychainService))
+            Icons.shared.photos = photos
+            for account in model.accounts where photos.isOn(account.id) { model.setPhotos(account.id, .on) }
         }
         workerSettings.value = workerSecret() ?? ""
         model.hasWorkerSecret = !workerSettings.value.isEmpty
@@ -340,11 +347,16 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             if !demo { UserDefaults.standard.set(mode.rawValue, forKey: "reading") }
         case .createLabel(let name, let kind, let accountIDs, let apply):
             createLabel(name: name, kind: kind, accountIDs: accountIDs, apply: apply)
+        case .enablePhotos(let accountID):
+            enablePhotos(accountID)
+        case .disablePhotos(let accountID):
+            forgetPhotos(accountID)
         case .removeAccount(let id):
             engines[id] = nil
             if !demo {
                 do { try tokens.delete(id) } catch { return model.reportProblem("\(error)") }
             }
+            forgetPhotos(id)
             model.accountRemoved(id)
         case .rebuild:
             perform(.sync)
@@ -777,6 +789,7 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
                     self?.model.reportProblem(nil)
                     self?.model.setSyncProgress(account.id, nil)
                     self?.askModel(account.id)
+                    self?.refreshPhotos(account.id)
                 } catch AuthError.reauthorizationRequired {
                     self?.model.setSyncProgress(account.id, nil)
                     self?.model.reload()
@@ -873,6 +886,64 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         if !model.accounts.isEmpty || model.settings != nil {
             alert(model.text.loginFailed, reason)
             model.setLogin(.idle)
+        }
+    }
+
+    // MARK: Colleague photos
+
+    private func enablePhotos(_ id: String) {
+        // One consent at a time: the one left behind goes back to off.
+        if let other = photoAsking, other != id { model.setPhotos(other, .off) }
+        photoTask?.cancel()
+        photoAsking = nil
+        guard !demo, let store = Icons.shared.photos, let oauth = try? self.oauth(),
+              let email = model.accounts.first(where: { $0.id == id })?.email else { return model.setPhotos(id, .off) }
+        photoAsking = id
+        let done = model.text.loginDone
+        photoTask = Task { [weak self] in
+            var state = PhotoState.on
+            do {
+                let listener = try LoopbackListener()
+                let attempt = oauth.directoryRequest(redirectURI: listener.redirectURI, loginHint: email)
+                NSWorkspace.shared.open(attempt.url)
+                let waiting = Task.detached { try listener.waitForRedirect(done: done) }
+                let query = try await withTaskCancellationHandler { try await waiting.value } onCancel: { waiting.cancel() }
+                try await store.enable(id, oauth: oauth, redirect: query, for: attempt)
+            } catch {
+                // The listener gave up waiting, or Google said why.
+                state = .failed(error as? PhotoProblem ?? .refused)
+            }
+            guard !Task.isCancelled, let self else { return }
+            photoAsking = nil
+            Icons.shared.forgetPhotos()
+            model.setPhotos(id, state)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    private func forgetPhotos(_ id: String) {
+        if photoAsking == id {
+            photoTask?.cancel()
+            photoAsking = nil
+        }
+        guard !demo, let store = Icons.shared.photos else { return }
+        Task { [weak self] in
+            do { try await store.remove(id) } catch { self?.model.reportProblem("\(error)") }
+            Icons.shared.forgetPhotos()
+        }
+    }
+
+    private func refreshPhotos(_ id: String) {
+        guard model.photos[id] == .on, let store = Icons.shared.photos, let oauth = try? self.oauth() else { return }
+        Task { [weak self] in
+            let result = await store.refresh(id, oauth: oauth)
+            // Turned off while it was asking.
+            guard let self, model.photos[id] == .on else { return }
+            switch result {
+            case .unchanged: break
+            case .updated: Icons.shared.forgetPhotos()
+            case .failed(let problem): model.setPhotos(id, .failed(problem))
+            }
         }
     }
 

@@ -282,6 +282,13 @@ public protocol Strings: Sendable {
     func markedUnread(_ count: Int) -> String
     var senderIconsLabel: String { get }
     var senderIconsNote: String { get }
+    var photosLabel: String { get }
+    var photosNote: String { get }
+    var photosAsking: String { get }
+    var photosShown: String { get }
+    var turnOn: String { get }
+    var turnOff: String { get }
+    func photoProblem(_ problem: PhotoProblem) -> String
     var rulesTitle: String { get }
     var splitsTitle: String { get }
     var newSplit: String { get }

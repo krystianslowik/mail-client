@@ -51,3 +51,24 @@ struct AvatarTests {
         #expect(model.threads.allSatisfy { model.avatar($0).domain == nil })
     }
 }
+
+extension AvatarTests {
+    @MainActor
+    @Test func aPhotoIsForAnAccountThatTurnedItOn() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let model = MailModel(store: try DemoMail.store(now: now), now: { now })
+        model.reload()
+        var effects: [Effect] = []
+        model.onEffect = { effects.append($0) }
+        #expect(model.threads.allSatisfy { model.avatar($0).photo == nil })
+        let thread = try #require(model.threads.first { $0.peerEmail != nil })
+        model.togglePhotos(thread.accountID)
+        #expect(effects == [.enablePhotos(accountID: thread.accountID)])
+        #expect(model.photos[thread.accountID] == .asking)
+        model.setPhotos(thread.accountID, .on)
+        #expect(model.avatar(thread).photo?.email == thread.peerEmail?.lowercased())
+        model.togglePhotos(thread.accountID)
+        #expect(effects.last == .disablePhotos(accountID: thread.accountID))
+        #expect(model.avatar(thread).photo == nil)
+    }
+}

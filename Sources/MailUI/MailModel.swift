@@ -34,6 +34,10 @@ public enum Effect: Equatable, Sendable {
     /// Create the label in Gmail for these accounts, then call `apply(name:)`.
     case createLabel(name: String, kind: LabelKind, accountIDs: [String], apply: Bool = true)
     case removeAccount(String)
+    /// Ask for the directory permission, then call `setPhotos`.
+    case enablePhotos(accountID: String)
+    /// Forget the permission and the pictures.
+    case disablePhotos(accountID: String)
     case rebuild
     case revealData
     case savePreferences
@@ -170,6 +174,8 @@ public final class MailModel {
     public var remoteImages = false
     /// Company icons beside senders. Off until asked for: it tells DuckDuckGo the domains.
     public var senderIcons = false
+    /// Colleague photos by account; absent means off.
+    public internal(set) var photos: [String: PhotoState] = [:]
     public var afterArchive = AfterArchive.next
     /// What dragging a row with two fingers does, each way.
     public var swipeRight = SwipeAction.archive

@@ -62,7 +62,24 @@ extension SettingsView {
         }
         let remove = Buttons.make(text.removeAccount) { [weak self] in self?.confirmRemoval(account) }
         return [row(text.nameOnRail, control: name), row(text.colorLabel, control: colors),
-                row(text.symbolLabel, control: symbols), row(text.removeFromMac, sub: text.gmailUnchanged, control: remove)]
+                row(text.symbolLabel, control: symbols), photosRow(account),
+                row(text.removeFromMac, sub: text.gmailUnchanged, control: remove)]
+    }
+
+    private func photosRow(_ account: Account) -> Fixed {
+        let text = model.text, state = model.photos[account.id] ?? .off
+        let note = switch state {
+        case .off: text.photosNote
+        case .asking: text.photosAsking
+        case .on: text.photosShown
+        case .failed(let problem): text.photoProblem(problem)
+        }
+        let title = switch state {
+        case .off, .failed: text.turnOn
+        case .asking: text.cancel
+        case .on: text.turnOff
+        }
+        return row(text.photosLabel, sub: note, control: Buttons.make(title) { [model] in model.togglePhotos(account.id) })
     }
 
     private func confirmRemoval(_ account: Account) {

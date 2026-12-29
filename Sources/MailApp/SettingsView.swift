@@ -81,6 +81,7 @@ final class SettingsView: NSView, FormHost {
                    "\(model.hasWorkerSecret)", "\(model.workerStatus)", "\(model.accounts.map(\.worker))",
                    "\(model.notifications)", "\(model.dockBadge)", "\(model.quoteReplies)", "\(model.remoteImages)", "\(model.senderIcons)", model.afterArchive.rawValue, model.swipeRight.rawValue, model.swipeLeft.rawValue,
                    "\(model.undoSeconds)", "\(model.signatureImports)", model.defaultSender ?? "", model.shownAccount?.id ?? ""]
+        all += model.accounts.map { "\(model.photos[$0.id] ?? .off)" }
         all += model.accounts.map { "\($0.id)|\($0.needsLogin)|\($0.color ?? -1)|\($0.symbol ?? -1)" }
         if section == .accounts { all.append(model.syncStatus ?? "") }
         if section == .labels { all += model.namedLabels.map { "\($0.name)|\($0.kind.rawValue)|\($0.accountIDs.count)" } }
