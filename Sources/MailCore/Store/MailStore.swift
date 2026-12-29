@@ -615,8 +615,14 @@ public final class MailStore: Sendable {
         for row in try Row.fetchAll(db, sql: "SELECT id, lower(email) FROM account") { own[row[0]] = row[1] }
         return try threads.compactMap { thread in
             let key = ThreadKey(thread["account_id"], thread["thread_id"])
+            // From the thread's messages: starting at the label would walk the whole bin for each row.
             let ids = try String.fetchAll(db, sql: """
-                SELECT m.id \(messages) AND m.account_id = ?2 AND m.thread_id = ?3 ORDER BY m.date, m.id
+                SELECT m.id FROM message m WHERE m.account_id = ?2 AND m.thread_id = ?3
+                  AND EXISTS (SELECT 1 FROM effective_label z WHERE z.account_id = m.account_id
+                    AND z.message_id = m.id AND z.label_id = ?1)
+                  AND NOT EXISTS (SELECT 1 FROM effective_label o WHERE o.account_id = m.account_id
+                    AND o.message_id = m.id AND (o.label_id = 'DRAFT' OR (?1 = 'SPAM' AND o.label_id = 'TRASH')))
+                ORDER BY m.date, m.id
                 """, arguments: [label, key.accountID, key.threadID])
             let all = try ids.compactMap { try message(db, key.accountID, $0, bodies: false) }
             guard let last = all.last else { return nil }

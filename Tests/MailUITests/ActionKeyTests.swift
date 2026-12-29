@@ -48,6 +48,32 @@ struct ActionKeyTests {
         #expect(!model.handle(.character("a"), command: true, typing: true))
     }
 
+    @Test func unreadBeforeTheSecondPassedCancelsTheMark() throws {
+        let key = try #require(model.threads.first { $0.unread }?.key)
+        model.open(key)
+        model.handle(.character("u"))
+        model.markOpenRead(key)
+        #expect(model.current?.unread == true && model.toast?.canUndo == false)
+        model.handle(.character("u"))
+        #expect(model.current?.unread == false)
+    }
+
+    @Test func spamDoesNotComeBackWhenItsSnoozeIsDue() throws {
+        let store = try MailStore()
+        try store.addAccount(id: "me", email: "me@example.com")
+        let key = ThreadKey("me", "t")
+        for (id, labels) in [("m1", ["INBOX"]), ("m2", ["SENT", "INBOX"])] {
+            try store.save("me", Message(id: id, threadID: "t", date: Date(timeIntervalSince1970: 1), labelIDs: Set(labels)))
+        }
+        let model = MailModel(store: store, now: { Date(timeIntervalSince1970: 1000) })
+        model.reload()
+        model.snooze(until: Date(timeIntervalSince1970: 2000))
+        model.go(to: .snoozed)
+        model.handle(.character("!"))
+        try store.wakeSnoozed("me", now: Date(timeIntervalSince1970: 3000))
+        #expect(try store.threads(.inbox).isEmpty && store.threads(.spam).map(\.threadID) == [key.threadID])
+    }
+
     @Test func markingTheOpenThreadUnreadStaysSo() {
         let key = model.threads[0].key
         model.open(key)

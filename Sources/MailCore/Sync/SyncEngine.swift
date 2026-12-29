@@ -132,6 +132,8 @@ public actor SyncEngine {
             await handOver()
             let fresh = try await pull()
             try await applyRules(then: fresh)
+            // After the new mail is announced: a large or failing listing must not hold that up.
+            try await listBins()
             try store.setNeedsLogin(accountID, false)
         } catch AuthError.reauthorizationRequired {
             try store.setNeedsLogin(accountID, true)
@@ -188,9 +190,7 @@ public actor SyncEngine {
         let state = try store.syncState(accountID)
         if let history = state.historyID, state.fullSync == nil {
             do {
-                let fresh = try await incremental(since: history)
-                try await listBins()
-                return fresh
+                return try await incremental(since: history)
             } catch GmailError.historyExpired {
                 // The cursor expired. This is a normal path, not a failure.
                 try store.markArrivalsSince(accountID)

@@ -141,9 +141,7 @@ extension MailModel {
     public func bringBack() {
         perform({ self.text.movedToInbox($0) }) { keys in
             try store.unsnooze(keys)
-            return try keys.flatMap {
-                try store.apply($0.accountID, messageIDs: store.messageIDs($0), add: ["INBOX"], source: .user)
-            }
+            return try actions.toInbox(keys)
         }
     }
 

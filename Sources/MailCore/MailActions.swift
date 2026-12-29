@@ -64,10 +64,19 @@ public struct MailActions: Sendable {
         }
     }
 
+    /// One's own messages are not spam, but they leave the inbox with the rest.
     public func markSpam(_ threads: [ThreadKey]) throws -> [LabelChange] {
         try edit(threads) { messages in
-            messages.filter { $0.labels.isDisjoint(with: ["DRAFT", "SENT", "TRASH", "SPAM"]) }
-                .map { ($0.id, ["SPAM"], ["INBOX"]) }
+            let live = messages.filter { $0.labels.isDisjoint(with: ["DRAFT", "TRASH", "SPAM"]) }
+            guard live.contains(where: { !$0.labels.contains("SENT") }) else { return [] }
+            return live.map { ($0.id, $0.labels.contains("SENT") ? [] : ["SPAM"], ["INBOX"]) }
+        }
+    }
+
+    public func toInbox(_ threads: [ThreadKey]) throws -> [LabelChange] {
+        try edit(threads) { messages in
+            messages.filter { $0.labels.isDisjoint(with: Self.binLabels.union(["DRAFT"])) }
+                .map { ($0.id, ["INBOX"], []) }
         }
     }
 

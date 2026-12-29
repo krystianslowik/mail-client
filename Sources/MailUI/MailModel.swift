@@ -194,6 +194,8 @@ public final class MailModel {
     private var lastSnoozes: [ThreadKey: Date] = [:]
     /// Marked unread while open: the pending mark as read must not take that back.
     private var keptUnread: Set<ThreadKey> = []
+    /// The open thread that is about to be marked as read. For the reader it already is.
+    private var pendingRead: ThreadKey?
     /// What is wrong with the rule or split being saved.
     public internal(set) var editorProblem: String?
     private var cursorBeforeAction: ThreadKey?
@@ -310,6 +312,7 @@ public final class MailModel {
 
     private func setCursor(_ key: ThreadKey?) {
         if key != cursor {
+            pendingRead = nil
             // A reply belongs to its thread; what was typed is already saved.
             if composer?.inline == true { composer = nil }
             expanded = [:]
@@ -360,7 +363,7 @@ public final class MailModel {
         setCursor(key)
         threadInFront = true
         if byUser { keptUnread.remove(key) }
-        if byUser, current?.unread == true { onEffect(.markReadLater(key)) }
+        if byUser, current?.unread == true { markReadSoon(key) }
         // Looking at a scheduled message must not take back its sending.
         if byUser, bin == nil, scheduled == nil,
            let draft = localDraft(of: key) ?? drafts.first(where: { "draft:\($0.id)" == key.threadID }) {
@@ -379,13 +382,19 @@ public final class MailModel {
         let next = min(max(index + delta, 0), threads.count - 1)
         setCursor(threads[next].key)
         keptUnread.remove(threads[next].key)
-        if current?.unread == true, let cursor { onEffect(.markReadLater(cursor)) }
+        if current?.unread == true, let cursor { markReadSoon(cursor) }
         onChange()
+    }
+
+    private func markReadSoon(_ key: ThreadKey) {
+        pendingRead = key
+        onEffect(.markReadLater(key))
     }
 
     /// The one second after opening has passed.
     public func markOpenRead(_ key: ThreadKey) {
         guard key == cursor, marked.isEmpty, !keptUnread.contains(key) else { return }
+        pendingRead = nil
         attempt {
             if try !actions.markRead([key]).isEmpty { onEffect(.sync) }
         }
@@ -674,24 +683,26 @@ public final class MailModel {
     public func trash() {
         if bin == .trash { return restore() }
         guard !listsWriting else { return }
-        leaving {
-            let keys = targets, due = snoozes.filter { keys.contains($0.key) }
-            guard perform({ self.text.trashed($0) }, { try actions.trash($0) }) else { return false }
-            // Thrown away is not put away: the time goes with it.
-            if !due.isEmpty {
-                attempt { try store.unsnooze(Array(due.keys)) }
-                lastSnoozes = due
-                reload()
-            }
-            return true
+        leaving { thrownAway({ self.text.trashed($0) }) { try actions.trash($0) } }
+    }
+
+    /// Thrown away is not put away: the time of a snooze goes with the thread.
+    private func thrownAway(_ text: (Int) -> String, _ work: ([ThreadKey]) throws -> [LabelChange]) -> Bool {
+        let keys = targets, due = snoozes.filter { keys.contains($0.key) }
+        guard perform(text, work) else { return false }
+        if !due.isEmpty {
+            attempt { try store.unsnooze(Array(due.keys)) }
+            lastSnoozes = due
+            reload()
         }
+        return true
     }
 
     /// In spam the same key says it is not.
     public func reportSpam() {
         if bin == .spam { return restore() }
         guard bin == nil, !listsWriting else { return }
-        leaving { perform({ self.text.reportedSpam($0) }) { try actions.markSpam($0) } }
+        leaving { thrownAway({ self.text.reportedSpam($0) }) { try actions.markSpam($0) } }
     }
 
     public func restore() {
@@ -709,7 +720,10 @@ public final class MailModel {
         return !rows.isEmpty && rows.allSatisfy { $0.labelIDs.contains("STARRED") }
     }
 
-    public var targetsUnread: Bool { targetRows.contains { $0.unread } }
+    public var targetsUnread: Bool {
+        if marked.isEmpty && pendingRead != nil && pendingRead == cursor { return false }
+        return targetRows.contains { $0.unread }
+    }
 
     public func toggleStar() {
         guard bin == nil, !listsWriting else { return }
@@ -784,11 +798,20 @@ public final class MailModel {
     }
 
     private func setRead(_ read: Bool) {
-        if !read { keptUnread.formUnion(targets) }
+        let count = targets.count, stillUnread = !read && targetRows.contains { $0.unread }
+        if !read {
+            keptUnread.formUnion(targets)
+            pendingRead = nil
+        }
         let binned = bin != nil
-        perform({ read ? self.text.markedRead($0) : self.text.markedUnread($0) }) { keys in
+        let changed = perform({ read ? self.text.markedRead($0) : self.text.markedUnread($0) }) { keys in
             if read { return try actions.markRead(keys) }
             return try actions.markUnread(keys, binned: binned)
+        }
+        // Nothing to change when it was not read yet; the key still did something.
+        if !changed && stillUnread {
+            toast = Toast(text: text.markedUnread(count), canUndo: false)
+            onChange()
         }
     }
 

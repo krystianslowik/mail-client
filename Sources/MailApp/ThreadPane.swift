@@ -132,18 +132,25 @@ final class ThreadPaneView: NSView {
         needsLayout = true
     }
 
-    /// Key hints go first when the buttons do not fit side by side.
+    /// Key hints go first when the buttons do not fit side by side, then the words.
     private func updateToolbar(_ thread: ThreadSummary?) {
+        func overflows() -> Bool {
+            (toolbarLeft + toolbarRight).reduce(leadingInset + 32) { $0 + $1.frame.width + 6 } > bounds.width
+        }
         buildToolbar(thread, keys: !narrow)
-        let needed = (toolbarLeft + toolbarRight).reduce(leadingInset + 32) { $0 + $1.frame.width + 6 }
-        if !narrow && needed > bounds.width { buildToolbar(thread, keys: false) }
+        if !narrow && overflows() { buildToolbar(thread, keys: false) }
+        if overflows() { buildToolbar(thread, keys: false, words: false) }
     }
 
-    private func buildToolbar(_ thread: ThreadSummary?, keys: Bool) {
+    private func buildToolbar(_ thread: ThreadSummary?, keys: Bool, words: Bool = true) {
         (toolbarLeft + toolbarRight).forEach { $0.removeFromSuperview() }
         toolbarLeft = []
         toolbarRight = []
         guard thread != nil else { return }
+        func button(_ title: String, key: String? = nil, symbol: String, action: @escaping () -> Void) -> Fixed {
+            words ? Buttons.make(title, key: keys ? key : nil, symbol: symbol, action: action)
+                : Buttons.icon(symbol, label: title, action: action)
+        }
         if compact && model.marked.isEmpty {
             toolbarLeft.append(Buttons.make(model.text.list, key: keys ? "Esc" : nil, symbol: "chevron.left", kind: .quiet) { [model] in
                 model.back()
@@ -151,11 +158,11 @@ final class ThreadPaneView: NSView {
         }
         if let bin = model.bin {
             let title = bin == .spam ? model.text.notSpam : model.text.restore
-            toolbarLeft.append(Buttons.make(title, key: keys ? "E" : nil, symbol: "tray.and.arrow.down") { [model] in
+            toolbarLeft.append(button(title, key: "E", symbol: "tray.and.arrow.down") { [model] in
                 model.restore()
             })
             if bin == .spam {
-                toolbarLeft.append(Buttons.make(model.text.trashAction, key: keys ? "#" : nil, symbol: "trash") { [model] in
+                toolbarLeft.append(button(model.text.trashAction, key: "#", symbol: "trash") { [model] in
                     model.trash()
                 })
             }
@@ -170,18 +177,18 @@ final class ThreadPaneView: NSView {
             (toolbarLeft + toolbarRight).forEach { toolbar.addSubview($0) }
             return
         }
-        toolbarLeft.append(Buttons.make(model.text.archive, key: keys ? "E" : nil, symbol: "archivebox") { [model] in
+        toolbarLeft.append(button(model.text.archive, key: "E", symbol: "archivebox") { [model] in
             model.archive()
         })
         if model.mailbox == .snoozed {
-            toolbarLeft.append(Buttons.make(model.text.bringBack, symbol: "tray.and.arrow.down") { [model] in
+            toolbarLeft.append(button(model.text.bringBack, symbol: "tray.and.arrow.down") { [model] in
                 model.bringBack()
             })
         }
-        toolbarLeft.append(Buttons.make(model.text.folder, key: keys ? "V" : nil, symbol: "folder") { [model] in
+        toolbarLeft.append(button(model.text.folder, key: "V", symbol: "folder") { [model] in
             model.show(.folders)
         })
-        toolbarLeft.append(Buttons.make(model.text.labels, key: keys ? "L" : nil, symbol: "tag") { [model] in
+        toolbarLeft.append(button(model.text.labels, key: "L", symbol: "tag") { [model] in
             model.show(.labels)
         })
         if !model.listsWriting {
@@ -215,7 +222,7 @@ final class ThreadPaneView: NSView {
                 model.summarize()
             })
         }
-        toolbarRight.append(Buttons.make(model.text.snooze, key: keys ? "H" : nil, symbol: "clock") { [model] in
+        toolbarRight.append(button(model.text.snooze, key: "H", symbol: "clock") { [model] in
             model.showSnooze()
         })
         (toolbarLeft + toolbarRight).forEach { toolbar.addSubview($0) }
