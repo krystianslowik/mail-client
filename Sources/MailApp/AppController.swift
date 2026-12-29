@@ -432,7 +432,7 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             guard !demo, let email = model.accounts.first(where: { $0.id == accountID })?.email else { return }
             Task { [weak self] in
                 do {
-                    guard let client = try self?.client(accountID) else { return }
+                    guard let client = try self?.provider(accountID) else { return }
                     let html = try await client.signature(email)
                     self?.model.importedSignature(accountID, html)
                 } catch {
@@ -514,13 +514,13 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         }
     }
 
-    /// Runs rules. Labels they name are made in Gmail; the demo has none to make them in.
+    /// Runs rules. Labels they name are made by the account's provider; the demo has none.
     private func runner() -> RuleRunner {
         let demo = demo
-        return RuleRunner(store: model.store) { [weak self] account, name in
+        return RuleRunner(store: model.store) { [weak self] account, name, kind in
             if demo { return MailLabel(id: "demo-\(name)", name: name, isSystem: false, kind: .label) }
-            guard let client = try await self?.client(account) else { throw CancellationError() }
-            return try await client.createLabel(name)
+            guard let client = try await self?.provider(account) else { throw CancellationError() }
+            return try await client.createLabel(name, kind: kind)
         }
     }
 
@@ -736,7 +736,7 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         }
     }
 
-    /// Something asked for by the user that needs Gmail.
+    /// Something asked for by the user that needs the server.
     private func fetch(_ work: @escaping () async throws -> Void) {
         Task { [weak self] in
             do { try await work() } catch {
@@ -756,9 +756,12 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         return OAuth(config: try JSONDecoder().decode(OAuthClientConfig.self, from: data), transport: transport)
     }
 
-    private func client(_ accountID: String) throws -> GmailClient {
-        GmailClient(transport: transport,
-                    tokens: AccountTokens(accountID: accountID, oauth: try oauth(), store: tokens))
+    private func provider(_ accountID: String) throws -> any MailProvider {
+        guard let account = try model.store.accounts().first(where: { $0.id == accountID }) else {
+            throw ProviderError.notFound
+        }
+        return try Providers.make(account, store: model.store, transport: transport, tokens: tokens,
+                                  oauth: { try self.oauth() })
     }
 
     /// One engine per account, so overlapping syncs share a run.
@@ -777,7 +780,7 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
                     WorkerClient(address: $0, secret: settings.value, transport: transport)
                 }
         }
-        let engine = SyncEngine(accountID: accountID, store: store, client: try client(accountID),
+        let engine = SyncEngine(accountID: accountID, store: store, client: try provider(accountID),
                                 progress: progress, worker: worker) { [weak self] messages in
             Task { @MainActor in self?.announce(messages, accountID) }
         }
@@ -832,7 +835,7 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
                 for accountID in accountIDs {
                     var label = demo
                         ? MailLabel(id: "demo-\(name)", name: name, isSystem: false, kind: kind)
-                        : try await client(accountID).createLabel(name)
+                        : try await provider(accountID).createLabel(name, kind: kind)
                     label.kind = kind
                     try model.store.addLabel(accountID, label)
                 }

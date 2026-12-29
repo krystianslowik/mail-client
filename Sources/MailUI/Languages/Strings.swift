@@ -30,6 +30,10 @@ public protocol Strings: Sendable {
     var searchHint: String { get }
     var searchGmail: String { get }
     var searchingGmail: String { get }
+    var searchServer: String { get }
+    var searchingServer: String { get }
+    var serverSearchFailed: String { get }
+    var serverUnchanged: String { get }
     var gmailSearchFailed: String { get }
     var noResults: String { get }
     var downloading: String { get }

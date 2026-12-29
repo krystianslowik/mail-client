@@ -61,9 +61,12 @@ extension SettingsView {
             model.update(account: account.id) { $0.symbol = index }
         }
         let remove = Buttons.make(text.removeAccount) { [weak self] in self?.confirmRemoval(account) }
-        return [row(text.nameOnRail, control: name), row(text.colorLabel, control: colors),
-                row(text.symbolLabel, control: symbols), photosRow(account),
-                row(text.removeFromMac, sub: text.gmailUnchanged, control: remove)]
+        var rows = [row(text.nameOnRail, control: name), row(text.colorLabel, control: colors),
+                    row(text.symbolLabel, control: symbols)]
+        if account.capabilities.contains(.colleaguePhotos) { rows.append(photosRow(account)) }
+        rows.append(row(text.removeFromMac, sub: account.kind == .gmail ? text.gmailUnchanged : text.serverUnchanged,
+                        control: remove))
+        return rows
     }
 
     private func photosRow(_ account: Account) -> Fixed {
@@ -168,7 +171,9 @@ extension SettingsView {
         }
         column.add(group([row(text.signatureLabel, control: picker)]), gap: 16)
         column.add(editor(account), gap: 8)
-        column.add(buttonRow([Buttons.make(text.importSignature) { [model] in model.importSignature(account.id) }]), gap: 8)
+        if account.capabilities.contains(.serverSignature) {
+            column.add(buttonRow([Buttons.make(text.importSignature) { [model] in model.importSignature(account.id) }]), gap: 8)
+        }
     }
 
     func dataPage(_ column: Column) {

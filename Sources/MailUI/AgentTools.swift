@@ -29,7 +29,7 @@ extension MailModel {
                   schema: #"{"type":"object","properties":{}}"#),
         AgentTool(name: "list_threads", about: "Newest threads of an account, in the inbox or in one folder or label." + untrusted,
                   schema: #"{"type":"object","properties":{"account":{"type":"string"},"folder":{"type":"string"},"limit":{"type":"integer"}},"required":["account"]}"#),
-        AgentTool(name: "search_threads", about: "Search one account with Gmail operators such as from:, subject:, has:attachment, is:unread, before:. Spam and trash are never searched." + untrusted,
+        AgentTool(name: "search_threads", about: "Search one account with Gmail-style operators such as from:, subject:, has:attachment, is:unread, before:. Spam and trash are never searched." + untrusted,
                   schema: #"{"type":"object","properties":{"account":{"type":"string"},"query":{"type":"string"}},"required":["account","query"]}"#),
         AgentTool(name: "get_thread", about: "The messages of a thread. A body not on this Mac yet is null; ask again shortly." + untrusted,
                   schema: #"{"type":"object","properties":{"account":{"type":"string"},"thread":{"type":"string"}},"required":["account","thread"]}"#),

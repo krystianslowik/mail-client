@@ -87,11 +87,11 @@ extension MailModel {
         case .newMessage, .search, .go: !accounts.isEmpty
         case .reply, .replyAll, .forward:
             mail && current != nil && marked.isEmpty && messages.contains { !$0.labelIDs.contains("DRAFT") }
-        case .archive: mail && !targets.isEmpty
+        case .archive: mail && !targets.isEmpty && targetsCan(.archive)
         case .labels, .moveToFolder: mail && !targets.isEmpty && bin == nil
         case .trash, .toggleRead: mail && !targets.isEmpty && !listsWriting
-        case .spam: mail && !targets.isEmpty && !listsWriting && targetsBin != .trash
-        case .star: mail && !targets.isEmpty && !listsWriting && bin == nil
+        case .spam: mail && !targets.isEmpty && !listsWriting && targetsBin != .trash && targetsCan(.spam)
+        case .star: mail && !targets.isEmpty && !listsWriting && bin == nil && targetsCan(.star)
         case .snooze: mail && bin == nil && targets.contains { !$0.threadID.hasPrefix("draft:") }
         case .sidebar, .shortcuts, .reading: true
         }

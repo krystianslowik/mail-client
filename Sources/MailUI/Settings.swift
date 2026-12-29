@@ -49,6 +49,7 @@ extension MailModel {
             onEffect(.disablePhotos(accountID: id))
         case .off, .failed:
             guard let account = accounts.first(where: { $0.id == id }) else { return }
+            guard account.capabilities.contains(.colleaguePhotos) else { return }
             guard !PhotoStore.isConsumer(account.email) else { return setPhotos(id, .failed(.consumer)) }
             setPhotos(id, .asking)
             onEffect(.enablePhotos(accountID: id))
@@ -109,6 +110,7 @@ extension MailModel {
     }
 
     public func importSignature(_ accountID: String) {
+        guard can(accountID, .serverSignature) else { return }
         onEffect(.importSignature(accountID: accountID))
     }
 
