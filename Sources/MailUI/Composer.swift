@@ -102,7 +102,7 @@ extension MailModel {
         let draft = replyDraft(kind, to: message, thread: thread.key)
         var composer = Composer(draft, inline: kind != .forward)
         composer.seed = composer.body
-        if kind == .forward, !message.attachments.isEmpty {
+        if kind == .forward, !message.attachments.isEmpty || message.bodyHTML?.contains("cid:") == true {
             // The draft must exist before its attachments can be added.
             guard let saved = saved(composer.content) else { return }
             attempt { try store.setAwaiting(saved.id, message.id) }

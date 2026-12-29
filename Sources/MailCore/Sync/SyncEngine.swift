@@ -67,11 +67,30 @@ public actor SyncEngine {
             catch GmailError.badRequest {}
         }
         // The stored id went stale: ask for the message again and match the part.
-        guard let fresh = try await fetch([messageID], format: .full).first,
-              let part = fresh.attachments.first(where: { $0.partID == wanted.partID }), let id = part.attachmentID
-        else { throw GmailError.notFound }
-        try store.save(accountID, fresh)
-        return try await client.attachmentData(message: messageID, attachment: id)
+        let raw = try await client.message(messageID, format: .full)
+        guard let part = Self.parts(raw).first(where: { $0.partId == wanted.partID }) else { throw GmailError.notFound }
+        // A small part can come inside the message, with no id to fetch it by.
+        guard part.body?.attachmentId != nil else { return try await data(of: part, in: messageID) }
+        try store.save(accountID, try await MIME.message(from: raw, includeBody: true) { [client] in
+            try await client.attachmentData(message: messageID, attachment: $0)
+        })
+        return try await data(of: part, in: messageID)
+    }
+
+    private static func parts(_ message: GmailMessage) -> [GmailMessage.Part] {
+        var found: [GmailMessage.Part] = [], queue = message.payload.map { [$0] } ?? []
+        while !queue.isEmpty {
+            let part = queue.removeFirst()
+            queue.insert(contentsOf: part.parts ?? [], at: 0)
+            found.append(part)
+        }
+        return found
+    }
+
+    private func data(of part: GmailMessage.Part, in messageID: String) async throws -> Data {
+        if let id = part.body?.attachmentId { return try await client.attachmentData(message: messageID, attachment: id) }
+        guard let data = part.body?.data.flatMap({ Data(base64URL: $0) }) else { throw GmailError.notFound }
+        return data
     }
 
     /// Puts the attachments of a message into a draft, as a forward does.
@@ -80,6 +99,17 @@ public actor SyncEngine {
         var files: [(filename: String, mimeType: String, data: Data)] = []
         for part in message.attachments {
             files.append((part.filename, part.mimeType, try await attachment(messageID, part)))
+        }
+        // Pictures shown inside the text may have no file name, so they are not listed as attachments.
+        if message.bodyHTML?.contains("cid:") == true {
+            var number = 0
+            for part in Self.parts(try await client.message(messageID, format: .full)) {
+                let type = (part.mimeType ?? "").lowercased()
+                guard type.hasPrefix("image/"), (part.filename ?? "").isEmpty else { continue }
+                number += 1
+                let kind = type.dropFirst("image/".count).prefix { $0.isLetter || $0.isNumber }
+                files.append(("image\(number).\(kind)", type, try await data(of: part, in: messageID)))
+            }
         }
         try store.attachAwaited(draftID, files)
     }
