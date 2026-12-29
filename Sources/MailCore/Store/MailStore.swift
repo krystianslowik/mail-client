@@ -559,12 +559,18 @@ public final class MailStore: Sendable {
         let sender = try db.cachedStatement(sql: """
             SELECT name, email FROM participant WHERE account_id = ? AND message_id = ? AND role = 'from'
             """)
-        let senders = try db.cachedStatement(sql: """
-            SELECT p.name, p.email FROM message u CROSS JOIN participant p
-              ON p.account_id = u.account_id AND p.message_id = u.id AND p.role = 'from'
-            WHERE u.account_id = ? AND u.thread_id = ? AND NOT EXISTS (SELECT 1 FROM effective_label z
-              WHERE z.account_id = u.account_id AND z.message_id = u.id AND z.label_id IN ('SPAM', 'TRASH'))
-            ORDER BY u.date
+        // Most threads have nothing in the bin, and checking each message for it is not free.
+        let all = try db.cachedStatement(sql: """
+            SELECT p.name, p.email FROM message m CROSS JOIN participant p
+              ON p.account_id = m.account_id AND p.message_id = m.id AND p.role = 'from'
+            WHERE m.account_id = ? AND m.thread_id = ? ORDER BY m.date
+            """)
+        let count = try db.cachedStatement(sql: "SELECT COUNT(*) FROM message WHERE account_id = ? AND thread_id = ?")
+        let live = try db.cachedStatement(sql: """
+            SELECT p.name, p.email FROM message m CROSS JOIN participant p
+              ON p.account_id = m.account_id AND p.message_id = m.id AND p.role = 'from'
+            WHERE m.account_id = ? AND m.thread_id = ? AND \(ThreadIndex.liveSQL)
+            ORDER BY m.date
             """)
         let labelIDs = try db.cachedStatement(sql: """
             SELECT label_id FROM thread_label WHERE account_id = ? AND thread_id = ?
@@ -582,7 +588,8 @@ public final class MailStore: Sendable {
             } ?? ""
             var participants: [String] = []
             var peer: (name: String, email: String)?
-            for p in try Row.fetchAll(senders, arguments: thread) {
+            let whole = try Int.fetchOne(count, arguments: thread) == row["total"] as Int
+            for p in try Row.fetchAll(whole ? all : live, arguments: thread) {
                 let name: String = p["name"], email: String = p["email"]
                 if peer == nil && email != own[key.accountID] { peer = (name.isEmpty ? email : name, email) }
                 let short = email == own[key.accountID] ? ThreadSummary.me
