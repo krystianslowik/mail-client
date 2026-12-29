@@ -131,6 +131,9 @@ public protocol Strings: Sendable {
     var defaultSender: String { get }
     var currentAccount: String { get }
     var signatureLabel: String { get }
+    var importSignature: String { get }
+    var noGmailSignature: String { get }
+    var signatureFailed: String { get }
     var quoteSetting: String { get }
     var remoteImagesLabel: String { get }
     var block: String { get }

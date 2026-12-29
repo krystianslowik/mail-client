@@ -283,6 +283,17 @@ final class AppController: NSObject, NSWindowDelegate {
                 UserDefaults.standard.set(on, forKey: "notifications")
                 if on { notifier.ask() }
             }
+        case .importSignature(let accountID):
+            guard !demo, let email = model.accounts.first(where: { $0.id == accountID })?.email else { return }
+            Task { [weak self] in
+                do {
+                    guard let client = try self?.client(accountID) else { return }
+                    let html = try await client.signature(email)
+                    self?.model.importedSignature(accountID, html)
+                } catch {
+                    if let self { model.reportProblem(model.text.signatureFailed) }
+                }
+            }
         case .importDraft(let accountID, let messageID):
             guard !demo else { return }
             fetch { [weak self] in

@@ -14,6 +14,8 @@ J/K lub strzałki, Enter, E archiwizuj, V folder, L etykiety, X zaznacz (też �
 
 Pisanie: C nowa, R odpowiedz, A wszystkim, F przekaż, ⌘↩ wyślij, Esc zamyka i zostawia szkic. Z w ciągu 10 s cofa wysyłkę. Jeśli zamkniesz aplikację w tym czasie, mail wyjdzie po następnym uruchomieniu.
 
+Adresy podpowiadają się z poczty na tym Macu (najpierw ci, do których pisałeś). Pliki i obrazki można przeciągnąć lub wkleić do treści. Linki mailto otwierają okno pisania; żeby działały też z innych programów, wybierz mail-client jako domyślny program pocztowy (Mail > Ustawienia > Ogólne). Podpis można pobrać z Gmaila w Ustawieniach, Pisanie.
+
 Etykietę zmieniasz w folder prawym klikiem na pasku bocznym.
 H odłóż, ⌘⇧↩ wyślij później, S streść wątek, ⌘J napisz z AI.
 

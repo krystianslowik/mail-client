@@ -49,6 +49,8 @@ public enum Effect: Equatable, Sendable {
     /// Fetch the attachments of a forwarded message into the draft, then call `draftFilesChanged`.
     case copyAttachments(draftID: String, accountID: String, messageID: String)
     case open(URL)
+    /// Read the signature set in Gmail, then call `importedSignature`.
+    case importSignature(accountID: String)
     /// Make the labels the rule names, apply it to these threads, then call `applied`.
     case applyRule(Rule, [ThreadKey])
     /// Ask the user for the model provider's key.
@@ -135,6 +137,8 @@ public final class MailModel {
     }
     public internal(set) var composer: Composer?
     var addressBook = AddressBook()
+    /// Grows when a signature arrives from outside its box, so the page shows it.
+    public internal(set) var signatureImports = 0
     /// How long a sent message can still be taken back.
     public var undoSeconds = 10
     public var notifications = true
