@@ -124,9 +124,9 @@ final class ThreadPaneView: NSView {
         guard !suspended else { return }
         let thread = model.current
         let next = Signature(
-            thread: thread, items: model.threadItems, images: showImages, problem: model.problem,
-            folders: thread.map(model.folders) ?? [], labels: thread.map(model.labelNames) ?? [],
-            bundle: model.shownBundle, marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset,
+            thread: thread, bundle: model.shownBundle, items: model.threadItems, images: showImages,
+            problem: model.problem, folders: thread.map(model.folders) ?? [], labels: thread.map(model.labelNames) ?? [],
+            marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset,
             language: model.language, reading: model.reading, views: chosenViews,
             writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages,
             review: model.currentReview, scheduled: model.scheduled, followUp: model.currentFollowUp, snoozed: model.mailbox == .snoozed,
