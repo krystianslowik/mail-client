@@ -36,12 +36,14 @@ public struct URLSessionTransport: HTTPTransport {
     /// One session, so connections are reused. Ephemeral, with no cache or cookies for mail responses.
     private let session: URLSession
 
-    public init() {
+    /// Without redirects a 3xx answer comes back as it is.
+    public init(followsRedirects: Bool = true) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
-        session = URLSession(configuration: configuration)
+        session = URLSession(configuration: configuration,
+                             delegate: followsRedirects ? nil : NoRedirects(), delegateQueue: nil)
     }
 
     public func send(_ request: HTTPRequest) async throws -> HTTPResponse {
@@ -55,6 +57,13 @@ public struct URLSessionTransport: HTTPTransport {
         var headers: [String: String] = [:]
         for (key, value) in http.allHeaderFields { headers["\(key)".lowercased()] = "\(value)" }
         return HTTPResponse(status: http.statusCode, headers: headers, body: data)
+    }
+}
+
+private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
 }
 

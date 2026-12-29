@@ -30,6 +30,8 @@ final class ThreadPaneView: NSView {
         var summarizes: Bool
         var pictures: Set<String>
         var quotes: Set<String>
+        var offer: UnsubscribeOffer?
+        var asksUnsubscribe: Bool
     }
 
     let model: MailModel
@@ -109,7 +111,8 @@ final class ThreadPaneView: NSView {
             writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages,
             review: model.currentReview, scheduled: model.scheduled, snoozed: model.mailbox == .snoozed,
             icons: model.senderIcons, summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize,
-            pictures: model.picturesReady, quotes: openQuotes)
+            pictures: model.picturesReady, quotes: openQuotes,
+            offer: model.unsubscribeOffer, asksUnsubscribe: model.asksUnsubscribe)
         let opening = composer.isHidden
         composer.update()
         // The message being answered stays in sight above the reply.
@@ -205,6 +208,9 @@ final class ThreadPaneView: NSView {
         } else if let thread = state.thread {
             column.add(Paragraph.make(thread.subject.isEmpty ? model.text.noSubject : thread.subject, size: 20, weight: .semibold))
             column.add(Paragraph.make(model.threadMeta, size: 12, color: Theme.ink2), gap: 8)
+            if let offer = state.offer {
+                column.add(state.asksUnsubscribe ? unsubscribeCard(offer) : unsubscribeRow(), gap: 8)
+            }
             if !state.labels.isEmpty { column.add(chips(state.labels, folders: state.folders), gap: 10) }
             if state.folders.count > 1 {
                 column.add(note(model.text.inManyFolders(state.folders.count)), gap: 10)
@@ -405,6 +411,25 @@ final class ThreadPaneView: NSView {
         button.frame = NSRect(x: 0, y: 0, width: width, height: 18)
         row.addSubview(button)
         return row
+    }
+
+    /// Quiet until asked for.
+    private func unsubscribeRow() -> Fixed {
+        let row = Fixed.make(28)
+        row.addSubview(Buttons.make(model.text.unsubscribe, kind: .quiet) { [model] in model.askUnsubscribe() })
+        return row
+    }
+
+    private func unsubscribeCard(_ offer: UnsubscribeOffer) -> any Sizing {
+        let column = Column()
+        column.insets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
+        column.add(Paragraph.make(model.text.unsubscribeQuestion(offer.sender), size: 13, weight: .semibold))
+        column.add(Paragraph.make(model.text.unsubscribeVia(offer.target), size: 13, color: Theme.ink2), gap: 6)
+        column.add(Flow([
+            Buttons.make(model.text.unsubscribe) { [model] in model.confirmUnsubscribe() },
+            Buttons.make(model.text.keepSubscription, kind: .quiet) { [model] in model.cancelUnsubscribe() },
+        ]), gap: 12)
+        return Boxed(column)
     }
 
     private func quoteSwitch(_ id: String, open: Bool) -> Fixed {

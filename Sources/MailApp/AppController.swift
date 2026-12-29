@@ -273,6 +273,28 @@ final class AppController: NSObject, NSWindowDelegate {
                 }
                 self?.model.imagesLoaded(messageID, data)
             }
+        case .checkUnsubscribe(let accountID, let messageID, let links):
+            guard !demo else { return }
+            Task { [weak self] in
+                do {
+                    guard let self else { return }
+                    let post = try await engine(accountID).unsubscribePost(messageID)
+                    model.leave(links, post: post, from: accountID)
+                } catch {
+                    self?.model.unsubscribed(false)
+                }
+            }
+        case .unsubscribe(let url):
+            guard !demo else { return }
+            Task { [weak self] in
+                do {
+                    // Its own transport: no token, no cookies, no redirects.
+                    try await UnsubscribeLinks.oneClick(url, transport: URLSessionTransport(followsRedirects: false))
+                    self?.model.unsubscribed(true)
+                } catch {
+                    self?.model.unsubscribed(false)
+                }
+            }
         case .saveNotifications(let on):
             if !demo {
                 UserDefaults.standard.set(on, forKey: "notifications")

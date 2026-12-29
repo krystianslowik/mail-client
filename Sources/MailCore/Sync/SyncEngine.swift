@@ -60,6 +60,11 @@ public actor SyncEngine {
         try store.save(accountID, message)
     }
 
+    /// List-Unsubscribe-Post is not stored; it is asked for when the reader wants out.
+    public func unsubscribePost(_ messageID: String) async throws -> String {
+        try await client.message(messageID, format: .metadata).payload?.header("List-Unsubscribe-Post") ?? ""
+    }
+
     /// The bytes of an attachment of a stored message.
     public func attachment(_ messageID: String, _ wanted: Attachment) async throws -> Data {
         if let id = wanted.attachmentID {

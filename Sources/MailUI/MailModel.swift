@@ -51,6 +51,10 @@ public enum Effect: Equatable, Sendable {
     case open(URL)
     /// Fetch pictures shown inside a mail, then call `imagesLoaded` with what came.
     case loadImages(accountID: String, messageID: String, [Attachment])
+    /// Ask whether the list takes a one-click POST, then call `leave`.
+    case checkUnsubscribe(accountID: String, messageID: String, UnsubscribeLinks)
+    /// POST to the list, then call `unsubscribed`.
+    case unsubscribe(URL)
     /// Make the labels the rule names, apply it to these threads, then call `applied`.
     case applyRule(Rule, [ThreadKey])
     /// Ask the user for the model provider's key.
@@ -177,6 +181,8 @@ public final class MailModel {
     /// Pictures inside the mails of the thread on screen, by message and part.
     var pictures: [String: [String: Data]] = [:]
     var picturesAsked: Set<String> = []
+    /// The message whose list the reader is being asked about.
+    var unsubscribeAsked: String?
     public private(set) var search: String?
     public internal(set) var overlay: Overlay?
     public private(set) var overlayQuery = ""
@@ -317,6 +323,7 @@ public final class MailModel {
             showAll = false
             pictures = [:]
             picturesAsked = []
+            unsubscribeAsked = nil
         }
         cursor = key
         attempt { try loadMessages() }
@@ -1015,6 +1022,7 @@ public final class MailModel {
     private func escape() {
         if overlay != nil { closeOverlay() }
         else if drawerOpen { toggleSidebar() }
+        else if asksUnsubscribe { cancelUnsubscribe() }
         else if settings != nil { closeSettings() }
         else if !marked.isEmpty { clearMarks() }
         else if search != nil { closeSearch() }

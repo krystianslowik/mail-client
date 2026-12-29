@@ -64,6 +64,12 @@ extension MailModel {
         open(composer: composer)
     }
 
+    /// A new message already filled in, from the account that got the mail. Nothing is sent.
+    func writeLetter(to: String, subject: String, body: String, from accountID: String) {
+        let draft = Draft(accountID: accountID, to: Address.list(from: to), subject: subject, body: body)
+        open(composer: Composer(saved(draft) ?? draft, inline: false))
+    }
+
     public func reply() { answer(.sender) }
     public func replyAll() { answer(.all) }
     public func forward() { answer(.forward) }

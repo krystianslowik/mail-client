@@ -98,6 +98,12 @@ struct Polish: Strings {
         "---------- Wiadomość przekazana ----------\nOd: \(from)\nData: \(date)\nTemat: \(subject)\nDo: \(to)"
     }
 
+    let unsubscribe = "Wypisz się"
+    func unsubscribeQuestion(_ sender: String) -> String { "Wypisać się z listy od \(sender)?" }
+    func unsubscribeVia(_ target: String) -> String { "Przez \(target)" }
+    let keepSubscription = "Anuluj"
+    let unsubscribed = "Wysłano prośbę o wypisanie"
+    let unsubscribeFailed = "Nie udało się wypisać"
     let showQuoted = "Pokaż cytat"
     let hideQuoted = "Ukryj cytat"
     let saveToDownloads = "Zapisz w Pobranych"

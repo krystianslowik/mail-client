@@ -97,6 +97,12 @@ public protocol Strings: Sendable {
     func wrote(date: String, name: String) -> String
     func forwardHeader(from: String, date: String, subject: String, to: String) -> String
 
+    var unsubscribe: String { get }
+    func unsubscribeQuestion(_ sender: String) -> String
+    func unsubscribeVia(_ target: String) -> String
+    var keepSubscription: String { get }
+    var unsubscribed: String { get }
+    var unsubscribeFailed: String { get }
     var showQuoted: String { get }
     var hideQuoted: String { get }
     var saveToDownloads: String { get }
