@@ -55,6 +55,14 @@ public struct CalendarEvent: Equatable, Sendable {
     public var sequence = 0
     public var cancelled = false
     public var meeting: URL?
+    /// Names the event across the mails about it.
+    public var uid = ""
+    /// Which occurrence of a series the part is about: the time it had before any change.
+    public var recurrenceID: CalendarTime?
+    /// DTSTAMP, when the part was made.
+    public var stamp: Date?
+    /// What a guest wrote along with an answer.
+    public var comment = ""
 }
 
 /// A small reader for the text/calendar part of a mail (RFC 5545). Everything in it is untrusted:
@@ -102,6 +110,12 @@ public enum ICalendar {
         event.note = note(first("DESCRIPTION")?.value ?? "")
         event.end = first("DTEND").flatMap(time) ?? first("DURATION").flatMap { later(start, by: $0.value) }
         event.oneOccurrence = first("RECURRENCE-ID") != nil
+        // Kept whole or not at all: a cut one could name another event.
+        if let uid = first("UID")?.value, uid.utf8.count <= 1_000 { event.uid = uid }
+        event.recurrenceID = first("RECURRENCE-ID").flatMap(time)
+        if case .instant(let date) = first("DTSTAMP").flatMap(time) { event.stamp = date }
+        let answer = first("ATTENDEE")?.parameters["X-RESPONSE-COMMENT"] ?? ""
+        event.comment = clean(first("COMMENT")?.value ?? answer)
         if let rule = first("RRULE") {
             event.repeats = true
             event.recurrence = recurrence(rule.value)

@@ -24,6 +24,8 @@ struct GraphMessage: Decodable, Sendable {
     struct Property: Decodable, Sendable { var id: String; var value: String? }
 
     var id: String
+    /// Present for derived types only, such as `#microsoft.graph.eventMessageRequest`.
+    var type: String?
     var removed: Removed?
     var parentFolderId: String?
     var isRead: Bool?
@@ -46,7 +48,7 @@ struct GraphMessage: Decodable, Sendable {
     var singleValueExtendedProperties: [Property]?
 
     enum CodingKeys: String, CodingKey {
-        case id, removed = "@removed", parentFolderId, isRead, isDraft, flag, hasAttachments, receivedDateTime,
+        case id, type = "@odata.type", removed = "@removed", parentFolderId, isRead, isDraft, flag, hasAttachments, receivedDateTime,
              sentDateTime, subject, bodyPreview, body, from, sender, toRecipients, ccRecipients, bccRecipients,
              replyTo, internetMessageId, internetMessageHeaders, singleValueExtendedProperties
     }

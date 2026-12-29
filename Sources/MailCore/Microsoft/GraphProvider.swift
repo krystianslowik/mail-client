@@ -333,6 +333,14 @@ actor GraphProvider: MailProvider {
                     if raw.hasAttachments == true || message.bodyHTML?.contains("cid:") == true {
                         message.attachments = try await attachments(raw.id)
                     }
+                    // Exchange lists no attachment for the calendar part of meeting mail.
+                    if !message.calendarMethod.isEmpty, !message.attachments.contains(where: {
+                        $0.mimeType == "text/calendar" || $0.filename.lowercased().hasSuffix(".ics")
+                    }) {
+                        message.attachments.append(Attachment(partID: Self.calendarPartID, filename: "invite.ics",
+                                                              mimeType: "text/calendar", size: 0,
+                                                              attachmentID: Self.calendarPartID))
+                    }
                     message.partsComplete = true
                 } catch ProviderError.notFound {
                     continue
@@ -375,6 +383,7 @@ actor GraphProvider: MailProvider {
         message.autoSubmitted = raw.header("Auto-Submitted")
         message.precedence = raw.header("Precedence")
         if includeBody {
+            message.calendarMethod = Self.calendarMethod(raw.type)
             let content = raw.body?.content ?? ""
             if raw.body?.contentType?.lowercased() == "html" {
                 message.bodyHTML = content
@@ -387,6 +396,18 @@ actor GraphProvider: MailProvider {
     }
 
     private static let attachmentFields = "id,name,contentType,size,isInline"
+
+    /// Stands for the calendar part inside the message's MIME.
+    static let calendarPartID = "mime-calendar"
+
+    private static func calendarMethod(_ type: String?) -> String {
+        switch type?.split(separator: ".").last {
+        case "eventMessageRequest": "REQUEST"
+        case "eventMessageResponse": "REPLY"
+        case "eventMessage": "CANCEL"
+        default: ""
+        }
+    }
 
     private func attachments(_ id: String) async throws -> [Attachment] {
         let base = "/me/messages/\(GraphClient.segment(id))/attachments"
@@ -509,6 +530,11 @@ actor GraphProvider: MailProvider {
 
     func attachment(_ wanted: Attachment, of messageID: String) async throws -> AttachmentContent {
         let id = wanted.attachmentID ?? wanted.partID
+        if id == Self.calendarPartID {
+            let mime = try await graph.perform("GET", "/me/messages/\(GraphClient.segment(messageID))/$value")
+            // Empty when there is none, so that forwarding the mail does not fail over it.
+            return AttachmentContent(data: MIMEPart.calendar(mime) ?? Data())
+        }
         return AttachmentContent(data: try await graph.perform(
             "GET", "/me/messages/\(GraphClient.segment(messageID))/attachments/\(GraphClient.segment(id))/$value"))
     }

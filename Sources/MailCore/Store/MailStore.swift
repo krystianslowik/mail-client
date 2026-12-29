@@ -749,6 +749,57 @@ public final class MailStore: Sendable {
         }
     }
 
+    /// Whether message `m` carries a calendar part. Rows of an earlier build have no method stored.
+    private static let calendarMail = """
+        (m.calendar_method <> '' OR EXISTS (SELECT 1 FROM attachment a WHERE a.account_id = m.account_id
+          AND a.message_id = m.id AND (a.mime_type IN ('text/calendar', 'application/ics') OR a.filename LIKE '%.ics')))
+        """
+
+    /// Calendar mail from any of `senders`, sent no later than `date`, those of `threadID` first and
+    /// then the newest. Spam is left out.
+    public func calendarMail(_ accountID: String, from senders: [String], before date: Date, threadID: String,
+                             excluding messageID: String, limit: Int = 12) throws -> [String] {
+        guard !senders.isEmpty else { return [] }
+        let marks = databaseQuestionMarks(count: senders.count)
+        var values: [any DatabaseValueConvertible] = [accountID]
+        values += senders.map { $0.lowercased() } as [any DatabaseValueConvertible]
+        values += [messageID, date.timeIntervalSince1970, threadID, limit] as [any DatabaseValueConvertible]
+        return try db.read { db in
+            try String.fetchAll(db, sql: """
+                SELECT m.id FROM participant p JOIN message m ON m.account_id = p.account_id AND m.id = p.message_id
+                WHERE p.account_id = ? AND p.email IN (\(marks)) AND p.role = 'from' AND m.id <> ? AND m.date <= ?
+                  AND NOT EXISTS (SELECT 1 FROM effective_label l WHERE l.account_id = m.account_id
+                    AND l.message_id = m.id AND l.label_id = 'SPAM')
+                  AND \(Self.calendarMail)
+                GROUP BY m.id ORDER BY m.thread_id = ? DESC, m.date DESC LIMIT ?
+                """, arguments: StatementArguments(values))
+        }
+    }
+
+    /// The calendar mail of each thread that has some, newest first, with its latest message of any kind.
+    public func calendarThreads(_ keys: [ThreadKey]) throws -> [ThreadKey: (latest: String, mail: [String])] {
+        try db.read { db in
+            var result: [ThreadKey: (latest: String, mail: [String])] = [:]
+            let statement = try db.cachedStatement(sql: """
+                SELECT m.id, \(Self.calendarMail) AS calendar,
+                  EXISTS (SELECT 1 FROM effective_label l WHERE l.account_id = m.account_id
+                    AND l.message_id = m.id AND l.label_id = 'UNREAD') AS unread
+                FROM message m WHERE m.account_id = ? AND m.thread_id = ? ORDER BY m.date DESC, m.id DESC LIMIT 20
+                """)
+            for key in keys {
+                var latest: String?, mail: [String] = []
+                for row in try Row.fetchAll(statement, arguments: [key.accountID, key.threadID]) {
+                    let id: String = row["id"], calendar: Bool = row["calendar"], unread: Bool = row["unread"]
+                    // Newest first: the latest message, then whatever else is unread or a calendar mail.
+                    if latest == nil { latest = id }
+                    if calendar || unread { mail.append(id) }
+                }
+                if let latest, !mail.isEmpty { result[key] = (latest, mail) }
+            }
+            return result
+        }
+    }
+
     public func messageIDs(_ key: ThreadKey) throws -> [String] {
         try db.read { db in
             try String.fetchAll(db, sql: "SELECT id FROM message WHERE account_id = ? AND thread_id = ? ORDER BY date, id",

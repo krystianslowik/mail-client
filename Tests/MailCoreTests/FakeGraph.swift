@@ -18,6 +18,7 @@ final class FakeGraph: HTTPTransport, @unchecked Sendable {
         var html = "<p>tekst</p>"
         var attachments: [[String: Any]] = []
         var mime = ""
+        var type: String?
     }
 
     static let base = "https://graph.microsoft.com/v1.0"
@@ -89,6 +90,7 @@ final class FakeGraph: HTTPTransport, @unchecked Sendable {
             "toRecipients": [["emailAddress": ["name": "me@example.com", "address": "me@example.com"]]],
             "body": ["contentType": "html", "content": mail.html],
         ]
+        if let type = mail.type { result["@odata.type"] = type }
         if mail.asProperties {
             result["singleValueExtendedProperties"] = [["id": "String 0x1039", "value": mail.references]]
         } else {
@@ -162,6 +164,7 @@ final class FakeGraph: HTTPTransport, @unchecked Sendable {
         guard path.count >= 3, path[1] == "messages", let mail = mails[path[2]] else { return missing }
         switch (method, path.count > 3 ? path[3] : "") {
         case ("GET", ""): return json(object(mail))
+        case ("GET", "$value"): return HTTPResponse(status: 200, body: Data(mail.mime.utf8))
         case ("PATCH", ""):
             if let read = input!["isRead"] as? Bool { mails[mail.id]!.unread = !read }
             if let flag = input!["flag"] as? [String: String] { mails[mail.id]!.flagged = flag["flagStatus"] == "flagged" }
