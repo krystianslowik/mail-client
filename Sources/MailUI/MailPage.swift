@@ -52,10 +52,16 @@ public enum MailPage {
     /// squeeze logos, so those are left alone.
     private static let loose = "img:not([width]):not([style*=\"width\"]):not(table img){max-width:100%}"
 
+    /// The message is as tall as what is in it, since the thread is what scrolls. A mail that asks
+    /// for the height of its window would be measured short and cut off. The selector outweighs the
+    /// mail's own `html` and `body` rules.
+    private static let ownHeight = "html:root,html:root body{height:auto!important;min-height:0!important;"
+        + "max-height:none!important;overflow-y:visible!important}"
+
     /// Goes before the mail, so the mail's own rules win over the defaults.
     public static func style(designed: Bool) -> String {
         let type = "html{font:15px/1.55 -apple-system,system-ui,sans-serif}body{margin:0;overflow-wrap:break-word}"
-            + "pre{white-space:pre-wrap}"
+            + "pre{white-space:pre-wrap}" + ownHeight
         if designed {
             return "<style>:root{color-scheme:light}\(type)html{background:#fff;color:#000}body{padding:12px}"
                 + "\(loose)</style>"

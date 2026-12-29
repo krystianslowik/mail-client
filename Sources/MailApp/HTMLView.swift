@@ -104,7 +104,7 @@ final class HTMLView: NSView, Sizing, WKNavigationDelegate {
             guard let self, let web, self.measuredWidth == width, let content = value as? Double else { return }
             let zoom = min(1, width / max(CGFloat(content), 1))
             web.pageZoom = zoom
-            web.evaluateJavaScript("document.body.getBoundingClientRect().bottom") { [weak self] value, _ in
+            web.evaluateJavaScript("Math.max(document.body.getBoundingClientRect().bottom, document.body.scrollHeight)") { [weak self] value, _ in
                 guard let self, self.measuredWidth == width, let bottom = value as? Double else { return }
                 self.contentHeight = max(40, ceil(CGFloat(bottom) * zoom) + 8)
                 self.web?.frame = NSRect(x: 0, y: 0, width: width, height: self.contentHeight)

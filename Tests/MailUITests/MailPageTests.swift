@@ -47,4 +47,11 @@ struct InvitationStyleTests {
             + "<div style='background:#fff '>a</div>")
         #expect(MailPage.document(mail, designed: true, remoteImages: false).hasSuffix(mail))
     }
+
+    @Test func aMailCannotMakeItselfOnlyAsTallAsItsWindow() {
+        for designed in [true, false] {
+            let page = MailPage.document("<style>html,body{height:100%}</style>x", designed: designed, remoteImages: false)
+            #expect(page.contains("html:root,html:root body{height:auto!important"))
+        }
+    }
 }
