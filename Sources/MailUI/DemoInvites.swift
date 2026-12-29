@@ -56,7 +56,8 @@ extension DemoMail {
                 + "X-GOOGLE-CONFERENCE:https://meet.google.com/\(call)\nEND:VEVENT\nEND:VCALENDAR"
         }
         func mail(_ id: String, _ from: Address, _ to: Address, _ subject: String, age: TimeInterval) -> Message {
-            Message(id: id, threadID: id, date: model.now() - age, subject: subject, snippet: subject,
+            Message(id: id, threadID: id, date: model.now() - age, subject: subject,
+                    snippet: id == "accepted" ? "\(from.name) has accepted this invitation." : subject,
                     labelIDs: id == "card0" ? [] : ["INBOX", "UNREAD"], participants: [.from: [from], .to: [to]],
                     bodyText: "", attachments: [Attachment(partID: "1", filename: "invite.ics",
                                                            mimeType: "text/calendar", size: 2_048, attachmentID: "a")])

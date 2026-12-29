@@ -162,7 +162,10 @@ extension MailModel {
         } else if event.oneOccurrence {
             card.repeats = text.oneOccurrence
         }
-        if !event.location.isEmpty && event.location != event.meeting?.absoluteString { card.place = event.location }
+        let placeSaid = !card.changes.isEmpty && card.changes.contains { !event.location.isEmpty && $0.hasSuffix(event.location) }
+        if !placeSaid && !event.location.isEmpty && event.location != event.meeting?.absoluteString {
+            card.place = event.location
+        }
         card.organizer = Self.shown(event.organizer).map(text.organizedBy)
         let names = event.attendees.prefix(4).compactMap(Self.shown)
         if !names.isEmpty && event.method != "REPLY" && event.method != "COUNTER" {
