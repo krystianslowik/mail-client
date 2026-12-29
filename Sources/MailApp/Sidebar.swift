@@ -20,6 +20,13 @@ final class SidebarView: NSView {
     }
 
     private typealias Grid = WindowLayout
+    var panelWidth = CGFloat(WindowLayout.panel) {
+        didSet {
+            guard panelWidth != oldValue else { return }
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
     private let model: MailModel
     private let scroller = Scroller()
     private let titleView = Canvas()
@@ -62,7 +69,7 @@ final class SidebarView: NSView {
     private var panel: NSRect {
         let x = CGFloat(Grid.inset + Grid.rail + Grid.railGap)
         let top = CGFloat(Grid.inset + Grid.header)
-        return NSRect(x: x, y: top, width: CGFloat(Grid.panel), height: max(0, bounds.height - top - CGFloat(Grid.inset)))
+        return NSRect(x: x, y: top, width: panelWidth, height: max(0, bounds.height - top - CGFloat(Grid.inset)))
     }
 
     init(model: MailModel) {
@@ -145,6 +152,9 @@ final class SidebarView: NSView {
         var bottom = panel.maxY - pad
         if let noticeView {
             noticeView.frame = NSRect(x: panel.minX + pad, y: bottom - 44, width: panel.width - 2 * pad, height: 44)
+            for button in noticeView.subviews {
+                button.frame.origin = NSPoint(x: noticeView.frame.width - button.frame.width - 8, y: 8)
+            }
             bottom -= 44 + pad
         }
         footLine.isHidden = footViews.isEmpty
@@ -373,7 +383,6 @@ final class SidebarView: NSView {
                 model.signIn(account: notice.accountID)
             }
         }
-        button.frame.origin = NSPoint(x: CGFloat(Grid.panel - 2 * Grid.padding) - button.frame.width - 8, y: 8)
         box.addSubview(button)
         addSubview(box)
         noticeView = box

@@ -19,6 +19,26 @@ struct SidebarTests {
         #expect(abs(thread / layout.listWidth - 1.618) < 0.01)
     }
 
+    @Test func draggedWidthsStayWithinBoundsAndGiveWayToASmallWindow() {
+        let wide = WindowLayout(width: 1600, sidebarVisible: true, panes: PaneWidths(panel: 900, list: 900))
+        #expect(wide.panelWidth == 340 && wide.listWidth == 560)
+        let thin = WindowLayout(width: 1600, sidebarVisible: true, panes: PaneWidths(panel: 10, list: 10))
+        #expect(thin.panelWidth == 200 && thin.listWidth == 320)
+        // Just wide enough for the column: the panel cannot push the card under its minimum.
+        let tight = WindowLayout(width: 1029, sidebarVisible: true, panes: PaneWidths(panel: 340, list: 560))
+        #expect(!tight.narrow && !tight.compact && tight.panelWidth == 229)
+        #expect(tight.cardWidth - tight.listWidth >= 400)
+        // A drawer keeps the design's width, and a dragged panel does not make the window narrow.
+        #expect(WindowLayout(width: 900, sidebarVisible: true, panes: PaneWidths(panel: 340)).panelWidth == 229)
+    }
+
+    @Test func draggedWidthsAreKeptOverARestart() throws {
+        let h = try Harness()
+        h.model.resize(PaneWidths(panel: 260, list: 420))
+        h.model.keepPanes()
+        #expect(MailModel(store: h.model.store).panes == PaneWidths(panel: 260, list: 420))
+    }
+
     @Test func sidebarBecomesADrawerWhenTheCardWouldBeUnder720() {
         #expect(!WindowLayout(width: 1029, sidebarVisible: true).narrow)
         let small = WindowLayout(width: 1028, sidebarVisible: true)

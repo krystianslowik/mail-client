@@ -1,4 +1,5 @@
 import AppKit
+import MailCore
 import MailUI
 
 /// Window content: sidebar, then a card with the list and the thread. In a narrow window the
@@ -26,6 +27,8 @@ final class RootView: NSView {
         Draw.box(bounds, radius: 16, fill: Theme.page)
     }
     let habit: HabitCard
+    private let panelHandle = PaneHandle()
+    private let listHandle = PaneHandle()
     private let toast = Canvas()
     private var toastButton: NSView?
     private var toastShown: Toast?
@@ -69,6 +72,10 @@ final class RootView: NSView {
         for view in [card, scrim, drawer, sidebar] as [NSView] { addSubview(view) }
         scrim.action = { [model] in model.toggleSidebar() }
         for view in [list, separator, pane, settings, editor, firstRun] { card.addSubview(view) }
+        addSubview(panelHandle)
+        addSubview(listHandle)
+        wire(panelHandle, \.panel) { $0.panelWidth }
+        wire(listHandle, \.list) { $0.listWidth }
         habit.isHidden = true
         addSubview(habit)
         // Hidden until there is something to say: an empty view would still take clicks.
@@ -83,6 +90,42 @@ final class RootView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    private var columns: WindowLayout {
+        WindowLayout(width: bounds.width, sidebarVisible: model.sidebarVisible, panes: model.panes)
+    }
+
+    /// The column follows the pointer; a double click goes back to the design's width.
+    private func wire(_ handle: PaneHandle, _ width: WritableKeyPath<PaneWidths, Double?>,
+                      _ shown: @escaping (WindowLayout) -> Double) {
+        var start = 0.0
+        handle.onStart = { [weak self] in start = self.map { shown($0.columns) } ?? 0 }
+        handle.onDrag = { [weak self] delta in
+            guard let self else { return }
+            var next = model.panes
+            next[keyPath: width] = start + Double(delta)
+            // Kept as shown, so a drag past the limit has no dead travel on the way back.
+            next[keyPath: width] = shown(WindowLayout(width: bounds.width, sidebarVisible: model.sidebarVisible, panes: next))
+            model.resize(next)
+        }
+        handle.onEnd = { [weak self] in
+            guard let self else { return }
+            model.keepPanes()
+            relayout(pane)
+        }
+        handle.onReset = { [weak self] in
+            guard let self else { return }
+            var next = model.panes
+            next[keyPath: width] = nil
+            model.resize(next)
+            model.keepPanes()
+        }
+    }
+
+    private func relayout(_ view: NSView) {
+        view.needsLayout = true
+        view.subviews.forEach(relayout)
+    }
 
     /// An icon arrived: what is drawn changes, the views do not.
     func repaintAvatars() {
@@ -133,12 +176,12 @@ final class RootView: NSView {
     }
 
     private func layoutColumns() {
-        var layout = WindowLayout(width: bounds.width, sidebarVisible: model.sidebarVisible)
-        model.setNarrow(layout.narrow)
-        layout = WindowLayout(width: bounds.width, sidebarVisible: model.sidebarVisible)
+        model.setNarrow(columns.narrow)
+        let layout = columns
         let inset = CGFloat(WindowLayout.inset)
         let open = layout.narrow && model.drawerOpen
-        let sidebarWidth = inset + CGFloat(WindowLayout.sidebar)
+        let sidebarWidth = inset + CGFloat(layout.sidebarWidth)
+        sidebar.panelWidth = CGFloat(layout.panelWidth)
         // A resize that changes the shape of the window is not a drawer being opened.
         let slides = open != drawerShown && layout.narrow == wasNarrow
         drawerShown = open
@@ -221,6 +264,12 @@ final class RootView: NSView {
             firstRun.frame = NSRect(x: 0, y: 0, width: width, height: height)
             firstRun.needsLayout = true
         }
+        let gutter = CGFloat(WindowLayout.gutter)
+        let covered = model.overlay != nil || model.composer?.inline == false
+        panelHandle.isHidden = !layout.column || covered
+        panelHandle.frame = NSRect(x: card.frame.minX - gutter, y: inset, width: gutter, height: card.frame.height)
+        listHandle.isHidden = layout.compact || list.isHidden || covered
+        listHandle.frame = NSRect(x: card.frame.minX + listWidth - 4, y: inset, width: 9, height: card.frame.height)
         if slides && open {
             switch style(.drawer) {
             case .spring(let curve):
@@ -337,5 +386,36 @@ final class RootView: NSView {
         case .fade(let duration): toast.motionFadeIn(duration)
         case .instant: break
         }
+    }
+}
+
+/// The invisible strip over a divider that drags it.
+final class PaneHandle: NSView {
+    /// Mail is not refitted to every width on the way.
+    static var dragging = false
+    var onStart: () -> Void = {}
+    var onDrag: (CGFloat) -> Void = { _ in }
+    var onEnd: () -> Void = {}
+    var onReset: () -> Void = {}
+    private var from: CGFloat?
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 { return onReset() }
+        from = event.locationInWindow.x
+        Self.dragging = true
+        onStart()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if let from { onDrag(event.locationInWindow.x - from) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard from != nil else { return }
+        from = nil
+        Self.dragging = false
+        onEnd()
     }
 }

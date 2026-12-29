@@ -124,6 +124,7 @@ public final class MailModel {
     public var language: Language = .en
     public var text: any Strings { language.strings }
     public var reading: ReadingMode = .auto
+    public internal(set) var panes = PaneWidths()
     /// Settings cover the list and the thread while this is set.
     public internal(set) var settings: SettingsSection?
     /// The rules or splits editor, in place of the list and the thread.
@@ -316,6 +317,7 @@ public final class MailModel {
         self.store = store
         self.actions = MailActions(store: store)
         self.now = now
+        panes = (try? store.paneWidths()) ?? PaneWidths()
     }
 
     // MARK: Loading

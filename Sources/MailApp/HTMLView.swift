@@ -89,7 +89,7 @@ final class HTMLView: NSView, Sizing, WKNavigationDelegate {
     override func layout() {
         super.layout()
         web?.frame = bounds
-        if loaded && abs(bounds.width - measuredWidth) > 0.5 { fit() }
+        if loaded && !PaneHandle.dragging && abs(bounds.width - measuredWidth) > 0.5 { fit() }
     }
 
     /// Wide mail is scaled down to the column; then the height follows.
