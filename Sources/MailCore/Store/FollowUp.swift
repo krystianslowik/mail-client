@@ -105,8 +105,40 @@ extension MailStore {
               CROSS JOIN thread t ON t.account_id = f.account_id AND t.thread_id = f.thread_id
             WHERE f.fired_at IS NOT NULL AND (?1 IS NULL OR f.account_id = ?1)
               AND (?2 IS NULL OR COALESCE(t.split, ?3) = ?2)
-            ORDER BY f.fired_at DESC
+            GROUP BY f.account_id, f.thread_id ORDER BY MAX(f.fired_at) DESC
             """, arguments: [accountID, split, Split.rest]).map { ThreadKey($0["account_id"], $0["thread_id"]) }
+    }
+
+    /// Whom to wait for among the lower-cased addresses: the one chosen, else all of them, except that
+    /// colleagues cannot answer for someone outside the company.
+    private static func awaited(_ all: [String], only: String, own: String) -> [String] {
+        if all.contains(only.lowercased()) { return [only.lowercased()] }
+        guard !Facts.isPublicAddress(own) else { return all }
+        let company = Facts.domain(own)
+        let outside = all.filter { !Facts.within(Facts.domain($0), company) }
+        return outside.isEmpty ? all : outside
+    }
+
+    /// The fired waits of threads the inbox does not hold are moved to another time instead of
+    /// snoozed: a snooze would bring back a sent message, which not every server can file there.
+    /// Returns them as they were, for undo.
+    public func postponeFollowUps(_ keys: [ThreadKey], until: Date) throws -> [FollowUp] {
+        try write { db in
+            try keys.flatMap { key -> [FollowUp] in
+                let found = try Row.fetchAll(db, sql: """
+                    SELECT * FROM follow_up f WHERE account_id = ? AND thread_id = ? AND fired_at IS NOT NULL
+                      AND NOT EXISTS (SELECT 1 FROM thread_label l WHERE l.account_id = f.account_id
+                        AND l.thread_id = f.thread_id AND l.label_id = 'INBOX')
+                    """, arguments: [key.accountID, key.threadID]).map(Self.followUp)
+                try db.execute(sql: """
+                    UPDATE follow_up SET due = ?, fired_at = NULL WHERE account_id = ? AND thread_id = ?
+                      AND fired_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM thread_label l
+                        WHERE l.account_id = follow_up.account_id AND l.thread_id = follow_up.thread_id
+                          AND l.label_id = 'INBOX')
+                    """, arguments: [until.timeIntervalSince1970, key.accountID, key.threadID])
+                return found
+            }
+        }
     }
 
     /// Whom a wait on this thread is for: To of the owner's last message, else whoever wrote last.
@@ -151,8 +183,9 @@ extension MailStore {
                             calendar: Calendar = .current) throws -> Bool {
         try write { db in
             let found = try Self.candidates(db, key)
-            var awaited = found.awaited.map { $0.email.lowercased() }
-            if awaited.contains(only.lowercased()) { awaited = [only.lowercased()] }
+            let own = try String.fetchOne(db, sql: "SELECT lower(email) FROM account WHERE id = ?",
+                                          arguments: [key.accountID]) ?? ""
+            let awaited = Self.awaited(found.awaited.map { $0.email.lowercased() }, only: only, own: own)
             guard let latest = found.latest, !awaited.isEmpty else { return false }
             try Self.insert(db, FollowUp(accountID: key.accountID, id: UUID().uuidString, threadID: key.threadID,
                                          rfcID: latest.messageIDHeader, subject: latest.subject, since: latest.date,
@@ -183,9 +216,9 @@ extension MailStore {
             var seen: Set<String> = [own]
             return list.map { $0.email.lowercased() }.filter { seen.insert($0).inserted }
         }
-        var awaited = others(draft.to)
-        if awaited.isEmpty { awaited = others(draft.cc + draft.bcc) }
-        if awaited.contains(draft.followUpFrom) { awaited = [draft.followUpFrom] }
+        var all = others(draft.to)
+        if all.isEmpty { all = others(draft.cc + draft.bcc) }
+        let awaited = Self.awaited(all, only: draft.followUpFrom, own: own)
         guard !awaited.isEmpty else { return }
         try insert(db, FollowUp(accountID: draft.accountID, id: draft.id, threadID: draft.threadID ?? "",
                                 rfcID: draft.rfcMessageID, subject: draft.subject, since: sent,
@@ -257,16 +290,13 @@ extension MailStore {
                     $0.date > anchor && !$0.labelIDs.contains("SENT") && !$0.isAutomaticReply
                         && awaited.contains($0.participants[.from]?.first?.email.lowercased() ?? "")
                 }
-                // Thrown away, all of it: nothing to be reminded of.
-                let thrown = try messages.isEmpty && Int.fetchOne(db, sql: """
-                    SELECT 1 FROM message WHERE account_id = ? AND thread_id = ?
-                    """, arguments: [accountID, wait.threadID]) != nil
-                if answered || thrown {
+                // Thrown away or deleted, all of it: nothing to be reminded of.
+                if answered || messages.isEmpty {
                     try drop()
                 } else if let fired = wait.firedAt {
                     // The owner wrote again.
                     if messages.contains(where: { $0.labelIDs.contains("SENT") && $0.date > fired }) { try drop() }
-                } else if wait.due <= now && !messages.isEmpty {
+                } else if wait.due <= now {
                     // A snoozed thread is asked about once it is back.
                     let snoozed = try Int.fetchOne(db, sql: "SELECT 1 FROM snooze WHERE account_id = ? AND thread_id = ?",
                                                    arguments: [accountID, wait.threadID]) != nil

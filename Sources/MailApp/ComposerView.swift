@@ -244,8 +244,13 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
             add(write, name: "ai")
             controls.append(write)
         }
-        let remind = Buttons.make(model.followUpButton, kind: .quiet) { [model] in model.showFollowUp() }
-        for (view, name) in [(attach, "attach"), (later, "later"), (remind, "remind"), (discard, "discard"), (close, "close"), (send, "send")] {
+        // An icon until a wait is chosen: the bar is short of room.
+        let remind: NSView = composer.draft.followUp == nil
+            ? Buttons.icon("bell", label: model.followUpButton) { [model] in model.showFollowUp() }
+            : Buttons.make(model.followUpButton, kind: .quiet) { [model] in model.showFollowUp() }
+        let bar: [(NSView, String)] = [(attach, "attach"), (later, "later"), (remind, "remind"), (discard, "discard"),
+                                       (close, "close"), (send, "send")]
+        for (view, name) in bar {
             add(view, name: name)
             controls.append(view)
         }

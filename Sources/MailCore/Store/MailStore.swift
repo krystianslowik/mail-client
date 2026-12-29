@@ -550,7 +550,7 @@ public final class MailStore: Sendable {
             case .followUps:
                 let keys = try Row.fetchAll(db, sql: """
                     SELECT account_id, thread_id FROM follow_up WHERE (?1 IS NULL OR account_id = ?1)
-                      AND thread_id <> '' ORDER BY due LIMIT ?2
+                      AND thread_id <> '' GROUP BY account_id, thread_id ORDER BY MIN(due) LIMIT ?2
                     """, arguments: [accountID, limit]).map { ThreadKey($0["account_id"], $0["thread_id"]) }
                 return try Self.summaries(db, keys)
             // The model lists these from its drafts.

@@ -125,9 +125,12 @@ extension MailModel {
         let single = marked.isEmpty
         let keys = targets.filter { !$0.threadID.hasPrefix("draft:") }
         guard !keys.isEmpty else { return }
-        let ended = endFollowUps(keys, firedOnly: true)
+        var postponed: [FollowUp] = []
+        attempt { postponed = try store.postponeFollowUps(keys, until: date) }
+        let rest = keys.filter { key in !postponed.contains { $0.key == key } }
+        let ended = endFollowUps(rest, firedOnly: true) + postponed
         attempt {
-            let changes = try store.snooze(keys, until: date)
+            let changes = try store.snooze(rest, until: date)
             // Nothing to move when it was already away; undo must not reach for an older action.
             remember(changes)
             lastFollowUps = ended

@@ -107,6 +107,29 @@ struct FollowUpTests {
         #expect(box.wait == nil)
     }
 
+    @Test func aColleagueInToDoesNotAnswerForSomeoneOutside() throws {
+        for domain in ["example.com", "gmail.com"] {
+            let own = "me@\(domain)", colleague = "colleague@\(domain)"
+            let store = try MailStore()
+            try store.addAccount(id: own, email: own)
+            func deliver(_ id: String, _ from: String, _ to: [String], _ hours: Double) throws {
+                try store.save(own, Message(id: id, threadID: "t", date: at(hours),
+                                            labelIDs: from == own ? ["SENT"] : ["INBOX"],
+                                            participants: [.from: [Address(email: from)],
+                                                           .to: to.map { Address(email: $0) }]))
+            }
+            try deliver("q", own, ["ala@client.example", colleague], 0)
+            try store.setFollowUp(ThreadKey(own, "t"), .workingDays(1), now: at(0))
+            try deliver("c", colleague, [own], 1)
+            try store.checkFollowUps(own, now: at(2))
+            // At a public domain a shared domain says nothing: both are awaited.
+            #expect(try store.followUps().isEmpty == (domain == "gmail.com"))
+            try deliver("a", "ala@client.example", [own], 3)
+            try store.checkFollowUps(own, now: at(4))
+            #expect(try store.followUps().isEmpty)
+        }
+    }
+
     @Test func anOwnLaterMessageEndsAFiredWaitButNotAPendingOne() throws {
         let box = try Box()
         try box.ask()

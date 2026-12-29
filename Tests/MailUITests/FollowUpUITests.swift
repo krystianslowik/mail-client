@@ -46,6 +46,50 @@ struct FollowUpUITests {
         #expect(model.followUps[key]?.firedAt != nil)
     }
 
+    /// A fired wait on a thread that is in Sent only.
+    private func sentOnly() throws -> ThreadKey {
+        let key = ThreadKey("praca", "sent")
+        try model.store.save("praca", Message(
+            id: "sent", threadID: "sent", date: Date().addingTimeInterval(-86_400), subject: "Pytanie",
+            labelIDs: ["SENT"], participants: [.from: [Address(email: "praca@example.com")],
+                                               .to: [Address(email: "ala@client.example"),
+                                                     Address(email: "jan@client.example")]],
+            bodyText: "?"))
+        try model.store.setFollowUp(key, .workingDays(1), only: "jan@client.example", now: Date())
+        try model.store.checkFollowUps("praca", now: Date().addingTimeInterval(14 * 86_400))
+        model.reload()
+        model.open(key, byUser: false)
+        #expect(model.currentFollowUp?.firedAt != nil)
+        return key
+    }
+
+    @Test func aSentOnlyThreadIsArchivedOrSnoozedAndUndone() throws {
+        let key = try sentOnly()
+        model.archive()
+        #expect(model.followUps.isEmpty && !model.threads.contains { $0.key == key })
+        press("z")
+        #expect(model.followUps[key]?.firedAt != nil)
+        model.open(key, byUser: false)
+        model.snooze(until: Date().addingTimeInterval(3600))
+        // No snooze: the wait itself moves.
+        #expect(model.snoozes.isEmpty && model.followUps[key]?.firedAt == nil)
+        press("z")
+        #expect(model.followUps[key]?.firedAt != nil && model.snoozes.isEmpty)
+    }
+
+    @Test func waitingLongerKeepsThePersonAndTheRowCycles() throws {
+        let key = try sentOnly()
+        press("w")
+        let row = MailModel.followUpDays.count + 1
+        #expect(model.overlayRows[row].title.contains("jan@client.example"))
+        model.choose(row)
+        #expect(model.overlayRows[row].title == model.text.waitingForAny)
+        model.handle(.enter)
+        #expect(model.overlayRows[row].title.contains("ala@client.example"))
+        model.choose(1)
+        #expect(model.followUps[key]?.awaited == ["ala@client.example"])
+    }
+
     @Test func aFollowUpIsOnlyWrittenNeverSent() throws {
         let key = try fire()
         model.open(key, byUser: false)

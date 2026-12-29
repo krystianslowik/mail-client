@@ -18,7 +18,9 @@ extension MailModel {
             guard bin == nil, !listsWriting, targets.contains(where: { !$0.threadID.hasPrefix("draft:") }) else { return }
         }
         customTime = false
-        followUpOnly = composer?.draft.followUpFrom ?? ""
+        // Waiting longer for one person stays a wait for that one.
+        let kept = currentFollowUp.flatMap { $0.awaited.count == 1 && followUpCandidates.count > 1 ? $0.awaited[0] : nil }
+        followUpOnly = composer.map(\.draft.followUpFrom) ?? kept ?? ""
         show(.followUp)
     }
 
@@ -63,11 +65,12 @@ extension MailModel {
             let chosen = people.first { $0.email.lowercased() == followUpOnly }
             let title = chosen.map { text.waitingOnlyFor($0.name.isEmpty ? $0.email : $0.name) } ?? text.waitingForAny
             // Each press takes the next one, and after the last all of them again.
+            let row = list.count
             list.append((OverlayRow(title: title), {
                 let at = people.firstIndex { $0.email.lowercased() == self.followUpOnly }.map { $0 + 1 } ?? 0
                 self.followUpOnly = at < people.count ? people[at].email.lowercased() : ""
                 self.show(.followUp)
-                self.overlayIndex = list.count
+                self.overlayIndex = row
             }))
         }
         if composer.map({ $0.draft.followUp != nil }) ?? (currentFollowUp != nil) {

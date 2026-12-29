@@ -1261,7 +1261,7 @@ public final class MailModel {
             return [(OverlayRow(title: raw.isEmpty ? text.proposeReply : text.write, shortcut: "↩"), { self.askForDraft(raw) })]
         case .commands:
             var list = commandList.filter { matches($0.0.title) }
-            if !raw.isEmpty {
+            if !raw.isEmpty && composer == nil {
                 list.append((OverlayRow(title: text.searchFor(raw)), { self.startSearch(raw) }))
             }
             return list

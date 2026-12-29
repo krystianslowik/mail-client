@@ -152,7 +152,13 @@ enum Snapshot {
         Scenario(name: "remind-picker") { model in
             model.showFollowUp()
         },
-        Scenario(name: "pl-remind-composer", setup: { model in
+        Scenario(name: "pl-remind-composer", size: NSSize(width: 760, height: 520), setup: { model in
+            model.setKey(true)
+            for var account in model.accounts {
+                account.ai = true
+                try? model.store.updateAccount(account)
+            }
+            model.reload()
             model.compose()
             model.edit(.to, "marta@example.com, jan@example.com")
             model.edit(.subject, "Umowa")
