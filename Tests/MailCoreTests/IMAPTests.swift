@@ -65,9 +65,11 @@ struct IMAPParserTests {
         #expect(response.kind == .status(tag: "A1", status: "NO") && response.codeName == "AUTHENTICATIONFAILED")
     }
 
-    @Test func deepNestingAndBrokenListsAreRefused() {
-        let deep = "* X " + String(repeating: "(", count: 1000) + String(repeating: ")", count: 1000)
-        #expect(throws: MailWireError.self) { try IMAPParser.parse([IMAPPiece(text: Array(deep.utf8))]) }
+    @Test func deepNestingIsPassedOverAndBrokenListsAreRefused() throws {
+        let deep = "* X " + String(repeating: "(", count: 1000) + "\")\"" + String(repeating: ")", count: 1000) + " y"
+        #expect(try IMAPParser.parse([IMAPPiece(text: Array(deep.utf8))]).values.last == .atom("y"))
+        #expect(try IMAPParser.parse([IMAPPiece(text: Array("A1 NO [(] no".utf8))]).code.isEmpty)
+        #expect(UIDSet(parsing: "0,9223372036854775807,4294967296,7").written == "7")
         #expect(throws: MailWireError.self) { try IMAPParser.parse([IMAPPiece(text: Array("* X (a".utf8))]) }
     }
 

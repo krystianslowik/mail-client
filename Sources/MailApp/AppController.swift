@@ -929,10 +929,11 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
                         if !found.open.isEmpty { view?.update { $0.accept(found) }; return }
                         chosen = [:]
                     }
+                    let first = self?.model.accounts.isEmpty == true
                     try await setup.add(store, tokens: tokens, chosen: chosen)
                     guard let self, let sheet else { return }
                     window.endSheet(sheet)
-                    imapAdded(setup.id)
+                    imapAdded(setup.id, first: first)
                 } catch {
                     let text = self?.model.text
                     if let text, !Task.isCancelled { view?.update { $0.failed(error, text) } }
@@ -943,10 +944,10 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         view.focus()
     }
 
-    private func imapAdded(_ id: String) {
+    private func imapAdded(_ id: String, first: Bool) {
         engines[id] = nil
         model.reload()
-        if model.accounts.count == 1 { model.seedSplits() }
+        if first { model.seedSplits() }
         if model.notifications { notifier.ask() }
         perform(.sync)
     }

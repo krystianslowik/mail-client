@@ -18,6 +18,11 @@ public actor IMAPProvider: MailProvider {
     private var busy = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
     /// The UIDs of one mailbox while it is being paged through.
+    /// Where this provider's own moves put messages: not new mail when it is listed.
+    private var moved: Set<String> = []
+    /// Folders still recorded that the server no longer lists, until a whole run has looked for
+    /// what was in them.
+    private var vanishedFolders: Set<String> = []
     private var listed: (mailbox: String, validity: Int64, query: String, uids: [Int64])?
 
     static let headerFields = "BODY.PEEK[HEADER.FIELDS (MESSAGE-ID DATE FROM SUBJECT)]"
@@ -64,14 +69,18 @@ public actor IMAPProvider: MailProvider {
         if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() }
     }
 
-    private func locked<T: Sendable>(_ body: (IMAPSession) async throws -> T) async throws -> T {
+    /// Refusals that may well not be repeated.
+    private static let passing: Set<String> = ["UNAVAILABLE", "INUSE", "LIMIT", "SERVERBUG"]
+
+    /// With `final` the caller's queue drops what the server refuses, instead of asking forever.
+    private func locked<T: Sendable>(final: Bool = false, _ body: (IMAPSession) async throws -> T) async throws -> T {
         await lock()
         defer { unlock() }
         do {
             return try await body(try await connected())
         } catch let refusal as IMAPRefusal {
             // The queue keeps what was not done; a change the server refuses for good is dropped.
-            if refusal.code == "NOPERM" || refusal.code == "CANNOT" {
+            if refusal.code == "NOPERM" || refusal.code == "CANNOT" || (final && !Self.passing.contains(refusal.code)) {
                 throw ProviderError.badRequest(refusal.description)
             }
             throw ProviderError.http(0, refusal.description)
@@ -87,7 +96,14 @@ public actor IMAPProvider: MailProvider {
         if let session, session.usable {
             // Servers drop idle connections; better to find out before a command that changes things.
             if Date().timeIntervalSince(session.lastUsed) < 20 { return session }
-            if (try? await session.noop()) != nil { return session }
+            // After a sleep the line may be dead without saying so.
+            let watchdog = Task {
+                try await Task.sleep(for: .seconds(10))
+                session.abort()
+            }
+            let alive = (try? await session.noop()) != nil
+            watchdog.cancel()
+            if alive { return session }
         }
         session = nil
         guard let endpoint = server.imap else { throw AuthError.reauthorizationRequired }
@@ -121,7 +137,8 @@ public actor IMAPProvider: MailProvider {
             try store.saveMailbox(accountID, box)
             boxes.append(box)
         }
-        for gone in known.keys { try store.removeMailbox(accountID, gone) }
+        // Kept until `changes` has looked everywhere: their places say what moved where.
+        vanishedFolders = Set(known.keys)
         return boxes.sorted { (Self.order($0.role), $0.id) < (Self.order($1.role), $1.id) }
     }
 
@@ -132,7 +149,17 @@ public actor IMAPProvider: MailProvider {
     private func folders(_ session: IMAPSession) async throws -> [ServerMailbox] {
         let known = try store.mailboxes(accountID)
         if known.isEmpty { return try await refresh(session) }
-        return known.sorted { (Self.order($0.role), $0.id) < (Self.order($1.role), $1.id) }
+        return known.filter { !vanishedFolders.contains($0.id) }
+            .sorted { (Self.order($0.role), $0.id) < (Self.order($1.role), $1.id) }
+    }
+
+    /// Nil when the server refuses to open a folder other than the inbox: the rest still syncs.
+    private func open(_ session: IMAPSession, _ box: ServerMailbox) async throws -> IMAPSelected? {
+        do {
+            return try await session.select(box.id)
+        } catch let refusal as IMAPRefusal where box.role != .inbox && !Self.passing.contains(refusal.code) {
+            return nil
+        }
     }
 
     private func box(_ role: MailboxRole, _ session: IMAPSession) async throws -> ServerMailbox? {
@@ -275,7 +302,11 @@ public actor IMAPProvider: MailProvider {
             }
             let query = scope == .recent ? "SINCE \(Self.since(Date().addingTimeInterval(-90 * 86_400)))" : ""
             while index < all.count {
-                let selected = try await session.select(all[index].id)
+                guard let selected = try await open(session, all[index]) else {
+                    index += 1
+                    token = nil
+                    continue
+                }
                 if let token, token.validity != 0, token.validity != selected.uidValidity {
                     throw ProviderError.badRequest("mailbox changed")
                 }
@@ -295,6 +326,7 @@ public actor IMAPProvider: MailProvider {
                 if rest.count > page.count, let lowest = page.last {
                     next = PageToken(mailbox: selected.mailbox, validity: selected.uidValidity, below: lowest)
                 } else if index + 1 < all.count {
+                    // The next folder, whatever it holds.
                     next = PageToken(mailbox: all[index + 1].id, validity: 0, below: Int64.max)
                 }
                 if !seen.isEmpty || next == nil {
@@ -318,6 +350,8 @@ public actor IMAPProvider: MailProvider {
             var v: Int64
             var n: Int64
             var m: Int64
+            /// The role it was listed under: a new one changes every label in it.
+            var r: String?
         }
         var boxes: [String: Box] = [:]
 
@@ -330,8 +364,9 @@ public actor IMAPProvider: MailProvider {
         try await locked { session in
             var cursor = Cursor()
             for box in try await refresh(session) {
-                let selected = try await session.select(box.id)
-                cursor.boxes[box.id] = Cursor.Box(v: selected.uidValidity, n: selected.uidNext, m: selected.highestModSeq)
+                guard let selected = try await open(session, box) else { continue }
+                cursor.boxes[box.id] = Cursor.Box(v: selected.uidValidity, n: selected.uidNext, m: selected.highestModSeq,
+                                                  r: box.role.rawValue)
             }
             return cursor.encoded
         }
@@ -358,8 +393,12 @@ public actor IMAPProvider: MailProvider {
             var stale: [ServerLocation] = []
             let boxes = try await refresh(session)
             for box in boxes {
-                let selected = try await session.select(box.id)
-                next.boxes[box.id] = Cursor.Box(v: selected.uidValidity, n: selected.uidNext, m: selected.highestModSeq)
+                guard let selected = try await open(session, box) else {
+                    next.boxes[box.id] = old.boxes[box.id]
+                    continue
+                }
+                next.boxes[box.id] = Cursor.Box(v: selected.uidValidity, n: selected.uidNext, m: selected.highestModSeq,
+                                                r: box.role.rawValue)
                 let mine = before[box.id] ?? []
                 let known = Dictionary(mine.filter { $0.uidValidity == selected.uidValidity }.map { ($0.uid, $0) },
                                        uniquingKeysWith: { a, _ in a })
@@ -367,13 +406,16 @@ public actor IMAPProvider: MailProvider {
                 let was = old.boxes[box.id]
 
                 /// New to the account: not merely moved here from another folder.
+                let ours = moved
                 func arrived(_ seen: [Seen], from uid: Int64) {
-                    for item in seen where item.uid >= uid && (places[item.id] ?? []).subtracting([box.id]).isEmpty {
+                    for item in seen where item.uid >= uid && (places[item.id] ?? []).subtracting([box.id]).isEmpty
+                        && !ours.contains(Self.draftID(ServerLocation(
+                            mailboxID: box.id, uidValidity: selected.uidValidity, uid: item.uid))) {
                         added.insert(item.id)
                     }
                 }
 
-                guard let was, was.v == selected.uidValidity, known.count == mine.count else {
+                guard let was, was.v == selected.uidValidity, was.r == box.role.rawValue, known.count == mine.count else {
                     let current = try await present(session)
                     let seen = try await listing(session, selected, current)
                     changed.formUnion(seen.map(\.id))
@@ -450,7 +492,13 @@ public actor IMAPProvider: MailProvider {
                 }
                 changed.formUnion(try await listing(session, selected, unknown).map(\.id))
             }
+            for gone in vanishedFolders {
+                stale += before[gone] ?? []
+            }
             try store.removeLocations(accountID, stale)
+            for gone in vanishedFolders { try store.removeMailbox(accountID, gone) }
+            vanishedFolders = []
+            moved = []
             let deleted = try store.unlocated(accountID)
             return ChangeSet(added: added.subtracting(deleted), changed: changed.subtracting(deleted),
                              deleted: deleted, cursor: next.encoded)
@@ -501,10 +549,7 @@ public actor IMAPProvider: MailProvider {
                         lost.append(location)
                     }
                 }
-                if !lost.isEmpty {
-                    // Kept for now: the header key of a lost place is how the message is found again.
-                    try await search(session, for: lost, ids: here)
-                }
+                try store.removeLocations(accountID, lost)
             }
         }
 
@@ -512,28 +557,42 @@ public actor IMAPProvider: MailProvider {
         return result
     }
 
-    /// Looks for moved messages by Message-ID in every folder, then forgets the old places.
-    private func search(_ session: IMAPSession, for lost: [ServerLocation], ids: [(String, ServerLocation)]) async throws {
-        let missing = ids.filter { pair in lost.contains(pair.1) }
-        for (id, _) in missing {
-            guard let header = try store.message(accountID, id)?.messageIDHeader, !header.isEmpty else { continue }
+    /// `locate` again for what moved while it was being looked at.
+    private func verified(_ session: IMAPSession, _ ids: [String]) async throws -> [String: [Found]] {
+        var result = try await locate(session, ids)
+        let missing = ids.filter { result[$0] == nil }
+        if !missing.isEmpty {
+            // Moved meanwhile, or its folder renamed: only a look everywhere tells that it is gone.
+            try await find(session, missing)
+            result.merge(try await locate(session, missing)) { _, new in new }
+        }
+        return result
+    }
+
+    private func find(_ session: IMAPSession, _ ids: [String]) async throws {
+        try await refresh(session)
+        var unnamed = false
+        for id in ids {
+            guard let message = try store.message(accountID, id) else { continue }
+            let header = message.messageIDHeader
+            if header.isEmpty {
+                unnamed = true
+                continue
+            }
             for box in try await folders(session) {
-                let selected = try await session.select(box.id)
+                guard let selected = try await open(session, box) else { continue }
                 for uid in try await present(session, [.raw("HEADER Message-ID "), .string(header)]) {
                     try store.setLocation(accountID, id, at: ServerLocation(
                         mailboxID: box.id, uidValidity: selected.uidValidity, uid: uid))
                 }
             }
         }
-        try store.removeLocations(accountID, lost)
-    }
-
-    /// `locate` again for what moved while it was being looked at.
-    private func verified(_ session: IMAPSession, _ ids: [String]) async throws -> [String: [Found]] {
-        var result = try await locate(session, ids)
-        let moved = try ids.filter { try result[$0] == nil && !store.locations(accountID, $0).isEmpty }
-        if !moved.isEmpty { result.merge(try await locate(session, moved)) { _, new in new } }
-        return result
+        // Without a Message-ID only the stand-in key can tell, so everything is listed.
+        guard unnamed else { return }
+        for box in try await folders(session) {
+            guard let selected = try await open(session, box) else { continue }
+            _ = try await listing(session, selected, try await present(session))
+        }
     }
 
     public func currentLabels(_ ids: [String]) async throws -> [String: Set<String>] {
@@ -648,7 +707,7 @@ public actor IMAPProvider: MailProvider {
     // MARK: Actions
 
     public func apply(_ change: PendingChange) async throws -> Set<String> {
-        try await locked { session in
+        try await locked(final: true) { session in
             guard var places = try await verified(session, [change.messageID])[change.messageID], !places.isEmpty
             else { throw ProviderError.notFound }
             var set: [String] = [], clear: [String] = []
@@ -717,11 +776,11 @@ public actor IMAPProvider: MailProvider {
         for place in moving {
             let moved = try await move(session, change.messageID, place, to: target)
             places.removeAll { $0.location == place.location }
-            if let moved { places.insert(moved, at: 0) }
+            places.insert(moved, at: 0)
         }
     }
 
-    private func move(_ session: IMAPSession, _ id: String, _ place: Found, to target: ServerMailbox) async throws -> Found? {
+    private func move(_ session: IMAPSession, _ id: String, _ place: Found, to target: ServerMailbox) async throws -> Found {
         let header = try store.message(accountID, id)?.messageIDHeader ?? ""
         let destination = try await session.select(target.id)
         var there: [Int64] = []
@@ -741,14 +800,19 @@ public actor IMAPProvider: MailProvider {
             try await session.select(target.id)
             uids = try await present(session, [.raw("HEADER Message-ID "), .string(header)])
         }
-        try store.removeLocations(accountID, [place.location])
         guard let uid = uids.max() else {
-            // Where it landed is unknown: the next listing of the target finds it by Message-ID.
-            return nil
+            // Where it landed is unknown: the next listing of the target finds it, by the old place.
+            return Found(box: target, location: ServerLocation(mailboxID: target.id), flags: place.flags)
         }
+        try await session.select(target.id)
         let location = ServerLocation(mailboxID: target.id, uidValidity: destination.uidValidity, uid: uid,
                                       flags: Self.flagText(place.flags))
-        try store.setLocation(accountID, id, at: location)
+        // Listed while the old place is there, so that mail without a Message-ID keeps its stand-in key.
+        if try await listing(session, destination, [uid]).first?.id != id {
+            try store.setLocation(accountID, id, at: location)
+        }
+        moved.insert(Self.draftID(location))
+        try store.removeLocations(accountID, [place.location])
         return Found(box: target, location: location, flags: place.flags)
     }
 
@@ -776,7 +840,7 @@ public actor IMAPProvider: MailProvider {
     public func saveDraft(id: String?, message: OutgoingMessage) async throws -> RemoteDraft {
         let data = Self.dated(message.data(), at: Date())
         let header = message.draft.rfcMessageID
-        return try await locked { session in
+        return try await locked(final: true) { session in
             guard let drafts = try await box(.drafts, session) else {
                 throw ProviderError.badRequest("the server has no drafts folder")
             }
@@ -839,10 +903,13 @@ public actor IMAPProvider: MailProvider {
         try await SMTPClient.submit(Self.dated(outgoing.data(includingBcc: false), at: date), from: outgoing.from.email,
                                     to: outgoing.recipients.map(\.email), endpoint: smtp, password: secret, dial: dial)
         // It is out. Nothing that fails from here on may look like a failed send.
-        if !Self.savesSent(smtp.host) {
-            try? await file(Self.dated(outgoing.data(), at: date), header: outgoing.draft.rfcMessageID)
+        var kept = Self.savesSent(smtp.host)
+        let copy = Self.dated(outgoing.data(), at: date)
+        for _ in 0..<2 where !kept {
+            kept = (try? await file(copy, header: outgoing.draft.rfcMessageID)) != nil
         }
-        if let draftID, let draft = Self.parseDraft(draftID) {
+        // Without a copy in Sent the draft is what is left of the text.
+        if kept, let draftID, let draft = Self.parseDraft(draftID) {
             _ = try? await locked { session in try await remove(session, draft) }
         }
     }
@@ -873,10 +940,15 @@ public actor IMAPProvider: MailProvider {
     // MARK: Search
 
     /// IMAP criteria for the query, or nil when no message can match.
-    static func criteria(_ query: SearchQuery, email: String, labels: [String: String]) -> (args: [IMAPArg], only: Set<String>?) {
+    static func criteria(_ query: SearchQuery, email: String, labels: [String: String])
+        -> (args: [IMAPArg], only: Set<String>?, without: Set<String>) {
         var args: [IMAPArg] = []
         var only: Set<String>?
-        func restrict(_ mailbox: String?) { only = (only ?? Set(mailbox.map { [$0] } ?? [])).intersection(mailbox.map { [$0] } ?? []) }
+        var without: Set<String> = []
+        func restrict(_ mailbox: String?, _ negated: Bool) {
+            let one = Set(mailbox.map { [$0] } ?? [])
+            if negated { without.formUnion(one) } else { only = (only ?? one).intersection(one) }
+        }
         for (index, term) in query.terms.enumerated() {
             let written = query.written[index]
             var key: [IMAPArg] = []
@@ -888,11 +960,11 @@ public actor IMAPProvider: MailProvider {
             case .subject: text("SUBJECT", written)
             case .filename: text("TEXT", written)
             case .attachment: key = [.raw("HEADER Content-Type multipart/mixed")]
-            case .label(let name): restrict(labels[name]); continue
+            case .label(let name): restrict(labels[name], term.negated); continue
             case .system(let id):
                 if id == "UNREAD" { key = [.raw("UNSEEN")] }
                 else if id == "STARRED" { key = [.raw("FLAGGED")] }
-                else { restrict(labels[id]); continue }
+                else { restrict(labels[id], term.negated); continue }
             case .date(let before, let time):
                 key = [.raw("\(before ? "BEFORE" : "SINCE") \(since(Date(timeIntervalSince1970: time)))")]
             }
@@ -900,7 +972,7 @@ public actor IMAPProvider: MailProvider {
             if term.negated { args.append(.raw("NOT ")) }
             args += key
         }
-        return (args, only)
+        return (args, only, without)
     }
 
     public func search(_ query: SearchQuery, limit: Int) async throws -> [String] {
@@ -911,9 +983,9 @@ public actor IMAPProvider: MailProvider {
                 labels[SearchQuery.labelKey(box.name)] = box.id
                 if let id = Self.label(box) { labels[id] = box.id }
             }
-            let (args, only) = Self.criteria(query, email: email, labels: labels)
+            let (args, only, without) = Self.criteria(query, email: email, labels: labels)
             var found: [Seen] = []
-            for box in boxes where only?.contains(box.id) ?? true {
+            for box in boxes where (only?.contains(box.id) ?? true) && !without.contains(box.id) {
                 let wanted = switch query.scope {
                 case .live: box.role != .trash && box.role != .spam
                 case .trash: box.role == .trash

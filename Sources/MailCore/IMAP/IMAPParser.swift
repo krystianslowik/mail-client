@@ -87,7 +87,8 @@ enum IMAPParser {
             var rest = words.count > 2 ? Array(words[2]) : []
             if rest.first == UInt8(ascii: "["), let end = rest.firstIndex(of: UInt8(ascii: "]")) {
                 var tokens = Tokens([IMAPPiece(text: Array(rest[1..<end]))])
-                response.code = try tokens.all()
+                // A code that cannot be read is no code.
+                response.code = (try? tokens.all()) ?? []
                 rest = Array(rest[(end + 1)...].drop { $0 == 32 })
             }
             response.message = clean(String(decoding: rest, as: UTF8.self))
@@ -114,6 +115,33 @@ enum IMAPParser {
             return values
         }
 
+        /// Past the parenthesis that closes the list just opened, without building it.
+        private mutating func skipList() throws {
+            var open = 1
+            var quoted = false
+            while piece < pieces.count {
+                let text = pieces[piece].text
+                while index < text.count {
+                    let byte = text[index]
+                    index += 1
+                    if quoted {
+                        if byte == UInt8(ascii: "\\") { index += 1 }
+                        else if byte == UInt8(ascii: "\"") { quoted = false }
+                    } else if byte == UInt8(ascii: "\"") {
+                        quoted = true
+                    } else if byte == UInt8(ascii: "(") {
+                        open += 1
+                    } else if byte == UInt8(ascii: ")") {
+                        open -= 1
+                        if open == 0 { return }
+                    }
+                }
+                piece += 1
+                index = 0
+            }
+            throw MailWireError.protocolError("unclosed list")
+        }
+
         private mutating func next(depth: Int, closing: Bool) throws -> IMAPValue? {
             count += 1
             guard count <= IMAPParser.maxValues else { throw MailWireError.protocolError("response too large") }
@@ -137,7 +165,11 @@ enum IMAPParser {
             switch text[index] {
             case UInt8(ascii: "("):
                 index += 1
-                guard depth < IMAPParser.maxDepth else { throw MailWireError.protocolError("nested too deep") }
+                // Deeper than any real mail goes: passed over, so that one message cannot stop the rest.
+                if depth >= IMAPParser.maxDepth {
+                    try skipList()
+                    return .null
+                }
                 var values: [IMAPValue] = []
                 while let value = try next(depth: depth + 1, closing: true) {
                     if value == .atom(")") { return .list(values) }
@@ -256,10 +288,13 @@ struct UIDSet: Sendable, Equatable {
     init(parsing text: String) {
         ranges = text.split(separator: ",").compactMap { item in
             let ends = item.split(separator: ":").compactMap { Int64($0) }
-            guard let low = ends.min(), let high = ends.max() else { return nil }
+            guard let low = ends.min(), let high = ends.max(), Self.valid(low), Self.valid(high) else { return nil }
             return low...high
         }
     }
+
+    /// UIDs and the numbers like them are unsigned 32 bit; anything else is not one.
+    static func valid(_ uid: Int64) -> Bool { uid > 0 && uid <= Int64(UInt32.max) }
 
     func contains(_ uid: Int64) -> Bool { ranges.contains { $0.contains(uid) } }
     var first: Int64? { ranges.first?.lowerBound }

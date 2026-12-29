@@ -24,7 +24,7 @@ enum IMAPMIME {
 
     /// Old mail puts eight-bit bytes into headers.
     static func text(_ bytes: [UInt8]) -> String {
-        String(validating: bytes, as: UTF8.self) ?? String(bytes: bytes, encoding: .isoLatin1) ?? ""
+        String(bytes: bytes, encoding: .utf8) ?? String(bytes: bytes, encoding: .isoLatin1) ?? ""
     }
 
     struct Leaf {

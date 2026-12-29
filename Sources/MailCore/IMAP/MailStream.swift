@@ -4,13 +4,15 @@ import NIOPosix
 import NIOSSL
 
 /// Why a mail connection failed. Server text is kept short and without control characters.
-public enum MailWireError: Error, Equatable, CustomStringConvertible {
+public enum MailWireError: Error, Equatable, CustomStringConvertible, LocalizedError {
     case closed
     case timedOut
     /// The connection could not be made or TLS failed, certificate checks included.
     case tls(String)
     case connect(String)
     case protocolError(String)
+
+    public var errorDescription: String? { description }
 
     public var description: String {
         switch self {
@@ -118,8 +120,10 @@ private final class NIOConnection: MailStream {
     }
 
     func startTLS() async throws {
-        let channel = channel, context = context, host = host
+        let channel = channel, context = context, host = host, inbox = inbox
         try await channel.eventLoop.submit {
+            // Whatever is already here came in the clear and must not be read as protected.
+            guard inbox.isUntouched else { throw MailWireError.tls("unexpected data before TLS") }
             try channel.pipeline.syncOperations.addHandler(Self.tlsHandler(context, host), position: .first)
         }.get()
     }
@@ -140,6 +144,8 @@ private final class Inbox: ChannelInboundHandler, @unchecked Sendable {
     /// More than any one answer may hold: a server that pushes this much unasked is cut off.
     private static let limit = 128 << 20
     private static let patience = TimeAmount.seconds(90)
+
+    var isUntouched: Bool { chunks.isEmpty && failure == nil }
 
     func next(_ promise: EventLoopPromise<[UInt8]>, channel: any Channel) {
         if !chunks.isEmpty {

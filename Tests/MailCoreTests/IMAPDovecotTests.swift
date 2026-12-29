@@ -232,6 +232,67 @@ struct DovecotTests {
         #expect(try await a.other.session.search([.raw("FLAGGED")]).count == 1)
     }
 
+    @Test(arguments: variants) func aRenamedFolderKeepsItsMailAndWhatIsQueued(_ ignoring: Set<String>) async throws {
+        let a = try await Account_(ignoring: ignoring)
+        try await a.other.session.create("Stare")
+        try await a.other.deliver("W folderze", id: "<r@example.com>", to: "Stare")
+        try await a.other.deliver("Bez numeru", id: nil, to: "Stare")
+        let provider = try a.provider()
+        try await a.sync(provider)
+        let named = try a.one("W folderze"), bare = try a.one("Bez numeru")
+        try a.store.apply(a.user, messageIDs: [named.id, bare.id], add: ["STARRED"])
+        try await a.other.session.select("INBOX")
+        try await a.other.session.command([.raw("RENAME \"Stare\" \"Nowe\"")])
+        try await a.sync(provider)
+        #expect(try a.one("W folderze").id == named.id && a.one("Bez numeru").id == bare.id)
+        #expect(try a.one("W folderze").labelIDs == ["imap:Nowe", "STARRED", "UNREAD"])
+        #expect(try a.one("Bez numeru").labelIDs.contains("STARRED"))
+        #expect(try a.store.mailboxes(a.user).map(\.id).contains("Nowe"))
+        #expect(!(try a.store.mailboxes(a.user).map(\.id).contains("Stare")))
+    }
+
+    @Test(arguments: variants) func ownMovesAreNotNewMail(_ ignoring: Set<String>) async throws {
+        let a = try await Account_(ignoring: ignoring)
+        try await a.other.deliver("Tam i z powrotem", id: "<t@example.com>")
+        try await a.other.deliver("Bez numeru", id: nil)
+        let provider = try a.provider()
+        try await a.sync(provider)
+        for subject in ["Tam i z powrotem", "Bez numeru"] {
+            let message = try a.one(subject)
+            var cursor = try await provider.startCursor()
+            for (add, remove) in [([], ["INBOX"]), (["INBOX"], [String]())] {
+                _ = try await provider.apply(PendingChange(messageID: message.id, add: add, remove: remove, throughSequence: 0))
+                let changes = try await provider.changes(since: cursor)
+                #expect(changes.added.isEmpty && changes.deleted.isEmpty)
+                cursor = changes.cursor
+            }
+        }
+    }
+
+    @Test func aMailNestedTooDeepDoesNotStopTheSync() async throws {
+        let a = try await Account_()
+        var raw = "Subject: Deep\r\nMessage-ID: <deep@example.com>\r\nMIME-Version: 1.0\r\n"
+        for level in 0..<60 { raw += "Content-Type: multipart/mixed; boundary=b\(level)\r\n\r\n--b\(level)\r\n" }
+        raw += "Content-Type: text/plain\r\n\r\nx\r\n"
+        for level in (0..<60).reversed() { raw += "--b\(level)--\r\n" }
+        _ = try await a.other.session.append(Array(raw.utf8), to: "INBOX", flags: "")
+        try await a.other.deliver("Po nim", id: "<after@example.com>")
+        try await a.sync(try a.provider())
+        #expect(try a.all().count == 2)
+    }
+
+    @Test func aCopyTheServerFiledItselfIsNotDoubled() async throws {
+        let a = try await Account_()
+        let provider = try a.provider()
+        try await a.sync(provider)
+        let draft = try a.store.saveDraft(Draft(accountID: a.user, to: [Address(email: "z@example.com")], subject: "Raz"))
+        try await a.other.deliver("Raz", id: draft.rfcMessageID, to: "Sent")
+        try a.store.queueSend(draft.id, at: Date())
+        try await a.sync(provider)
+        #expect(try await a.other.uids("Sent").count == 1)
+        #expect(try await a.other.uids("Drafts").isEmpty)
+    }
+
     @Test func attachmentsSearchAndPages() async throws {
         let a = try await Account_()
         let file = Data((0..<200_000).map { UInt8($0 % 251) })

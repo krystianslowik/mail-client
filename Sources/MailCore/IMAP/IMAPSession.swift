@@ -69,6 +69,9 @@ final class IMAPSession: @unchecked Sendable {
 
     deinit { stream.close() }
 
+    /// Cuts the line from outside a command that does not come back.
+    func abort() { stream.close() }
+
     func close() {
         usable = false
         stream.close()
@@ -294,8 +297,8 @@ final class IMAPSession: @unchecked Sendable {
             }
             let value = response.code.count > 1 ? response.code[1].number ?? 0 : 0
             switch response.codeName {
-            case "UIDVALIDITY": box.uidValidity = value
-            case "UIDNEXT": box.uidNext = value
+            case "UIDVALIDITY" where UIDSet.valid(value): box.uidValidity = value
+            case "UIDNEXT" where UIDSet.valid(value): box.uidNext = value
             case "HIGHESTMODSEQ": box.highestModSeq = value
             default: break
             }
@@ -351,7 +354,7 @@ final class IMAPSession: @unchecked Sendable {
                 }
             }
             // Unasked flag updates carry no UID.
-            guard item.uid > 0 else { continue }
+            guard UIDSet.valid(item.uid) else { continue }
             if var known = messages[item.uid] {
                 known.flags = item.flags ?? known.flags
                 known.internalDate = item.internalDate ?? known.internalDate
@@ -383,7 +386,7 @@ final class IMAPSession: @unchecked Sendable {
         }
         let result = try await command([.raw(ascii ? "UID SEARCH " : "UID SEARCH CHARSET UTF-8 ")] + criteria)
         return result.data.filter { $0.values.first?.text?.uppercased() == "SEARCH" }
-            .flatMap { $0.values.dropFirst().compactMap(\.number) }
+            .flatMap { $0.values.dropFirst().compactMap(\.number).filter(UIDSet.valid) }
     }
 
     func store(_ set: UIDSet, _ operation: String, _ flags: String) async throws {
@@ -391,7 +394,8 @@ final class IMAPSession: @unchecked Sendable {
     }
 
     /// The UIDs in the target, in the order of the source set.
-    private static func copied(_ responses: [IMAPResponse]) -> [Int64] {
+    private func copied(_ responses: [IMAPResponse]) -> [Int64] {
+        guard has("UIDPLUS") else { return [] }
         for response in responses where response.codeName == "COPYUID" && response.code.count > 3 {
             return UIDSet(parsing: response.code[3].text ?? "").ranges.flatMap { range in
                 range.count < 10_000 ? Array(range) : []
@@ -404,11 +408,11 @@ final class IMAPSession: @unchecked Sendable {
     func move(_ set: UIDSet, to mailbox: String) async throws -> [Int64] {
         if has("MOVE") {
             let result = try await command([.raw("UID MOVE \(set.written) "), .mailbox(mailbox)])
-            return Self.copied(result.data + [result.done])
+            return copied(result.data + [result.done])
         }
         let result = try await command([.raw("UID COPY \(set.written) "), .mailbox(mailbox)])
         try await delete(set)
-        return Self.copied(result.data + [result.done])
+        return copied(result.data + [result.done])
     }
 
     /// Marks as deleted and, with UIDPLUS, removes exactly these. Without it they stay marked and
@@ -421,8 +425,8 @@ final class IMAPSession: @unchecked Sendable {
     /// Returns where it landed, when the server says.
     func append(_ message: [UInt8], to mailbox: String, flags: String) async throws -> (validity: Int64, uid: Int64)? {
         let done = try await command([.raw("APPEND "), .mailbox(mailbox), .raw(" (\(flags)) "), .literal(message)]).done
-        guard done.codeName == "APPENDUID", done.code.count > 2, let validity = done.code[1].number,
-              let uid = done.code[2].number else { return nil }
+        guard has("UIDPLUS"), done.codeName == "APPENDUID", done.code.count > 2, let validity = done.code[1].number,
+              let uid = done.code[2].number, UIDSet.valid(validity), UIDSet.valid(uid) else { return nil }
         return (validity, uid)
     }
 
