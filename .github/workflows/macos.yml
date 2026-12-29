@@ -48,3 +48,7 @@ jobs:
             commit -m "Update app screenshots [skip ci]"
           git pull --rebase origin main
           git push origin HEAD:main
+      # Last, so that a failure loses neither the DMG nor the pictures and figures.
+      - name: Motion smoke run on the demo mailbox
+        run: ./build/mail-client.app/Contents/MacOS/mail-client --smoke
+        timeout-minutes: 3

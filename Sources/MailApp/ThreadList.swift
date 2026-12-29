@@ -144,6 +144,34 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     /// For the snapshot run, which checks that a click reaches the table.
     var tableView: NSTableView { table }
 
+    /// For the smoke run, once motion is over: how the rows on screen differ from the model.
+    var settledProblems: [String] {
+        var problems: [String] = [], keys: [ThreadKey] = []
+        for case .thread(let thread, _, _) in rows { keys.append(thread.key) }
+        if keys != model.threads.map(\.key) {
+            problems.append("the list holds \(keys.count) threads, the model \(model.threads.count), or in another order")
+        }
+        if table.numberOfRows != rows.count { problems.append("the table has \(table.numberOfRows) rows of \(rows.count)") }
+        if !carried.isEmpty { problems.append("rows are still drawn as carried") }
+        let visible = table.rows(in: table.visibleRect)
+        for index in visible.location..<NSMaxRange(visible) where rows.indices.contains(index) {
+            guard let view = table.rowView(atRow: index, makeIfNecessary: false) else {
+                problems.append("row \(index) is on screen without a view")
+                continue
+            }
+            if view.layer?.animationKeys()?.contains(where: { $0.hasPrefix("row") }) == true {
+                problems.append("row \(index) is still sliding")
+            }
+            guard case .thread(let thread, _, _) = rows[index],
+                  let now = model.threads.first(where: { $0.key == thread.key }) else { continue }
+            let star = now.labelIDs.contains("STARRED") ? ", \(model.text.starredTitle)" : ""
+            let expected = "\(model.sender(now)), \(now.subject)\(star)"
+            let shown = (table.view(atColumn: 0, row: index, makeIfNecessary: false) as? RowView)?.accessibilityLabel()
+            if shown != expected { problems.append("row \(index) shows \(shown ?? "nothing"), not \(expected)") }
+        }
+        return problems
+    }
+
     private func setUpTable() {
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("thread"))
         column.resizingMask = .autoresizingMask

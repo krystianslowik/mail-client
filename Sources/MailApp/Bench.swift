@@ -24,18 +24,21 @@ enum Bench {
         try await settle("memory with the window open")
 
         func time(_ name: String, _ count: Int, _ work: () -> Void) {
-            var worst = 0.0, total = 0.0
-            for _ in 0..<count {
+            var worst = 0.0, total = 0.0, slowest = ""
+            for index in 0..<count {
                 let start = ContinuousClock.now
                 autoreleasepool {
                     work()
                     draw(controller)
                 }
                 let spent = milliseconds(since: start)
-                worst = max(worst, spent)
+                if spent > worst {
+                    worst = spent
+                    slowest = "#\(index) on \(model.cursor?.threadID ?? "-")"
+                }
                 total += spent
             }
-            print("bench \(name): mean \((total / Double(count) * 10).rounded() / 10) ms, worst \(worst) ms")
+            print("bench \(name): mean \((total / Double(count) * 10).rounded() / 10) ms, worst \(worst) ms (\(slowest))")
         }
         time("next thread (J)", 40) { model.move(1) }
         for _ in 0..<10 { model.showMore() }
@@ -64,7 +67,8 @@ enum Bench {
         draw(controller)
         try await settle("memory with 10 unread HTML messages in one thread")
         reportWebKit("with 10 unread HTML messages")
-        time("next HTML thread (J), main thread", 15) { model.move(1) }
+        // Upwards: the letters are the oldest thread here, so there is nothing below them.
+        time("next HTML thread (J), main thread", 15) { model.move(-1) }
         model.go(to: .inbox)
         model.open(ThreadKey("a", "long"), byUser: false)
         draw(controller)

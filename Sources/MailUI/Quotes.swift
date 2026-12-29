@@ -90,11 +90,21 @@ public enum Quotes {
     /// Longer mail is shown whole: looking through it would hold up the window.
     private static let limit = 600_000
 
+    private static let marks = ["quote", "cite", "from:", "od:", "-----", "divrplyfwdmsg", "appendonsend",
+                                "forwarded", "przekaz"].map { Array($0.utf8) }
+    private static let firsts = Set(marks.map { $0[0] })
+
+    /// One pass over the bytes. A case-blind search for each mark takes too long on a large mail.
+    private static func mentionsQuote(_ html: String) -> Bool {
+        let bytes = html.utf8.map { $0 >= 65 && $0 <= 90 ? $0 + 32 : $0 }
+        return bytes.indices.contains { start in
+            firsts.contains(bytes[start]) && marks.contains { bytes[start...].starts(with: $0) }
+        }
+    }
+
     public static func splitHTML(_ html: String) -> String? {
         // Most mail quotes nothing, and says so without being taken apart.
-        guard html.utf8.count <= limit, ["quote", "cite", "from:", "od:", "-----", "divRplyFwdMsg", "appendonsend",
-                                        "forwarded", "przekaz"]
-            .contains(where: { html.range(of: $0, options: .caseInsensitive) != nil }) else { return nil }
+        guard html.utf8.count <= limit, mentionsQuote(html) else { return nil }
         let (tags, lines, last) = scan(html)
         var cuts: [String.Index] = []
         // Where each blockquote ends, by where it begins.

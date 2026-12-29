@@ -172,6 +172,8 @@ enum Snapshot {
             model.reload()
             model.showSnooze()
             model.snooze(until: Date().addingTimeInterval(86_400))
+            // Closed as after a choice, so the toolbar is in the picture and its clicks are checked.
+            model.closeOverlay()
             model.go(to: .snoozed)
         }, language: .pl),
         Scenario(name: "settings-agent", size: NSSize(width: 1280, height: 1500)) { model in
@@ -203,6 +205,7 @@ enum Snapshot {
         },
         Scenario(name: "written-dark", dark: true) { DemoMail.written($0) },
         Scenario(name: "invitation") { DemoMail.invitation($0) },
+        Scenario(name: "invitation-dark", dark: true) { DemoMail.invitation($0) },
         Scenario(name: "shortcuts") { $0.show(.shortcuts) },
         Scenario(name: "pl-shortcuts-small", size: NSSize(width: 760, height: 520), setup: { $0.show(.shortcuts) },
                  language: .pl),

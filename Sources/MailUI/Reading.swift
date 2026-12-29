@@ -57,6 +57,8 @@ extension MailModel {
         if InlineImages.lacksParts(whole ?? html, message.attachments),
            partsAsked.insert("\(cursor.accountID)/\(message.id)").inserted {
             onEffect(.loadBodies(accountID: cursor.accountID, messageIDs: [message.id]))
+        // Only a part with a content ID can be in the mail; without one there is nothing to look for.
+        guard message.attachments.contains(where: { !$0.contentID.isEmpty }) else { return (html, []) }
         }
         let wanted = InlineImages.wanted(whole ?? html, message.attachments)
         guard !wanted.isEmpty else { return (html, []) }
