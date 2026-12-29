@@ -39,6 +39,8 @@ Agent (MCP): przełącznik przy koncie uruchamia serwer na `127.0.0.1:47113`, "K
 
 ## Prawdziwa poczta (macOS 14+, Swift 6)
 
+Gmail:
+
 1. Google Cloud: nowy projekt, włącz Gmail API.
 2. OAuth consent screen: External, scope `gmail.modify`, status **In production** (w trybie Testing refresh token wygasa po 7 dniach). Bez weryfikacji Google pokaże ostrzeżenie; limit 100 użytkowników.
 3. Credentials: OAuth client typu **Desktop app**.
@@ -53,6 +55,25 @@ Lokalna baza: `~/Library/Application Support/mail-client/mail.db`. Poczta leży 
 Konto Google Workspace może wymagać zgody administratora na aplikację.
 
 Przy podpisie ad-hoc macOS pyta o dostęp do Keychain po każdym przebudowaniu. Raz na swoim Macu: `./scripts/signing-setup.sh` (potrzebuje `gh`). Skrypt robi certyfikat self-signed i wpisuje go do sekretów repozytorium; od następnego buildu tożsamość jest stała. Zrób kopię `~/.config/mail-client/signing`.
+
+## Microsoft 365 i Outlook.com
+
+Przez Microsoft Graph, logowanie OAuth z PKCE w przeglądarce, bez client secret. Rejestracja aplikacji (raz):
+
+1. https://entra.microsoft.com, Entra ID > App registrations > **New registration**. Potrzebne jest konto z katalogiem Entra (np. darmowe konto Azure); samo outlook.com może nie wystarczyć.
+2. Name: dowolna. Supported account types: **Any Entra ID Tenant + Personal Microsoft accounts** (dla samej jednej firmy: Single tenant).
+3. Redirect URI: platforma **Public client/native (mobile & desktop)**, adres dokładnie `http://localhost/callback`. Port jest dowolny (Microsoft go ignoruje dla localhost), ścieżka i słowo `localhost` muszą się zgadzać.
+4. API permissions > Add a permission > Microsoft Graph > **Delegated**: `User.Read`, `Mail.ReadWrite`, `Mail.Send`. `offline_access` aplikacja prosi sama. Nic więcej, żadnych uprawnień typu Application i żadnego sekretu.
+5. Z Overview skopiuj **Application (client) ID** i dopisz do `~/.config/mail-client/config.json` (chmod 600):
+
+       {"microsoft": {"client_id": "...", "tenant": "common"}}
+
+   Obok pól Google, jeśli je masz: `{"client_id": "...", "client_secret": "...", "microsoft": {...}}`. `tenant`: `common` (domyślnie), `organizations`, `consumers` albo identyfikator katalogu (wymagany przy Single tenant).
+6. Menu mail-client > Dodaj konto Microsoft, albo `swift run mailctl login microsoft`.
+
+**Zgoda administratora (konta firmowe i szkolne).** Domyślna polityka Microsoftu ("Let Microsoft manage your consent settings") nie pozwala zwykłemu użytkownikowi zgodzić się na `Mail.ReadWrite` dla obcej aplikacji; to samo dotyczy niezweryfikowanego wydawcy w cudzym katalogu i katalogów z wyłączoną zgodą użytkowników. Wtedy przeglądarka pokaże "Need admin approval" i nie wróci do aplikacji. Administrator zatwierdza raz: Enterprise apps > aplikacja > Permissions > Grant admin consent, albo link `https://login.microsoftonline.com/<tenant>/adminconsent?client_id=<client_id>`. Potem loguj się ponownie. Konta osobiste (outlook.com) zgadzają się same.
+
+Czego tu nie ma: etykiety są tylko na tym Macu (kategorie Outlooka wymagałyby dostępu do ustawień skrzynki), foldery są prawdziwe; zaproszenia z kalendarza nie mają karty; brak podpisu z serwera, zdjęć i workera. Szukanie na serwerze zwraca najwyżej 1000 wyników. Załączniki do 150 MB (limit wysyłki skrzynki bywa mniejszy).
 
 ## Zdjęcia współpracowników
 

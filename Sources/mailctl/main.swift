@@ -4,7 +4,8 @@ import MailCore
 // Exercises stage 1 against a real mailbox before the UI exists.
 
 let usage = """
-mailctl login [email]     add or re-authorize an account
+mailctl login [email]     add or re-authorize a Google account
+mailctl login microsoft [email]   the same for Microsoft 365 or Outlook.com
 mailctl accounts
 mailctl sync              sync all accounts
 mailctl inbox [n]         newest inbox threads
@@ -47,6 +48,23 @@ func show(_ threads: [ThreadSummary]) {
 }
 
 switch arguments.first {
+case "login" where arguments.count > 1 && arguments[1] == "microsoft":
+    guard let data = try? Data(contentsOf: paths.config), let config = MicrosoftConfig.read(data) else {
+        fail("Missing \"microsoft\": {\"client_id\": \"...\"} in \(paths.config.path), see the README.")
+    }
+    let microsoft = MicrosoftOAuth(config: config, transport: transport)
+    let listener = try LoopbackListener()
+    let attempt = microsoft.authorizationRequest(port: listener.port,
+                                                 loginHint: arguments.count > 2 ? arguments[2] : nil)
+    print("Open in the browser:\n\(attempt.url.absoluteString)")
+    print("If the page asks for an administrator's approval, stop here with Ctrl-C and ask for it.")
+    let open = Process()
+    open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    open.arguments = [attempt.url.absoluteString]
+    try? open.run()
+    let grant = try await microsoft.grant(redirect: listener.waitForRedirect(done: "You can close this tab."), for: attempt)
+    try microsoft.addAccount(grant, store: store, tokens: tokens)
+    print("Added \(grant.email)")
 case "login":
     let oauth = try oauth()
     let listener = try LoopbackListener()

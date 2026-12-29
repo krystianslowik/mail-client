@@ -28,6 +28,8 @@ public enum Effect: Equatable, Sendable {
     case markReadLater(ThreadKey)
     case sync
     case addAccount
+    /// Signs in with Microsoft; the address is filled in when an account asks to sign in again.
+    case addMicrosoftAccount(email: String?)
     /// Remember it and rebuild what holds text outside the window.
     case saveLanguage(Language)
     case saveReading(ReadingMode)
@@ -191,6 +193,8 @@ public final class MailModel {
     /// Set by the app: the size of the database on disk.
     public var databaseSize: Int64 = 0
     public private(set) var login = LoginState.idle
+    /// Whose sign-in is waiting or has failed, so that trying again goes to the same one.
+    public private(set) var loginKind = ProviderKind.gmail
     /// Stored mail being written, in the accounts on screen.
     private(set) var drafts: [Draft] = []
     var pendingSend: String?
@@ -509,10 +513,21 @@ public final class MailModel {
         show()
     }
 
-    public func signIn() { onEffect(.addAccount) }
+    /// Without a kind: again with the one in progress, else Google.
+    public func signIn(_ kind: ProviderKind? = nil, email: String? = nil) {
+        loginKind = kind ?? loginKind
+        onEffect(loginKind == .microsoft ? .addMicrosoftAccount(email: email) : .addAccount)
+    }
+
+    /// An account that was signed out goes back to its own provider.
+    public func signIn(account id: String) {
+        let account = accounts.first { $0.id == id }
+        signIn(account?.kind ?? .gmail, email: account?.email)
+    }
 
     public func setLogin(_ state: LoginState) {
         login = state
+        if state == .idle { loginKind = .gmail }
         onChange()
     }
 
@@ -1110,7 +1125,8 @@ public final class MailModel {
             (OverlayRow(title: text.searchMail, shortcut: "/"), { self.startSearch() }),
             (OverlayRow(title: text.toggleSidebar, shortcut: "["), { self.toggleSidebar() }),
             (OverlayRow(title: text.refresh, shortcut: "⌘R"), { self.onEffect(.sync) }),
-            (OverlayRow(title: text.addAccount), { self.onEffect(.addAccount) }),
+            (OverlayRow(title: text.addAccount), { self.signIn(.gmail) }),
+            (OverlayRow(title: text.addMicrosoftAccount), { self.signIn(.microsoft) }),
             (OverlayRow(title: text.settings, shortcut: "⌘,"), { self.showSettings() }),
             (OverlayRow(title: text.rulesTitle), { self.showRules() }),
             (OverlayRow(title: text.splitsTitle), { self.showSplits() }),

@@ -7,9 +7,17 @@ public enum Providers {
                             tokens: any TokenStore, oauth: () throws -> OAuth) throws -> any MailProvider {
         switch account.kind {
         case .gmail:
-            GmailClient(transport: transport,
+            return GmailClient(transport: transport,
                         tokens: AccountTokens(accountID: account.id, oauth: try oauth(), store: tokens))
-        case .imap, .microsoft:
+        case .microsoft:
+            guard let clientID = account.server.clientID else { throw ProviderError.badRequest("no client id") }
+            let config = MicrosoftConfig(clientID: clientID, tenant: account.server.tenant ?? "common")
+            return GraphProvider(accountID: account.id, email: account.email, capabilities: account.capabilities,
+                          store: store, transport: transport,
+                          tokens: MicrosoftTokens(accountID: account.id,
+                                                  oauth: MicrosoftOAuth(config: config, transport: transport),
+                                                  store: tokens))
+        case .imap:
             throw ProviderError.badRequest("\(account.kind.rawValue) accounts are not supported yet")
         }
     }

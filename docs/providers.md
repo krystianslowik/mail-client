@@ -1,8 +1,8 @@
 # Providers
 
 One account is one server behind `MailProvider` (`Sources/MailCore/Providers/MailProvider.swift`).
-Gmail (`Gmail/GmailProvider.swift`) is the first. IMAP with SMTP and Microsoft 365 (Graph) plug in
-the same way. `Tests/MailCoreTests/ProviderTests.swift` has a small provider with folders and
+Gmail (`Gmail/GmailProvider.swift`) is the first, Microsoft 365 and Outlook.com through Graph
+(`Microsoft/GraphProvider.swift`) the second. IMAP with SMTP plugs in the same way. `Tests/MailCoreTests/ProviderTests.swift` has a small provider with folders and
 changing ids.
 
 ## What to do
@@ -50,8 +50,8 @@ the engine reads `MailProvider.capabilities`. Return the account's from the prov
 - A draft id (`RemoteDraft.id`) must be self-contained, e.g. `mailbox|uidvalidity|uid`: the local
   message and its places are gone before `deleteDraft` is called.
 
-Graph: ask for immutable ids (`Prefer: IdType="ImmutableId"`). Then the Graph id can be the local id
-and no places are needed.
+Graph asks for immutable ids (`Prefer: IdType="ImmutableId"`), so the Graph id is the local id and
+no places are needed. A draft keeps its id when it is sent: look at `isDraft` before removing one.
 
 ## Labels and folders
 
@@ -106,3 +106,17 @@ consent is `AuthError.reauthorizationRequired`. Any other error keeps the queue 
 - After any other failure the engine asks `sendStatus`. Answer `.notSent` only with certainty. An
   SMTP submission that got no reply is `.unknown`, even if the draft is still there: a second copy is
   worse than a question to the owner.
+
+## Graph
+
+- `.all` is the first delta round of each folder; `mailbox.cursor` holds the delta link. The engine's
+  cursor is only the time of the last round, which tells new mail from changed mail.
+- A move shows as `@removed` in one folder. Nothing goes into `ChangeSet.deleted`; `currentLabels`
+  asks for each message and leaves out what is gone.
+- Drafts are made from MIME (which keeps the threading headers) and replaced, not edited. Files that
+  would push the request over 4 MB are added one by one, large ones through an upload session.
+- Sent mail and drafts have no `internetMessageHeaders`: References and In-Reply-To come from the
+  MAPI properties 0x1039 and 0x1042.
+- Links are followed to `graph.microsoft.com` only. Upload links go to Outlook and get no token.
+- `SENT` is also given by the sender, so it survives filing and the bin. What is in Sent Items or
+  Drafts is not moved by filing, only by trash; undo returns it.
