@@ -353,10 +353,10 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             forgetPhotos(accountID)
         case .removeAccount(let id):
             engines[id] = nil
-            forgetPhotos(id)
             if !demo {
                 do { try tokens.delete(id) } catch { return model.reportProblem("\(error)") }
             }
+            forgetPhotos(id)
             model.accountRemoved(id)
         case .rebuild:
             perform(.sync)

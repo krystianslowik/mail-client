@@ -42,14 +42,28 @@ private final class Google: HTTPTransport, @unchecked Sendable {
     var images: [String] { asked.map(\.url.absoluteString).filter { $0.contains("lh3.") } }
 }
 
+/// A token store that says what was done to it.
+private final class Recorded: TokenStore, @unchecked Sendable {
+    private let store = MemoryTokenStore()
+    var calls: [String] = []
+    func refreshToken(_ accountID: String) -> String? { store.refreshToken(accountID) }
+    func save(_ token: String, for accountID: String) {
+        calls.append("save")
+        store.save(token, for: accountID)
+    }
+    func delete(_ accountID: String) {
+        calls.append("delete")
+        store.delete(accountID)
+    }
+}
+
 private final class Clock: @unchecked Sendable {
     var date = Date()
 }
 
 private struct Rig {
     let web = Google()
-    let mail = MemoryTokenStore()
-    let tokens = MemoryTokenStore()
+    let tokens = Recorded()
     let clock = Clock()
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let oauth: OAuth
@@ -59,7 +73,6 @@ private struct Rig {
         oauth = OAuth(config: OAuthClientConfig(clientID: "id", clientSecret: "secret"), transport: web)
         let clock = clock
         store = PhotoStore(directory: folder, api: web, images: web, tokens: tokens, room: room, now: { clock.date })
-        mail.save("mail-token", for: "ja@example.com")
     }
 
     func enable(_ account: String = "ja@example.com", query: [String: String]? = nil) async -> PhotoProblem? {
@@ -110,7 +123,6 @@ struct PhotoTests {
             let rig = Rig()
             break_(rig.web)
             #expect(await rig.enable() == expected)
-            #expect(rig.mail.refreshToken("ja@example.com") == "mail-token")
             #expect(rig.tokens.refreshToken("ja@example.com") == nil)
             #expect(!rig.store.isOn("ja@example.com"))
         }
@@ -127,14 +139,36 @@ struct PhotoTests {
         #expect(await rig.enable("ja@gmail.com") == .consumer)
         #expect(rig.web.asked.isEmpty)
         #expect(rig.tokens.refreshToken("ja@example.com") == nil)
-        #expect(rig.mail.refreshToken("ja@example.com") == "mail-token")
+    }
+
+    @Test func aBadSecondConsentKeepsTheWorkingPermission() async {
+        let failures: [(Google) -> Void] = [
+            { $0.scope = "openid https://www.googleapis.com/auth/gmail.modify" },
+            { $0.scope = nil },
+            { $0.refreshToken = nil },
+            { $0.email = "inny@example.com" },
+            { $0.directoryStatus = 403 },
+            { $0.tokenError = #"{"error":"invalid_grant"}"# },
+        ]
+        for failure in failures {
+            let rig = Rig()
+            #expect(await rig.enable() == nil)
+            #expect(await rig.store.photo("ja@example.com", "ala@example.com") != nil)
+            rig.web.refreshToken = "weaker"
+            failure(rig.web)
+            _ = await rig.enable()
+            _ = await rig.enable(query: ["error": "access_denied"])
+            #expect(rig.tokens.calls == ["save"])
+            #expect(rig.tokens.refreshToken("ja@example.com") == "photo-token")
+            #expect(rig.store.isOn("ja@example.com"))
+            #expect(await rig.store.photo("ja@example.com", "ala@example.com") != nil)
+        }
     }
 
     @Test func picturesComeFromGooglesHostsAndStayOnDisk() async throws {
         let rig = Rig()
         #expect(await rig.enable() == nil)
         #expect(rig.tokens.refreshToken("ja@example.com") == "photo-token")
-        #expect(rig.mail.refreshToken("ja@example.com") == "mail-token")
         #expect(await rig.store.photo("ja@example.com", "ALA@example.com") != nil)
         #expect(await rig.store.photo("ja@example.com", "a@example.com") != nil)
         #expect(await rig.store.photo("ja@example.com", "ola@example.com") != nil)
@@ -151,7 +185,6 @@ struct PhotoTests {
         try await rig.store.remove("ja@example.com")
         #expect(rig.files.isEmpty)
         #expect(rig.tokens.refreshToken("ja@example.com") == nil)
-        #expect(rig.mail.refreshToken("ja@example.com") == "mail-token")
     }
 
     @Test func onlyHttpsPhotoHostsAreAllowed() {
@@ -186,6 +219,5 @@ struct PhotoTests {
         #expect(await rig.store.refresh("ja@example.com", oauth: rig.oauth) == .failed(.expired))
         // Not again after every sync.
         #expect(await rig.store.refresh("ja@example.com", oauth: rig.oauth) == .unchanged)
-        #expect(rig.mail.refreshToken("ja@example.com") == "mail-token")
     }
 }
