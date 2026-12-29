@@ -100,7 +100,7 @@ enum Snapshot {
             model.edit(.to, "Marta Zielińska <marta@example.com>")
             model.edit(.body, "Hi,\n\n;l")
             model.reload()
-            model.bodyTyped(NSRange(location: 8, length: 0))
+            model.bodyTyped(NSRange(location: 7, length: 0))
             model.reload()
         },
         Scenario(name: "snippet-picker", dark: true) { model in

@@ -104,15 +104,16 @@ extension MailModel {
     }
 
     private func change(_ range: NSRange, _ text: String?, select selection: NSRange) {
-        let serial = (composer?.insertion?.serial ?? 0) + 1
-        composer?.insertion = BodyInsertion(serial: serial, range: range, text: text, selection: selection)
+        // Counted here: a message opened again must not repeat a number the window has already seen.
+        insertionSerial += 1
+        composer?.insertion = BodyInsertion(serial: insertionSerial, range: range, text: text, selection: selection)
         composer?.selection = selection
     }
 
     /// Tab: the next blank after the selection, around to the first. Nil when nothing is blank.
     public func nextBlank(backwards: Bool = false) -> NSRange? {
         guard let current = composer else { return nil }
-        let blanks = SnippetText.blanks(current.body), selection = bodySelection(current)
+        let blanks = SnippetText.unfinished(current.body), selection = bodySelection(current)
         let next = backwards ? blanks.last { $0.upperBound <= selection.location } ?? blanks.last
             : blanks.first { $0.location >= selection.upperBound } ?? blanks.first
         if let next { composer?.selection = next }
@@ -121,8 +122,10 @@ extension MailModel {
 
     /// Says what is still blank and selects the first of it.
     func refuseBlanks() -> Bool {
-        guard let current = composer, let first = SnippetText.blanks(current.body).first else { return false }
-        composer?.problem = text.fillIn(SnippetText.blankNames(current.body).joined(separator: ", "))
+        guard let current = composer, let first = SnippetText.unfinished(current.body).first else { return false }
+        var names = SnippetText.blankNames(current.body)
+        if names.isEmpty { names = [(current.body as NSString).substring(with: first)] }
+        composer?.problem = text.fillIn(names.joined(separator: ", "))
         change(first, nil, select: first)
         return true
     }
@@ -142,7 +145,7 @@ extension MailModel {
             if query.isEmpty || Folding.fold(title).contains(query) { list.append((OverlayRow(title: title), action)) }
         }
         if selectedBody != nil { add(text.saveSelection) { self.show(.snippetName) } }
-        for snippet in snippets {
+        for snippet in snippets where !snippet.trigger.isEmpty && !snippet.body.isEmpty {
             let preview = snippet.body.split(whereSeparator: \.isNewline).joined(separator: " ").prefix(60)
             add(";\(snippet.trigger)  ·  \(preview)") { self.insert(snippet) }
         }

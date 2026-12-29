@@ -118,6 +118,12 @@ public enum SnippetText {
         return matches(blank, text).map(\.range)
     }
 
+    /// The blanks, and what is left of one that was half deleted or changed: none of it may be sent.
+    public static func unfinished(_ text: String) -> [NSRange] {
+        guard text.contains("⟦") || text.contains("⟧") else { return [] }
+        return matches("⟦[^⟦⟧\\n]*⟧?|⟧", text).map(\.range)
+    }
+
     /// The names of the blanks, each once, without "field:".
     public static func blankNames(_ text: String) -> [String] {
         var seen: [String] = []

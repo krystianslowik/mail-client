@@ -174,7 +174,10 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         snippets.show()
         needsLayout = true
         needsDisplay = true
-        if new { window?.makeFirstResponder(composer.to.isEmpty ? toField.input : textView) }
+        if new {
+            window?.makeFirstResponder(composer.to.isEmpty ? toField.input : textView)
+            snippets.selectionChanged()
+        }
     }
 
     private func field(_ which: Composer.Field) -> RecipientField {

@@ -179,6 +179,7 @@ public final class MailModel {
     /// Grows when Esc leaves a field of the snippets page for its list.
     public internal(set) var snippetLeaves = 0
     var deletedSnippet: (Int, Snippet)?
+    var insertionSerial = 0
     /// Drafts whose missing attachment was asked about, and which send the question held back.
     var attachmentAsked: Set<String> = []
     var attachmentLater = false

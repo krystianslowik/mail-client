@@ -100,6 +100,26 @@ struct SnippetTests {
         #expect(h.model.composer == nil)
     }
 
+    @Test func aHalfDeletedBlankStillBlocks() throws {
+        for body in ["⟦field:environment", "field:environment⟧", "Hi ⟦frst_name⟧"] {
+            let h = try composing()
+            h.model.edit(.body, body)
+            h.model.send()
+            #expect(h.model.composer?.problem != nil, "\(body)")
+        }
+    }
+
+    @Test func insertionNumbersNeverRepeat() throws {
+        let h = try composing()
+        let snippet = try #require(h.model.snippets.last)
+        h.model.insert(snippet)
+        let first = try #require(h.model.composer?.insertion?.serial)
+        h.model.send()
+        h.press("z")
+        h.model.insert(snippet)
+        #expect(try #require(h.model.composer?.insertion?.serial) > first)
+    }
+
     @Test func savesTheSelectionAsASnippet() throws {
         let h = try composing()
         h.model.edit(.body, "say ⟦field:when⟧ now")
