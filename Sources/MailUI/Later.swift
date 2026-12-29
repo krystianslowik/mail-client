@@ -129,6 +129,7 @@ extension MailModel {
             let changes = try store.snooze(keys, until: date)
             // Nothing to move when it was already away; undo must not reach for an older action.
             remember(changes)
+            if !changes.isEmpty { lastMove.note(.left) }
             toast = Toast(text: text.snoozedUntil(due(date)), canUndo: !changes.isEmpty)
             marked = []
             onEffect(.sync)
@@ -139,7 +140,7 @@ extension MailModel {
 
     /// Takes a thread out of the snoozed ones, back into the inbox.
     public func bringBack() {
-        perform({ self.text.movedToInbox($0) }) { keys in
+        perform({ self.text.movedToInbox($0) }, way: .right) { keys in
             try store.unsnooze(keys)
             return try actions.toInbox(keys)
         }

@@ -379,6 +379,7 @@ extension MailModel {
             try store.saveDraft(content)
             try store.queueSend(content.id, at: due)
             composer = nil
+            sends += 1
             if date != nil {
                 toast = Toast(text: text.scheduledFor(self.due(due)), canUndo: false)
             } else if undoSeconds > 0 {
