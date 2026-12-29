@@ -72,6 +72,23 @@ struct OutboxTests {
         #expect(try s.store.draft(draft.id) == nil)
     }
 
+    @Test func sendsUnderTheNameOfEarlierSentMail() async throws {
+        let s = try await Setup()
+        func mail(_ id: String, _ name: String, _ labels: Set<String>, _ age: Double) throws {
+            try s.store.save("me@example.com", Message(
+                id: id, threadID: id, date: s.clock.date.addingTimeInterval(-age), subject: "x", snippet: "",
+                labelIDs: labels, participants: [.from: [Address(name: name, email: "me@example.com")]]))
+        }
+        try mail("old", "Jan Testowy", ["SENT"], 100)
+        // Newer, but not sent by the owner: a forged From must not rename them.
+        try mail("forged", "Ktoś Inny", ["INBOX"], 1)
+        let draft = try s.draft()
+        try s.queue(draft)
+        try await s.engine.sync()
+        let sent = try #require(s.gmail.sent.first)
+        #expect(sent.contains("From: \"Jan Testowy\" <me@example.com>"))
+    }
+
     @Test func cancelledSendStaysADraft() async throws {
         let s = try await Setup()
         let draft = try s.draft()

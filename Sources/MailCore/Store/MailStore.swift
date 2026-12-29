@@ -69,6 +69,21 @@ public final class MailStore: Sendable {
         }
     }
 
+    /// The name the owner last sent under; empty when unknown. Only sent mail counts: anyone can
+    /// write our address into a From header.
+    public func ownName(_ accountID: String) throws -> String {
+        try db.read { db in
+            try String.fetchOne(db, sql: """
+                SELECT p.name FROM participant p
+                JOIN message m ON m.account_id = p.account_id AND m.id = p.message_id
+                JOIN message_label l ON l.account_id = p.account_id AND l.message_id = p.message_id AND l.label_id = 'SENT'
+                JOIN account a ON a.id = p.account_id AND p.email = lower(a.email)
+                WHERE p.account_id = ? AND p.role = 'from' AND p.name <> ''
+                ORDER BY m.date DESC LIMIT 1
+                """, arguments: [accountID]) ?? ""
+        }
+    }
+
     /// Saves what the owner can choose about an account.
     public func updateAccount(_ account: Account) throws {
         try write { db in

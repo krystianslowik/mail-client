@@ -48,7 +48,8 @@ struct Outbox {
         let files = try draft.files.map {
             OutgoingMIME.File(filename: $0.filename, mimeType: $0.mimeType, data: try store.fileData($0.id))
         }
-        return OutgoingMessage(draft: draft, from: Address(email: account?.email ?? accountID), files: files)
+        let from = Address(name: try store.ownName(accountID), email: account?.email ?? accountID)
+        return OutgoingMessage(draft: draft, from: from, files: files)
     }
 
     private func upload(_ draft: Draft) async throws {
