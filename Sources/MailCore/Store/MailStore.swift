@@ -272,6 +272,11 @@ public final class MailStore: Sendable {
         try db.read { db in try Self.message(db, accountID, id) }
     }
 
+    /// A message without its text, for callers that need who, when and which parts.
+    public func messageHeaders(_ accountID: String, _ id: String) throws -> Message? {
+        try db.read { db in try Self.message(db, accountID, id, bodies: false) }
+    }
+
     static func message(_ db: Database, _ accountID: String, _ id: String, bodies: Bool = true) throws -> Message? {
         // Bodies can be large; callers that look at headers only do not read them.
         // All columns by `*`, never by name: old migrations read messages before newer columns exist.
@@ -770,7 +775,7 @@ public final class MailStore: Sendable {
                 WHERE p.account_id = ? AND p.email IN (\(marks)) AND p.role = 'from' AND m.id <> ? AND m.date <= ?
                   AND NOT EXISTS (SELECT 1 FROM effective_label l WHERE l.account_id = m.account_id
                     AND l.message_id = m.id AND l.label_id = 'SPAM')
-                  AND \(Self.calendarMail)
+                  AND \(Self.calendarMail) AND m.calendar_method IN ('', 'REQUEST', 'PUBLISH')
                 GROUP BY m.id ORDER BY m.thread_id = ? DESC, m.date DESC LIMIT ?
                 """, arguments: StatementArguments(values))
         }
@@ -787,14 +792,15 @@ public final class MailStore: Sendable {
                 FROM message m WHERE m.account_id = ? AND m.thread_id = ? ORDER BY m.date DESC, m.id DESC LIMIT 20
                 """)
             for key in keys {
-                var latest: String?, mail: [String] = []
+                var latest: String?, mail: [String] = [], any = false
                 for row in try Row.fetchAll(statement, arguments: [key.accountID, key.threadID]) {
                     let id: String = row["id"], calendar: Bool = row["calendar"], unread: Bool = row["unread"]
                     // Newest first: the latest message, then whatever else is unread or a calendar mail.
                     if latest == nil { latest = id }
                     if calendar || unread { mail.append(id) }
+                    any = any || calendar
                 }
-                if let latest, !mail.isEmpty { result[key] = (latest, mail) }
+                if let latest, any { result[key] = (latest, mail) }
             }
             return result
         }

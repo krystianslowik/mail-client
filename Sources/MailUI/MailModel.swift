@@ -229,6 +229,9 @@ public final class MailModel {
     var invitations: [String: CalendarEvent?] = [:]
     var invitationsAsked: Set<String> = []
     var invitationsFailed: Set<String> = []
+    var invitationsInFlight: Set<String> = []
+    /// Whether a reply is a bare "accepted", once its text has been looked at.
+    var quietReplies: [String: Bool] = [:]
     /// Earlier calendar mail that may hold an older version, by account and message.
     var earlierMail: [String: [Message]] = [:]
     var calendarMessages: [String: Message] = [:]

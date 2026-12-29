@@ -38,14 +38,14 @@ public struct InviteFold: Equatable, Sendable {
 extension MailModel {
     /// The headings under which Google's mail begins to repeat the event. Whole lines only: a note
     /// may well begin with one of these words.
-    private static let detailHeadings: Set<String> = ["when", "kiedy"]
+    static let detailHeadings: Set<String> = ["when", "kiedy"]
     /// May stand above them. The card has a button for the call.
-    private static let callHeadings: Set<String> = [
+    static let callHeadings: Set<String> = [
         "join with google meet", "dołącz przez google meet", "dołącz w google meet",
     ]
 
     /// Without what is set not to be seen, such as a preview line, whatever is nested in it.
-    private static func visible(_ html: String) -> String {
+    static func visible(_ html: String) -> String {
         var html = html
         let hidden = "(?i)<(div|span)\\b[^>]*display\\s*:\\s*none[^>]*>"
         var from = html.startIndex
@@ -71,7 +71,7 @@ extension MailModel {
         return html
     }
 
-    private static func words(_ text: String) -> String {
+    static func words(_ text: String) -> String {
         text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
@@ -140,7 +140,8 @@ extension MailModel {
             text.inviteReply(Self.shown(event.attendees.first) ?? sender.map { $0.name.isEmpty ? $0.email : $0.name } ?? "",
                              status: event.attendees.first?.status ?? "")
         } else if event.method == "COUNTER" {
-            text.inviteProposed(Self.shown(event.attendees.first) ?? sender.map { $0.name.isEmpty ? $0.email : $0.name } ?? "")
+            // The part may list every guest; the mail's sender is the one who proposes.
+            text.inviteProposed(sender.map { $0.name.isEmpty ? $0.email : $0.name } ?? Self.shown(event.attendees.first) ?? "")
         } else if event.method == "REQUEST" {
             updated ? text.inviteUpdated : text.inviteNew
         } else {

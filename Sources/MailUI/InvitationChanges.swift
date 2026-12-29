@@ -4,7 +4,6 @@ import MailCore
 /// What the list says about a thread with calendar mail.
 struct CalendarRow {
     var changes: EventChanges?
-    var latest: CalendarEvent?
     var quiet = false
 }
 
@@ -19,12 +18,14 @@ extension MailModel {
 
     static func invitationKey(_ accountID: String, _ messageID: String) -> String { "\(accountID)/\(messageID)" }
 
-    /// The event of a message when it has been read; otherwise its calendar part is asked for.
-    func calendarEvent(_ message: Message, of accountID: String) -> CalendarEvent? {
+    /// The event of a message when it has been read; otherwise its calendar part is asked for. The
+    /// list asks for a few at a time and goes on as they come.
+    func calendarEvent(_ message: Message, of accountID: String, forList: Bool = false) -> CalendarEvent? {
         let key = Self.invitationKey(accountID, message.id)
         if let known = invitations[key] { return known }
         if let part = Self.calendarPart(message), part.size <= ICalendar.sizeLimit,
-           invitationsAsked.insert(key).inserted {
+           !(forList && invitationsInFlight.count >= 6), invitationsAsked.insert(key).inserted {
+            invitationsInFlight.insert(key)
             onEffect(.loadInvitation(accountID: accountID, messageID: message.id, part))
         }
         return nil
@@ -34,8 +35,11 @@ extension MailModel {
     public func invitationLoaded(_ messageID: String, _ data: Data?, accountID: String? = nil) {
         guard let accountID = accountID ?? cursor?.accountID else { return }
         let key = Self.invitationKey(accountID, messageID)
+        invitationsInFlight.remove(key)
         guard let data else {
             invitationsFailed.insert(key)
+            // It stays asked for, so this only moves on to the next.
+            refreshCalendarRows()
             return
         }
         // Small, but a long session reads many; what is still shown is asked for again.
@@ -51,19 +55,22 @@ extension MailModel {
     /// Messages whose calendar part arrived.
     public var invitationsReady: Set<String> { Set(invitations.keys) }
 
-    func eventChanges(_ event: CalendarEvent, of message: Message, in accountID: String) -> EventChanges? {
+    func eventChanges(_ event: CalendarEvent, of message: Message, in accountID: String,
+                      forList: Bool = false) -> EventChanges? {
         guard event.method == "REQUEST" || event.method == "COUNTER", !event.uid.isEmpty,
               let organizer = event.organizer?.email, !organizer.isEmpty else { return nil }
         let key = Self.invitationKey(accountID, message.id)
-        if earlierMail[key] == nil {
+        let limit = forList ? 4 : 12
+        let found = "\(key)#\(limit)"
+        if earlierMail[found] == nil {
             let senders = Set((message.participants[.from] ?? []).map { $0.email.lowercased() } + [organizer])
             let ids = (try? store.calendarMail(accountID, from: Array(senders), before: message.date,
-                                               threadID: message.threadID, excluding: message.id)) ?? []
-            earlierMail[key] = ids.compactMap { try? store.message(accountID, $0) }
+                                               threadID: message.threadID, excluding: message.id,
+                                               limit: limit)) ?? []
+            earlierMail[found] = ids.compactMap { try? store.messageHeaders(accountID, $0) }
         }
-        let others = (earlierMail[key] ?? []).compactMap { calendarEvent($0, of: accountID) }
-        let reader = accounts.first { $0.id == accountID }?.email.lowercased() ?? ""
-        return EventChanges.of(event, against: others, reader: reader)
+        let others = (earlierMail[found] ?? []).compactMap { calendarEvent($0, of: accountID, forList: forList) }
+        return EventChanges.of(event, against: others)
     }
 
     /// Called when the list was read again.
@@ -82,24 +89,37 @@ extension MailModel {
             guard looked < 20, let found = calendarThreads[key] else { continue }
             let messages = found.mail.compactMap { id -> Message? in
                 let cache = Self.invitationKey(key.accountID, id)
-                if calendarMessages[cache] == nil { calendarMessages[cache] = try? store.message(key.accountID, id) }
+                if calendarMessages[cache] == nil {
+                    calendarMessages[cache] = try? store.messageHeaders(key.accountID, id)
+                }
                 return calendarMessages[cache]
             }
             guard let mail = messages.first(where: { Self.calendarPart($0) != nil }) else { continue }
             looked += 1
             var row = CalendarRow()
-            if let event = calendarEvent(mail, of: key.accountID) {
-                if mail.id == found.latest { row.latest = event }
-                row.changes = eventChanges(event, of: mail, in: key.accountID)
+            // Only for the newest mail: an older change must not stand over what was written since.
+            if mail.id == found.latest, let event = calendarEvent(mail, of: key.accountID, forList: true) {
+                row.changes = eventChanges(event, of: mail, in: key.accountID, forList: true)
             }
             let unseen = messages.filter { $0.id == found.latest || $0.labelIDs.contains("UNREAD") }
-            row.quiet = unseen.contains { $0.id == found.latest } && unseen.allSatisfy { message in
-                Self.calendarPart(message) != nil
-                    && calendarEvent(message, of: key.accountID).map { Self.isQuietReply(message, $0) } == true
-            }
+            row.quiet = unseen.contains { $0.id == found.latest } && unseen.allSatisfy { isQuiet($0, key.accountID) }
             rows[key] = row
         }
         calendarRows = rows
+    }
+
+    /// `message` without its text, which is read once, when its event turns out to be a reply.
+    private func isQuiet(_ message: Message, _ accountID: String) -> Bool {
+        let key = Self.invitationKey(accountID, message.id)
+        if let known = quietReplies[key] { return known }
+        guard Self.calendarPart(message) != nil,
+              let event = calendarEvent(message, of: accountID, forList: true) else { return false }
+        guard event.method == "REPLY" else { return false }
+        guard let whole = try? store.message(accountID, message.id),
+              whole.bodyHTML != nil || whole.bodyText != nil else { return false }
+        let quiet = Self.isQuietReply(whole, event)
+        quietReplies[key] = quiet
+        return quiet
     }
 
     /// "Accepted" and nothing else. Whatever is not known to be that stays prominent: a note may be
@@ -115,25 +135,36 @@ extension MailModel {
         let body: String
         if let html = message.bodyHTML {
             guard html.utf8.count <= 200_000 else { return false }
-            body = HTMLText.plain(html)
+            body = HTMLText.plain(visible(html))
         } else if let plain = message.bodyText {
             body = plain
         } else {
             return false
         }
-        let text = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty { return true }
-        // Google's own sentence, which grows "with this note" when there is one.
-        let first = text.prefix { !$0.isNewline }.lowercased()
+        let lines = body.split(whereSeparator: \.isNewline).map { words(String($0)) }.filter { !$0.isEmpty }
+        if lines.isEmpty { return true }
+        func heading(_ line: String) -> String {
+            line.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " :"))
+        }
+        // Google's own sentence, which grows "with this note" when there is one, and nothing else
+        // above the details of the event.
+        let details = lines.firstIndex { detailHeadings.contains(heading($0)) } ?? lines.endIndex
+        let call = event.meeting?.absoluteString.replacingOccurrences(of: "https://", with: "")
+        let above = lines[..<details].filter { line in
+            !callHeadings.contains(heading(line)) && line != words(event.title)
+                && line.replacingOccurrences(of: "https://", with: "") != call
+        }
+        guard above.count == 1 else { return false }
         return ["has accepted this invitation.", "zaakceptował to zaproszenie.", "zaakceptowała to zaproszenie.",
-                "zaakceptował(a) to zaproszenie."].contains(where: first.hasSuffix)
+                "zaakceptował(a) to zaproszenie."].contains(where: above[0].lowercased().hasSuffix)
     }
 
     /// The line a list row shows in place of the mail's first words.
     public func calendarLine(_ key: ThreadKey, calendar: Calendar = .current) -> String? {
-        guard let row = calendarRows[key], let changes = row.changes else { return nil }
-        // The new values are those of the mail the changes were read from.
-        return changeLines(changes, calendar).joined(separator: " · ")
+        // A draft's row shows the draft's own words.
+        guard mailbox != .drafts, mailbox != .scheduled, let changes = calendarRows[key]?.changes else { return nil }
+        let lines = changeLines(changes, calendar)
+        return lines.isEmpty ? nil : lines.joined(separator: " · ")
     }
 
     public func isQuiet(_ key: ThreadKey) -> Bool { calendarRows[key]?.quiet == true }
@@ -141,7 +172,8 @@ extension MailModel {
     func changeLines(_ changes: EventChanges, _ calendar: Calendar) -> [String] {
         let old = changes.old, new = changes.new
         var lines: [String] = []
-        if changes.time { lines.append(text.changedTime(when(old, calendar), when(new, calendar))) }
+        let before = when(old, calendar), after = when(new, calendar)
+        if changes.time && before != after { lines.append(text.changedTime(before, after)) }
         if changes.place { lines.append(text.changedPlace(old.location, new.location)) }
         if changes.link {
             let host = (new.meeting ?? old.meeting)?.host?.lowercased() ?? ""

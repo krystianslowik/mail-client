@@ -17,7 +17,7 @@ public struct EventChanges: Equatable, Sendable {
     /// What changed in `event` against the latest earlier version among `others`, which come from any
     /// mail on this Mac. Nil when there is none or nothing differs. A version counts only when it has
     /// the same UID and organizer, so that a stranger who knows a UID cannot make up a change.
-    public static func of(_ event: CalendarEvent, against others: [CalendarEvent], reader: String) -> EventChanges? {
+    public static func of(_ event: CalendarEvent, against others: [CalendarEvent]) -> EventChanges? {
         let counter = event.method == "COUNTER"
         guard counter || event.method == "REQUEST", !event.cancelled, !event.uid.isEmpty,
               let organizer = event.organizer?.email, !organizer.isEmpty else { return nil }
@@ -43,11 +43,10 @@ public struct EventChanges: Equatable, Sendable {
         changes.title = old.title != event.title
         changes.place = place(old) != place(event)
         changes.link = old.meeting?.absoluteString != event.meeting?.absoluteString
-        // A proposal lists only who made it. A list that was cut, or that holds the reader alone
-        // because the guests are hidden, would report people as gone who are not.
+        // A proposal lists only who made it. A list that was cut, or that holds one person because
+        // the guests are hidden (the reader, maybe by an alias), would report people as gone.
         func whole(_ one: CalendarEvent) -> Bool {
-            !one.attendees.isEmpty && one.attendeeCount <= ICalendar.guestLimit
-                && !(one.attendees.count == 1 && one.attendees[0].email == reader)
+            one.attendees.count > 1 && one.attendeeCount <= ICalendar.guestLimit
         }
         if !counter, whole(old), whole(event) {
             let before = Set(old.attendees.map(\.email)), after = Set(event.attendees.map(\.email))

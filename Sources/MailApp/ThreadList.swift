@@ -195,7 +195,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     private func updateRows() {
         var next: [Row] = []
         if let status = model.syncStatus { next.append(.status(status)) }
-        next += model.threads.map { thread in
+        next += model.threads.map { thread -> Row in
             // A changed meeting says what changed where the mail's first words would be.
             var shown = thread
             if let line = model.calendarLine(thread.key) { shown.snippet = line }

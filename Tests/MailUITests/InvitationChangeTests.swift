@@ -29,7 +29,7 @@ struct InvitationChangeTests {
     }
 
     private func changes(_ new: CalendarEvent, _ old: [CalendarEvent]) -> EventChanges? {
-        EventChanges.of(new, against: old, reader: "me@x.pl")
+        EventChanges.of(new, against: old)
     }
 
     @Test func onlyAnEarlierVersionOfTheSameEventCounts() throws {
@@ -99,11 +99,39 @@ struct InvitationChangeTests {
         #expect(try !quiet("TENTATIVE"))
     }
 
+    @Test func anAcceptInHTMLIsReadPastThePreviewButNotPastANote() throws {
+        let model = try model()
+        var message = try #require(try model.store.message("praca", "accepted"))
+        var reply = try event(guests: ["b@x.pl"], method: "REPLY")
+        reply.attendees[0].status = "ACCEPTED"
+        let preview = "<div style=\"display: none\">Ola accepted</div>"
+        let details = "<h2>When</h2><p>Friday</p>"
+        message.bodyHTML = preview + "<p>Ola has accepted this invitation.</p>" + details
+        #expect(MailModel.isQuietReply(message, reply))
+        message.bodyHTML = preview + "<p>Ola has accepted this invitation.</p><p>I will be late.</p>" + details
+        #expect(!MailModel.isQuietReply(message, reply))
+    }
+
+    @Test func aLaterReplyIsNotHiddenBehindTheChangeAndOtherThreadsAreLeftAlone() throws {
+        let model = try model()
+        let key = ThreadKey("praca", "card")
+        #expect(model.calendarLine(key) != nil)
+        try model.store.save("praca", Message(id: "answer", threadID: "card", date: model.now(), subject: "Re: x",
+                                              snippet: "Nie dam rady", labelIDs: ["INBOX", "UNREAD"], bodyText: "Nie dam rady"))
+        try model.store.save("praca", Message(id: "plain", threadID: "plain", date: model.now(), subject: "News",
+                                              labelIDs: ["INBOX", "UNREAD"], bodyText: "x"))
+        model.reload()
+        #expect(model.calendarLine(key) == nil)
+        #expect(try model.store.calendarThreads([ThreadKey("praca", "plain")]).isEmpty)
+    }
+
     @Test func aPreviousVersionThatArrivesLaterIsStillUsed() throws {
         let model = try model()
         // Forget everything read: the parts are asked for, and come after the cursor moved on.
         model.invitations = [:]
         model.invitationsAsked = []
+        model.invitationsInFlight = []
+        model.quietReplies = [:]
         var asked: [String] = []
         model.onEffect = { if case .loadInvitation(_, let id, _) = $0 { asked.append(id) } }
         model.reload()

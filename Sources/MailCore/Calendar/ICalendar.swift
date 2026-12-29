@@ -115,7 +115,8 @@ public enum ICalendar {
         event.recurrenceID = first("RECURRENCE-ID").flatMap(time)
         if case .instant(let date) = first("DTSTAMP").flatMap(time) { event.stamp = date }
         let answer = first("ATTENDEE")?.parameters["X-RESPONSE-COMMENT"] ?? ""
-        event.comment = clean(first("COMMENT")?.value ?? answer)
+        let comment = clean(first("COMMENT")?.value ?? "")
+        event.comment = comment.isEmpty ? clean(answer) : comment
         if let rule = first("RRULE") {
             event.repeats = true
             event.recurrence = recurrence(rule.value)
