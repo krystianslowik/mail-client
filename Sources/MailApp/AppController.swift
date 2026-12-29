@@ -137,6 +137,7 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         NSApp.activate(ignoringOtherApps: true)
         guard closed else { return }
         closed = false
+        root.still = false
         if let awake { ProcessInfo.processInfo.endActivity(awake) }
         awake = nil
         root.pane.suspended = false
@@ -145,6 +146,7 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     }
 
     func windowWillClose(_ notification: Notification) {
+        root.still = true
         // Ends editing first, so a half typed address is taken.
         window.makeFirstResponder(nil)
         model.closeOverlay()

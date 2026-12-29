@@ -50,6 +50,8 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             typedTime = false
             return
         }
+        // Opened by the mouse it fades in; from the keyboard it is there to be typed into.
+        if isHidden, case .fade(let duration) = MotionSettings.style(.overlay) { motionFadeIn(duration) }
         isHidden = false
         if !shown || (model.customTime && !typedTime) {
             typedTime = model.customTime

@@ -181,6 +181,10 @@ public final class MailModel {
     /// Stored mail being written, in the accounts on screen.
     private(set) var drafts: [Draft] = []
     var pendingSend: String?
+    /// What the last action did to the list, so the window can move what changed place.
+    public internal(set) var lastMove = ListMove()
+    /// Messages sent off from the composer.
+    public internal(set) var sends = 0
     var sendDue = Date.distantPast
     private var reportedFailures: Set<String> = []
     public let now: () -> Date
@@ -231,7 +235,7 @@ public final class MailModel {
     /// What is wrong with the rule or split being saved.
     public internal(set) var editorProblem: String?
     private var cursorBeforeAction: ThreadKey?
-    private var labels: [String: [MailLabel]] = [:]
+    private(set) var labels: [String: [MailLabel]] = [:]
     private(set) var unreadByLabel: [String: Int] = [:]
     private(set) var unreadInbox = 0
 
@@ -698,7 +702,8 @@ public final class MailModel {
     }
 
     @discardableResult
-    func perform(_ text: (Int) -> String, _ work: ([ThreadKey]) throws -> [LabelChange]) -> Bool {
+    func perform(_ text: (Int) -> String, way: ListMove.Way = .none,
+                 _ work: ([ThreadKey]) throws -> [LabelChange]) -> Bool {
         let targets = targets
         guard !targets.isEmpty else { return false }
         var done = false
@@ -706,6 +711,7 @@ public final class MailModel {
             let changes = try work(targets)
             guard !changes.isEmpty else { return }
             done = true
+            lastMove.note(way)
             lastChanges = changes
             lastSnoozes = [:]
             revealed = nil
@@ -741,12 +747,13 @@ public final class MailModel {
             attempt {
                 try store.unsnooze(keys)
                 remember(try actions.archive(keys))
+                lastMove.note(.right)
                 toast = Toast(text: text.archived(keys.count), canUndo: false)
                 marked = []
             }
             return reload()
         }
-        leaving { perform({ self.text.archived($0) }) { try actions.archive($0) } }
+        leaving { perform({ self.text.archived($0) }, way: .right) { try actions.archive($0) } }
     }
 
     /// In the trash the same key takes the thread back out.
@@ -759,7 +766,7 @@ public final class MailModel {
     /// Thrown away is not put away: the time of a snooze goes with the thread.
     private func thrownAway(_ text: (Int) -> String, _ work: ([ThreadKey]) throws -> [LabelChange]) -> Bool {
         let keys = targets, due = snoozes.filter { keys.contains($0.key) }
-        guard perform(text, work) else { return false }
+        guard perform(text, way: .left, work) else { return false }
         if !due.isEmpty {
             attempt { try store.unsnooze(Array(due.keys)) }
             lastSnoozes = due
@@ -777,7 +784,7 @@ public final class MailModel {
 
     public func restore() {
         guard let bin else { return }
-        leaving { perform({ self.text.restored($0) }) { try actions.restore($0, from: bin) } }
+        leaving { perform({ self.text.restored($0) }, way: .right) { try actions.restore($0, from: bin) } }
     }
 
     private var targetRows: [ThreadSummary] {
@@ -819,6 +826,7 @@ public final class MailModel {
             try store.revert(lastChanges)
             for (key, date) in lastSnoozes { _ = try store.snooze([key], until: date) }
         }
+        lastMove.noteReturn()
         lastChanges = []
         lastSnoozes = [:]
         toast = nil
@@ -950,7 +958,7 @@ public final class MailModel {
             return
         }
         if kind == .folder {
-            perform({ self.text.moved(to: name, $0) }) { try actions.move($0, toFolder: name) }
+            perform({ self.text.moved(to: name, $0) }, way: .left) { try actions.move($0, toFolder: name) }
         } else {
             let on = !isOnAllTargets(name)
             perform({ on ? self.text.added(name, $0) : self.text.removed(name, $0) }) {
