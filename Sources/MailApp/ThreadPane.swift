@@ -27,6 +27,7 @@ final class ThreadPaneView: NSView {
         var bin: Mailbox?
         var writingList: Bool
         var icons: Bool
+        var photos: [String: PhotoState]
         var summary: Summary?
         var silent: Bool
         var summarizes: Bool
@@ -124,7 +125,7 @@ final class ThreadPaneView: NSView {
             writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages,
             review: model.currentReview, scheduled: model.scheduled, snoozed: model.mailbox == .snoozed,
             bin: model.bin, writingList: model.listsWriting,
-            icons: model.senderIcons, summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize,
+            icons: model.senderIcons, photos: model.photos, summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize,
             pictures: model.picturesReady, quotes: openQuotes,
             offer: model.unsubscribeOffer, asksUnsubscribe: model.asksUnsubscribe)
         let opening = composer.isHidden

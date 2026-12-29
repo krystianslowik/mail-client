@@ -140,6 +140,10 @@ case "labels":
 case "logout":
     guard arguments.count > 1 else { fail(usage) }
     try tokens.delete(arguments[1].lowercased())
+    let folder = paths.database.deletingLastPathComponent().appendingPathComponent("photos")
+    try await PhotoStore(directory: folder, api: transport, images: transport,
+                          tokens: KeychainTokenStore(service: PhotoStore.keychainService))
+        .remove(arguments[1].lowercased())
     try store.removeAccount(arguments[1].lowercased())
 default:
     print(usage)

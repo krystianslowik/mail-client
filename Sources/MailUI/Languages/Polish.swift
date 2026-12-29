@@ -283,6 +283,24 @@ struct Polish: Strings {
     func markedUnread(_ count: Int) -> String { count == 1 ? "Oznaczono jako nieprzeczytane" : "Oznaczono jako nieprzeczytane: \(count)" }
     let senderIconsLabel = "Ikony firm"
     let senderIconsNote = "DuckDuckGo pozna domeny, z których dostajesz pocztę"
+    let photosLabel = "Zdjęcia współpracowników"
+    let photosNote = "Z katalogu Google Workspace"
+    let photosAsking = "Czekam na przeglądarkę"
+    let photosShown = "Włączone"
+    let turnOn = "Włącz"
+    let turnOff = "Wyłącz"
+    func photoProblem(_ problem: PhotoProblem) -> String {
+        switch problem {
+        case .consumer: "Tylko dla kont Google Workspace"
+        case .refused: "Nie przyznano dostępu"
+        case .blocked: "Zablokowane przez administratora"
+        case .apiDisabled: "People API jest wyłączone w projekcie Cloud"
+        case .noDirectory: "Katalog nie jest udostępniony"
+        case .wrongAccount: "Wybrano inne konto"
+        case .expired: "Dostęp wygasł"
+        case .unreachable: "Brak połączenia z Google"
+        }
+    }
     let rulesTitle = "Reguły"
     let splitsTitle = "Splity"
     let newSplit = "Nowy"

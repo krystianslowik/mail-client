@@ -283,6 +283,24 @@ struct English: Strings {
     func markedUnread(_ count: Int) -> String { count == 1 ? "Marked unread" : "Marked unread: \(count)" }
     let senderIconsLabel = "Company icons"
     let senderIconsNote = "DuckDuckGo learns the domains you get mail from"
+    let photosLabel = "Colleague photos"
+    let photosNote = "From your Google Workspace directory"
+    let photosAsking = "Waiting for the browser"
+    let photosShown = "On"
+    let turnOn = "Turn on"
+    let turnOff = "Turn off"
+    func photoProblem(_ problem: PhotoProblem) -> String {
+        switch problem {
+        case .consumer: "Only for Google Workspace accounts"
+        case .refused: "Permission not given"
+        case .blocked: "Blocked by your administrator"
+        case .apiDisabled: "People API is off in the Cloud project"
+        case .noDirectory: "The directory is not shared"
+        case .wrongAccount: "Another account was chosen"
+        case .expired: "Permission expired"
+        case .unreachable: "Google could not be reached"
+        }
+    }
     let rulesTitle = "Rules"
     let splitsTitle = "Splits"
     let newSplit = "New"

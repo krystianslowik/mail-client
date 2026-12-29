@@ -36,6 +36,8 @@ public struct OAuthClientConfig: Codable, Sendable {
 
 public struct OAuth: Sendable {
     public static let scope = "https://www.googleapis.com/auth/gmail.modify"
+    /// Colleagues' photos. Asked for apart from the sign-in, so that a refusal leaves mail alone.
+    public static let directoryScope = "https://www.googleapis.com/auth/directory.readonly"
     let config: OAuthClientConfig
     let transport: any HTTPTransport
 
@@ -49,17 +51,32 @@ public struct OAuth: Sendable {
         public let state: String
         let verifier: String
         let redirectURI: String
+        var required = OAuth.scope
     }
 
     public func authorizationRequest(redirectURI: String, loginHint: String? = nil) -> Attempt {
+        request(redirectURI: redirectURI, loginHint: loginHint, scope: Self.scope)
+    }
+
+    /// Incremental authorization for the directory. `openid email` says which account agreed.
+    public func directoryRequest(redirectURI: String, loginHint: String) -> Attempt {
+        var attempt = request(redirectURI: redirectURI, loginHint: loginHint,
+                              scope: "openid email \(Self.directoryScope)", extra: [("include_granted_scopes", "true")])
+        attempt.required = Self.directoryScope
+        return attempt
+    }
+
+    private func request(redirectURI: String, loginHint: String?, scope: String,
+                         extra: [(String, String)] = []) -> Attempt {
         let verifier = Self.random(), state = Self.random()
         let challenge = Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
         var items = [
             ("client_id", config.clientID), ("redirect_uri", redirectURI), ("response_type", "code"),
-            ("scope", Self.scope), ("state", state), ("code_challenge", challenge),
+            ("scope", scope), ("state", state), ("code_challenge", challenge),
             ("code_challenge_method", "S256"), ("access_type", "offline"), ("prompt", "consent"),
         ]
         if let loginHint { items.append(("login_hint", loginHint)) }
+        items += extra
         let url = URL(string: "https://accounts.google.com/o/oauth2/v2/auth?" + formEncode(items))!
         return Attempt(url: url, state: state, verifier: verifier, redirectURI: redirectURI)
     }
@@ -68,6 +85,7 @@ public struct OAuth: Sendable {
         public var access: String
         public var refresh: String?
         public var expires: Date
+        var identity: String? = nil
     }
 
     public func exchange(redirect query: [String: String], for attempt: Attempt) async throws -> Tokens {
@@ -77,21 +95,22 @@ public struct OAuth: Sendable {
         let tokens = try await token([
             ("grant_type", "authorization_code"), ("code", code), ("code_verifier", attempt.verifier),
             ("redirect_uri", attempt.redirectURI),
-        ])
+        ], requiring: attempt.required)
         guard tokens.refresh != nil else { throw AuthError.denied("no refresh token") }
         return tokens
     }
 
-    public func refresh(_ refreshToken: String) async throws -> Tokens {
-        try await token([("grant_type", "refresh_token"), ("refresh_token", refreshToken)])
+    public func refresh(_ refreshToken: String, requiring scope: String = OAuth.scope) async throws -> Tokens {
+        try await token([("grant_type", "refresh_token"), ("refresh_token", refreshToken)], requiring: scope)
     }
 
-    private func token(_ fields: [(String, String)]) async throws -> Tokens {
+    private func token(_ fields: [(String, String)], requiring required: String) async throws -> Tokens {
         struct Response: Decodable {
             var access_token: String
             var refresh_token: String?
             var expires_in: Double
             var scope: String?
+            var id_token: String?
         }
         let form = formEncode(fields + [("client_id", config.clientID), ("client_secret", config.clientSecret)])
         let response = try await transport.send(HTTPRequest(
@@ -104,11 +123,14 @@ public struct OAuth: Sendable {
         }
         let body = try JSONDecoder().decode(Response.self, from: response.body)
         // The consent screen lets the user untick a scope.
-        if let granted = body.scope, !granted.split(separator: " ").contains(Substring(Self.scope)) {
+        // The sign-in takes an answer without the list; an extra permission must be named.
+        if let granted = body.scope {
+            guard granted.split(separator: " ").contains(Substring(required)) else { throw AuthError.missingScope }
+        } else if required != Self.scope {
             throw AuthError.missingScope
         }
         return Tokens(access: body.access_token, refresh: body.refresh_token,
-                      expires: Date().addingTimeInterval(body.expires_in))
+                      expires: Date().addingTimeInterval(body.expires_in), identity: body.id_token)
     }
 
     static func base64URL(_ data: Data) -> String {

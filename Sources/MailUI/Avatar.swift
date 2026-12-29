@@ -9,6 +9,18 @@ public struct Avatar: Equatable, Sendable {
     /// Set when the company's icon may be shown instead of the letters.
     public var domain: String?
     public var calendar = false
+    /// Set when a colleague's photo may be shown instead of all this.
+    public var photo: PhotoKey?
+}
+
+public struct PhotoKey: Equatable, Hashable, Sendable {
+    public var account: String
+    public var email: String
+}
+
+public enum PhotoState: Equatable, Sendable {
+    case off, asking, on
+    case failed(PhotoProblem)
 }
 
 extension MailModel {
@@ -34,7 +46,8 @@ extension MailModel {
         let mixed = scope == nil && accounts.count > 1
         let tint = mixed ? tint(account) : Int(Self.hash(email.lowercased()) % 6)
         let domain = senderIcons ? SenderDomain.of(email, own: accounts.map(\.email)) : nil
-        return Avatar(letters: Self.letters(name), tint: tint, domain: domain)
+        let photo = photos[account] == .on ? PhotoKey(account: account, email: email.lowercased()) : nil
+        return Avatar(letters: Self.letters(name), tint: tint, domain: domain, photo: photo)
     }
 
     /// First letters of the first and last word: "Ala Nowak" is AN.

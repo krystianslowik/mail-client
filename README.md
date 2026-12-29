@@ -54,6 +54,10 @@ Konto Google Workspace może wymagać zgody administratora na aplikację.
 
 Bez podpisu Developer ID macOS może pytać o dostęp do Keychain po każdym przebudowaniu.
 
+## Zdjęcia współpracowników
+
+Tylko konta Google Workspace. Jednorazowo w projekcie Google Cloud: włącz **People API**, a na ekranie zgody dodaj scope `directory.readonly`. Potem w Ustawieniach, Konta, "Zdjęcia współpracowników" > Włącz. To osobna zgoda z osobnym tokenem: odmowa, blokada administratora czy wyłączone API nie ruszają logowania ani poczty, zostają litery. Zdjęcia leżą w `~/Library/Application Support/mail-client/photos` (lista odświeżana co dobę, obrazki ważne 7 dni, do 20 MB na konto). Wyłączenie usuwa token i kopię z Maca; dostęp po stronie Google cofasz w ustawieniach konta Google.
+
 ## Ikony nadawców
 
 Dwie litery i kolor liczony z adresu; w widoku wszystkich kont kolor oznacza konto. Zaproszenia z kalendarza mają ikonę kalendarza. Ikony firm (Ustawienia, Czytanie; domyślnie wyłączone) idą przez icons.duckduckgo.com: usługa dostaje samą domenę główną nadawcy, nigdy domenę własnej firmy ani dostawców typu gmail.com.

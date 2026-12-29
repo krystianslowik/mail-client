@@ -41,6 +41,25 @@ extension MailModel {
         }
     }
 
+    /// The button in the settings: asks, gives up asking, or turns off.
+    public func togglePhotos(_ id: String) {
+        switch photos[id] ?? .off {
+        case .on, .asking:
+            setPhotos(id, .off)
+            onEffect(.disablePhotos(accountID: id))
+        case .off, .failed:
+            guard let account = accounts.first(where: { $0.id == id }) else { return }
+            guard !PhotoStore.isConsumer(account.email) else { return setPhotos(id, .failed(.consumer)) }
+            setPhotos(id, .asking)
+            onEffect(.enablePhotos(accountID: id))
+        }
+    }
+
+    public func setPhotos(_ id: String, _ state: PhotoState) {
+        photos[id] = state
+        onChange()
+    }
+
     public func removeAccount(_ id: String) {
         closeComposer()
         onEffect(.removeAccount(id))
@@ -49,6 +68,7 @@ extension MailModel {
     /// Called once the account's tokens and engine are gone.
     public func accountRemoved(_ id: String) {
         attempt { try store.removeAccount(id) }
+        photos[id] = nil
         if settingsAccount == id { settingsAccount = nil }
         if defaultSender == id { defaultSender = nil }
         reload()
