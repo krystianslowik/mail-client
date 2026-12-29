@@ -92,6 +92,8 @@ enum Preferences {
         model.undoSeconds = defaults.object(forKey: "undoSeconds") as? Int ?? 10
         model.afterArchive = AfterArchive(rawValue: defaults.string(forKey: "afterArchive") ?? "") ?? .next
         model.defaultSender = defaults.string(forKey: "defaultSender")
+        model.swipeRight = SwipeAction(rawValue: defaults.string(forKey: "swipeRight") ?? "") ?? .archive
+        model.swipeLeft = SwipeAction(rawValue: defaults.string(forKey: "swipeLeft") ?? "") ?? .snooze
     }
 
     static func save(_ model: MailModel) {
@@ -101,5 +103,7 @@ enum Preferences {
         defaults.set(model.undoSeconds, forKey: "undoSeconds")
         defaults.set(model.afterArchive.rawValue, forKey: "afterArchive")
         defaults.set(model.defaultSender, forKey: "defaultSender")
+        defaults.set(model.swipeRight.rawValue, forKey: "swipeRight")
+        defaults.set(model.swipeLeft.rawValue, forKey: "swipeLeft")
     }
 }

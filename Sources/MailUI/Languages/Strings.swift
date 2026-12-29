@@ -240,6 +240,14 @@ public protocol Strings: Sendable {
     var heldByWorker: String { get }
     var workerSilentNote: String { get }
     var takeBackAnyway: String { get }
+    var swipeRightLabel: String { get }
+    var swipeLeftLabel: String { get }
+    var readToggle: String { get }
+    var markRead: String { get }
+    var markUnread: String { get }
+    var nothing: String { get }
+    func markedRead(_ count: Int) -> String
+    func markedUnread(_ count: Int) -> String
     var rulesTitle: String { get }
     var splitsTitle: String { get }
     var newSplit: String { get }

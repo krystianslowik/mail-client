@@ -21,6 +21,15 @@ public struct MailActions: Sendable {
         try apply(threads, remove: ["UNREAD"])
     }
 
+    /// Unread is a mark on the newest message, as Gmail does it.
+    public func markUnread(_ threads: [ThreadKey]) throws -> [LabelChange] {
+        let batch = UUID().uuidString
+        return try threads.flatMap {
+            try store.apply($0.accountID, messageIDs: Array(store.messageIDs($0).suffix(1)), add: ["UNREAD"],
+                            source: .user, batch: batch)
+        }
+    }
+
     /// A thread lives in one folder: the target replaces any other folder and the inbox.
     public func move(_ threads: [ThreadKey], toFolder name: String) throws -> [LabelChange] {
         let folderNames = try store.folderNames()

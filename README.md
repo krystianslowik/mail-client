@@ -44,6 +44,10 @@ Konto Google Workspace może wymagać zgody administratora na aplikację.
 
 Bez podpisu Developer ID macOS może pytać o dostęp do Keychain po każdym przebudowaniu.
 
+## Gesty
+
+Przesunięcie wątku dwoma palcami w prawo archiwizuje, w lewo odkłada. Zmiana w Ustawieniach, Czytanie.
+
 ## DMG do testów
 
 Buduje go CI (workflow `macos`, artefakt `mail-client-dmg`) albo lokalnie `./scripts/dmg.sh`. Tylko Apple Silicon, podpis ad-hoc, bez notaryzacji, więc Gatekeeper zablokuje pobraną aplikację. Po przeciągnięciu do Applications:

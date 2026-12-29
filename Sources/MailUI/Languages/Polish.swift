@@ -241,6 +241,14 @@ struct Polish: Strings {
     let heldByWorker = "Wyśle worker"
     let workerSilentNote = "Worker nie potwierdził. Sprawdź Wysłane: mogło wyjść."
     let takeBackAnyway = "Zwróć do szkiców"
+    let swipeRightLabel = "Przesunięcie w prawo"
+    let swipeLeftLabel = "Przesunięcie w lewo"
+    let readToggle = "Przeczytane lub nie"
+    let markRead = "Przeczytane"
+    let markUnread = "Nieprzeczytane"
+    let nothing = "Nic"
+    func markedRead(_ count: Int) -> String { count == 1 ? "Oznaczono jako przeczytane" : "Oznaczono jako przeczytane: \(count)" }
+    func markedUnread(_ count: Int) -> String { count == 1 ? "Oznaczono jako nieprzeczytane" : "Oznaczono jako nieprzeczytane: \(count)" }
     let rulesTitle = "Reguły"
     let splitsTitle = "Splity"
     let newSplit = "Nowy"

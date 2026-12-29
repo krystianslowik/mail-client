@@ -79,7 +79,7 @@ final class SettingsView: NSView, FormHost {
         var all: [String] = ["\(model.hasKey)", "\(model.aiSpent)", "\(model.accounts.map(\.ai))",
                    "\(model.accounts.map(\.agent))", "\(model.agentServer)", "\(model.aiSettings)", "\(model.agentLog.map(\.date))",
                    "\(model.hasWorkerSecret)", "\(model.workerStatus)", "\(model.accounts.map(\.worker))",
-                   "\(model.notifications)", "\(model.quoteReplies)", "\(model.remoteImages)", model.afterArchive.rawValue,
+                   "\(model.notifications)", "\(model.quoteReplies)", "\(model.remoteImages)", model.afterArchive.rawValue, model.swipeRight.rawValue, model.swipeLeft.rawValue,
                    "\(model.undoSeconds)", model.defaultSender ?? "", model.shownAccount?.id ?? ""]
         all += model.accounts.map { "\($0.id)|\($0.needsLogin)|\($0.color ?? -1)|\($0.symbol ?? -1)" }
         if section == .accounts { all.append(model.syncStatus ?? "") }
@@ -140,6 +140,18 @@ final class SettingsView: NSView, FormHost {
             column.add(group([row(text.openMailAsLabel, sub: text.autoHint, control: picker),
                               row(text.remoteImagesLabel, sub: text.imagesWarning, control: images)]))
             column.add(group([row(text.afterArchiveLabel, control: next)]), gap: 16)
+            let actions = SwipeAction.allCases, names = actions.map(model.name)
+            let right = popUp(names, selected: actions.firstIndex(of: model.swipeRight) ?? 0,
+                              label: text.swipeRightLabel) { [model] index in
+                model.swipeRight = actions[index]
+                model.savePreferences()
+            }
+            let left = popUp(names, selected: actions.firstIndex(of: model.swipeLeft) ?? 0,
+                             label: text.swipeLeftLabel) { [model] index in
+                model.swipeLeft = actions[index]
+                model.savePreferences()
+            }
+            column.add(group([row(text.swipeRightLabel, control: right), row(text.swipeLeftLabel, control: left)]), gap: 16)
         case .shortcuts:
             let keys: [(String, String)] = [
                 (text.nextThread, "J  ↓"), (text.previousThread, "K  ↑"), (text.openThread, "↩"), (text.back, "Esc"),

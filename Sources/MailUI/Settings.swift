@@ -1,6 +1,10 @@
 import Foundation
 import MailCore
 
+public enum SwipeAction: String, CaseIterable, Sendable {
+    case archive, snooze, toggleRead, folder, label, none
+}
+
 public enum AfterArchive: String, CaseIterable, Sendable {
     case next, previous, list
 }
@@ -70,6 +74,17 @@ extension MailModel {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, !namedLabels.contains(where: { MailLabel.sameName($0.name, name) }) else { return }
         onEffect(.createLabel(name: name, kind: kind, accountIDs: accounts.map(\.id), apply: false))
+    }
+
+    public func name(_ action: SwipeAction) -> String {
+        switch action {
+        case .archive: text.archive
+        case .snooze: text.snooze
+        case .toggleRead: text.readToggle
+        case .folder: text.folder
+        case .label: text.labels
+        case .none: text.nothing
+        }
     }
 
     public func savePreferences() {

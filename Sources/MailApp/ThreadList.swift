@@ -215,6 +215,33 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         return view
     }
 
+    /// The system's own swipe: a long one runs the action, a short one leaves its button to click.
+    func tableView(_ tableView: NSTableView, rowActionsForRow row: Int,
+                   edge: NSTableView.RowActionEdge) -> [NSTableViewRowAction] {
+        guard rows.indices.contains(row), case .thread(let thread, _, _) = rows[row],
+              !thread.key.threadID.hasPrefix("draft:") else { return [] }
+        // The leading edge is uncovered by dragging to the right.
+        let action = edge == .leading ? model.swipeRight : model.swipeLeft
+        let title: String, symbol: String, color: NSColor
+        switch action {
+        case .archive: (title, symbol, color) = (model.text.archive, "archivebox", .systemGreen)
+        case .snooze: (title, symbol, color) = (model.text.snooze, "clock", .systemOrange)
+        case .toggleRead:
+            (title, symbol, color) = thread.unread ? (model.text.markRead, "envelope.open", .systemBlue)
+                : (model.text.markUnread, "envelope.badge", .systemBlue)
+        case .folder: (title, symbol, color) = (model.text.folder, "folder", .systemGray)
+        case .label: (title, symbol, color) = (model.text.labels, "tag", .systemGray)
+        case .none: return []
+        }
+        let swipe = NSTableViewRowAction(style: .regular, title: title) { [weak self, weak tableView] _, _ in
+            tableView?.rowActionsVisible = false
+            self?.model.swipe(thread.key, action)
+        }
+        swipe.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+        swipe.backgroundColor = color
+        return [swipe]
+    }
+
     @objc private func clickedRow() { activate(table.clickedRow) }
 
     private func activate(_ row: Int) {

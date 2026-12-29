@@ -140,6 +140,9 @@ public final class MailModel {
     public var quoteReplies = true
     public var remoteImages = false
     public var afterArchive = AfterArchive.next
+    /// What dragging a row with two fingers does, each way.
+    public var swipeRight = SwipeAction.archive
+    public var swipeLeft = SwipeAction.snooze
     /// The account a new message leaves from, when the window shows all of them.
     public var defaultSender: String?
     /// Which account the settings are showing.
@@ -654,6 +657,44 @@ public final class MailModel {
         lastChanges = changes
         pendingSend = nil
         cursorBeforeAction = cursor
+    }
+
+    /// A row swiped. It acts on that row, or on all marked when the row is one of them, and leaves
+    /// the reading position and the marks elsewhere alone.
+    public func swipe(_ key: ThreadKey, _ action: SwipeAction) {
+        guard action != .none, !key.threadID.hasPrefix("draft:"),
+              let thread = threads.first(where: { $0.key == key }) else { return }
+        // A picker asks more first, so the row becomes the one it asks about.
+        if action == .snooze || action == .folder || action == .label {
+            if !marked.contains(key) {
+                marked = []
+                setCursor(key)
+            }
+            switch action {
+            case .snooze: showSnooze()
+            case .folder: show(.folders)
+            default: show(.labels)
+            }
+            return
+        }
+        let kept = marked
+        if !marked.contains(key) && (key != cursor || !marked.isEmpty) { marked = [key] }
+        switch action {
+        case .archive: archive()
+        case .toggleRead: setRead(thread.unread)
+        default: break
+        }
+        if !kept.contains(key) {
+            marked = kept
+            onChange()
+        }
+    }
+
+    private func setRead(_ read: Bool) {
+        perform({ read ? self.text.markedRead($0) : self.text.markedUnread($0) }) { keys in
+            if read { return try actions.markRead(keys) }
+            return try actions.markUnread(keys)
+        }
     }
 
     public func dismissToast() {

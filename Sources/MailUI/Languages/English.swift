@@ -241,6 +241,14 @@ struct English: Strings {
     let heldByWorker = "The worker will send it"
     let workerSilentNote = "The worker has not confirmed. Check Sent: it may have gone out."
     let takeBackAnyway = "Back to draft"
+    let swipeRightLabel = "Swipe right"
+    let swipeLeftLabel = "Swipe left"
+    let readToggle = "Read or unread"
+    let markRead = "Read"
+    let markUnread = "Unread"
+    let nothing = "Nothing"
+    func markedRead(_ count: Int) -> String { count == 1 ? "Marked read" : "Marked read: \(count)" }
+    func markedUnread(_ count: Int) -> String { count == 1 ? "Marked unread" : "Marked unread: \(count)" }
     let rulesTitle = "Rules"
     let splitsTitle = "Splits"
     let newSplit = "New"
