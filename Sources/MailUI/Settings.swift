@@ -2,7 +2,7 @@ import Foundation
 import MailCore
 
 public enum SwipeAction: String, CaseIterable, Sendable {
-    case archive, snooze, toggleRead, folder, label, none
+    case archive, snooze, toggleRead, trash, folder, label, none
 }
 
 public enum AfterArchive: String, CaseIterable, Sendable {
@@ -81,6 +81,7 @@ extension MailModel {
         case .archive: text.archive
         case .snooze: text.snooze
         case .toggleRead: text.readToggle
+        case .trash: text.trashAction
         case .folder: text.folder
         case .label: text.labels
         case .none: text.nothing

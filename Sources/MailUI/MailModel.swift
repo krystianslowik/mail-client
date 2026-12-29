@@ -190,6 +190,10 @@ public final class MailModel {
     public internal(set) var threadInFront = false
     public private(set) var limit = 50
     private var lastChanges: [LabelChange] = []
+    /// Snoozes the last action dropped, so that undo brings them back.
+    private var lastSnoozes: [ThreadKey: Date] = [:]
+    /// Marked unread while open: the pending mark as read must not take that back.
+    private var keptUnread: Set<ThreadKey> = []
     /// What is wrong with the rule or split being saved.
     public internal(set) var editorProblem: String?
     private var cursorBeforeAction: ThreadKey?
@@ -318,7 +322,10 @@ public final class MailModel {
     private func loadMessages() throws {
         // A draft with a local copy is shown as that, not as a message.
         let own = Set(drafts.compactMap(\.gmailMessageID))
-        messages = try cursor.map { try store.thread($0).filter { !own.contains($0.id) } } ?? []
+        let shown = bin
+        messages = try cursor.map { key in
+            try (shown.map { try store.thread(key, in: $0) } ?? store.thread(key)).filter { !own.contains($0.id) }
+        } ?? []
         history = try cursor.map { try store.history($0) } ?? []
         // Unread state at the moment of opening decides what starts expanded.
         for (index, message) in messages.enumerated() where expanded[message.id] == nil {
@@ -342,12 +349,20 @@ public final class MailModel {
 
     public var current: ThreadSummary? { threads.first { $0.key == cursor } }
 
+    /// Trash or spam, when that is what the list shows.
+    public var bin: Mailbox? { search == nil && mailbox.binLabel != nil ? mailbox : nil }
+    /// The actions of a thread are not for a row that stands for something being written.
+    public var listsWriting: Bool { search == nil && (mailbox == .drafts || mailbox == .scheduled) }
+    /// Mail in spam never calls home.
+    public var loadsImages: Bool { remoteImages && bin != .spam }
+
     public func open(_ key: ThreadKey, byUser: Bool = true) {
         setCursor(key)
         threadInFront = true
+        if byUser { keptUnread.remove(key) }
         if byUser, current?.unread == true { onEffect(.markReadLater(key)) }
         // Looking at a scheduled message must not take back its sending.
-        if byUser, scheduled == nil,
+        if byUser, bin == nil, scheduled == nil,
            let draft = localDraft(of: key) ?? drafts.first(where: { "draft:\($0.id)" == key.threadID }) {
             return editDraft(draft.id)
         }
@@ -363,13 +378,14 @@ public final class MailModel {
         let index = threads.firstIndex { $0.key == cursor } ?? 0
         let next = min(max(index + delta, 0), threads.count - 1)
         setCursor(threads[next].key)
+        keptUnread.remove(threads[next].key)
         if current?.unread == true, let cursor { onEffect(.markReadLater(cursor)) }
         onChange()
     }
 
     /// The one second after opening has passed.
     public func markOpenRead(_ key: ThreadKey) {
-        guard key == cursor, marked.isEmpty else { return }
+        guard key == cursor, marked.isEmpty, !keptUnread.contains(key) else { return }
         attempt {
             if try !actions.markRead([key]).isEmpty { onEffect(.sync) }
         }
@@ -603,13 +619,17 @@ public final class MailModel {
         marked.isEmpty ? [cursor].compactMap { $0 } : threads.map(\.key).filter(marked.contains)
     }
 
-    func perform(_ text: (Int) -> String, _ work: ([ThreadKey]) throws -> [LabelChange]) {
+    @discardableResult
+    func perform(_ text: (Int) -> String, _ work: ([ThreadKey]) throws -> [LabelChange]) -> Bool {
         let targets = targets
-        guard !targets.isEmpty else { return }
+        guard !targets.isEmpty else { return false }
+        var done = false
         attempt {
             let changes = try work(targets)
             guard !changes.isEmpty else { return }
+            done = true
             lastChanges = changes
+            lastSnoozes = [:]
             pendingSend = nil
             cursorBeforeAction = cursor
             toast = Toast(text: text(targets.count), canUndo: true)
@@ -617,11 +637,25 @@ public final class MailModel {
             onEffect(.sync)
         }
         reload()
+        return done
+    }
+
+    /// After an action that takes the thread out of the list, go where the setting says.
+    private func leaving(_ action: () -> Bool) {
+        let index = threads.firstIndex { $0.key == cursor } ?? 0
+        let single = marked.isEmpty
+        // The next thread is already under the cursor; the other choices move from there.
+        guard action(), single else { return }
+        switch afterArchive {
+        case .next: break
+        case .previous: if index > 0, !threads.isEmpty { open(threads[min(index, threads.count) - 1].key, byUser: false) }
+        case .list: back()
+        }
     }
 
     public func archive() {
-        let index = threads.firstIndex { $0.key == cursor } ?? 0
-        let single = marked.isEmpty
+        // Out of the trash or spam is what "done with it" means there.
+        if bin != nil { return restore() }
         if mailbox == .snoozed {
             // Done with it: it is not to return. It is already out of the inbox.
             let keys = targets
@@ -633,21 +667,76 @@ public final class MailModel {
             }
             return reload()
         }
-        perform({ self.text.archived($0) }) { try actions.archive($0) }
-        // The next thread is already under the cursor; the other choices move from there.
-        guard single else { return }
-        switch afterArchive {
-        case .next: break
-        case .previous: if index > 0, !threads.isEmpty { open(threads[min(index, threads.count) - 1].key, byUser: false) }
-        case .list: back()
+        leaving { perform({ self.text.archived($0) }) { try actions.archive($0) } }
+    }
+
+    /// In the trash the same key takes the thread back out.
+    public func trash() {
+        if bin == .trash { return restore() }
+        guard !listsWriting else { return }
+        leaving {
+            let keys = targets, due = snoozes.filter { keys.contains($0.key) }
+            guard perform({ self.text.trashed($0) }, { try actions.trash($0) }) else { return false }
+            // Thrown away is not put away: the time goes with it.
+            if !due.isEmpty {
+                attempt { try store.unsnooze(Array(due.keys)) }
+                lastSnoozes = due
+                reload()
+            }
+            return true
         }
+    }
+
+    /// In spam the same key says it is not.
+    public func reportSpam() {
+        if bin == .spam { return restore() }
+        guard bin == nil, !listsWriting else { return }
+        leaving { perform({ self.text.reportedSpam($0) }) { try actions.markSpam($0) } }
+    }
+
+    public func restore() {
+        guard let bin else { return }
+        leaving { perform({ self.text.restored($0) }) { try actions.restore($0, from: bin) } }
+    }
+
+    private var targetRows: [ThreadSummary] {
+        let keys = Set(targets)
+        return threads.filter { keys.contains($0.key) }
+    }
+
+    public var targetsStarred: Bool {
+        let rows = targetRows
+        return !rows.isEmpty && rows.allSatisfy { $0.labelIDs.contains("STARRED") }
+    }
+
+    public var targetsUnread: Bool { targetRows.contains { $0.unread } }
+
+    public func toggleStar() {
+        guard bin == nil, !listsWriting else { return }
+        let on = !targetsStarred
+        perform({ on ? self.text.starred($0) : self.text.unstarred($0) }) { try actions.star($0, on: on) }
+    }
+
+    public func toggleRead() {
+        guard !listsWriting else { return }
+        setRead(targetsUnread)
+    }
+
+    /// Every thread the list has loaded.
+    public func selectAll() {
+        marked = Set(threads.map(\.key).filter { !$0.threadID.hasPrefix("draft:") })
+        onChange()
     }
 
     public func undo() {
         if undoSend() { return }
         guard !lastChanges.isEmpty else { return }
-        attempt { try store.revert(lastChanges) }
+        attempt {
+            try store.revert(lastChanges)
+            for (key, date) in lastSnoozes { _ = try store.snooze([key], until: date) }
+        }
         lastChanges = []
+        lastSnoozes = [:]
         toast = nil
         cursor = cursorBeforeAction
         onEffect(.sync)
@@ -657,6 +746,7 @@ public final class MailModel {
     /// Makes a change made elsewhere the one that undo takes back.
     func remember(_ changes: [LabelChange]) {
         lastChanges = changes
+        lastSnoozes = [:]
         pendingSend = nil
         cursorBeforeAction = cursor
     }
@@ -684,6 +774,7 @@ public final class MailModel {
         switch action {
         case .archive: archive()
         case .toggleRead: setRead(thread.unread)
+        case .trash: trash()
         default: break
         }
         if !kept.contains(key) {
@@ -693,9 +784,11 @@ public final class MailModel {
     }
 
     private func setRead(_ read: Bool) {
+        if !read { keptUnread.formUnion(targets) }
+        let binned = bin != nil
         perform({ read ? self.text.markedRead($0) : self.text.markedUnread($0) }) { keys in
             if read { return try actions.markRead(keys) }
-            return try actions.markUnread(keys)
+            return try actions.markUnread(keys, binned: binned)
         }
     }
 
@@ -780,6 +873,8 @@ public final class MailModel {
 
     public func show(_ kind: Overlay) {
         if kind != .commands && kind != .sendLater && kind != .aiDraft && targets.isEmpty { return }
+        // Trash and spam only give back or keep.
+        if bin != nil && [.folders, .labels, .snooze].contains(kind) { return }
         overlay = kind
         overlayQuery = ""
         overlayIndex = 0
@@ -816,11 +911,8 @@ public final class MailModel {
             (OverlayRow(title: text.reply, shortcut: "R"), { self.reply() }),
             (OverlayRow(title: text.replyAll, shortcut: "A"), { self.replyAll() }),
             (OverlayRow(title: text.forward, shortcut: "F"), { self.forward() }),
-            (OverlayRow(title: text.archive, shortcut: "E"), { self.archive() }),
-            (OverlayRow(title: text.snooze + "…", shortcut: "H"), { self.showSnooze() }),
-            (OverlayRow(title: text.moveToFolder + "…", shortcut: "V"), { self.show(.folders) }),
-            (OverlayRow(title: text.labels + "…", shortcut: "L"), { self.show(.labels) }),
             (OverlayRow(title: text.mark, shortcut: "X"), { self.toggleMark() }),
+            (OverlayRow(title: text.menuSelectAll, shortcut: "⌘A"), { self.selectAll() }),
             (OverlayRow(title: text.expandThread, shortcut: "O"), { self.expandAll() }),
             (OverlayRow(title: text.undo, shortcut: "Z"), { self.undo() }),
             (OverlayRow(title: text.searchMail, shortcut: "/"), { self.startSearch() }),
@@ -832,9 +924,12 @@ public final class MailModel {
             (OverlayRow(title: text.rulesTitle), { self.showRules() }),
             (OverlayRow(title: text.splitsTitle), { self.showSplits() }),
         ]
+        list.insert(contentsOf: threadCommands, at: 4)
         let inboxes: [(String, Mailbox)] = splits.isEmpty ? [(text.inbox, .inbox)]
             : (splits.map(\.id) + [Split.rest]).map { (splitName($0), .split($0)) }
-        let boxes: [(String, Mailbox)] = inboxes + [(text.drafts, .drafts), (text.sent, .sent),
+        let boxes: [(String, Mailbox)] = inboxes + [(text.starredTitle, .starred), (text.drafts, .drafts),
+                                                    (text.sent, .sent), (text.allMail, .allMail),
+                                                    (text.spamTitle, .spam), (text.trashTitle, .trash),
                                                     (text.snoozedTitle, .snoozed), (text.scheduledTitle, .scheduled)]
             + (names(.folder) + names(.label)).map { ($0, .named($0)) }
         for (title, box) in boxes {
@@ -853,6 +948,33 @@ public final class MailModel {
         }
         if canSummarize {
             list.append((OverlayRow(title: text.summarize, shortcut: "S"), { self.summarize() }))
+        }
+        return list
+    }
+
+    private var threadCommands: [(OverlayRow, () -> Void)] {
+        let text = text
+        let read = (OverlayRow(title: targetsUnread ? text.markRead : text.markUnread, shortcut: "U"),
+                    { self.toggleRead() })
+        if let bin {
+            let back = (OverlayRow(title: bin == .spam ? text.notSpam : text.restore, shortcut: "E"),
+                        { self.restore() })
+            return bin == .spam ? [back, (OverlayRow(title: text.trashAction, shortcut: "#"), { self.trash() }), read]
+                : [back, read]
+        }
+        var list: [(OverlayRow, () -> Void)] = [
+            (OverlayRow(title: text.archive, shortcut: "E"), { self.archive() }),
+            (OverlayRow(title: text.snooze + "…", shortcut: "H"), { self.showSnooze() }),
+            (OverlayRow(title: text.moveToFolder + "…", shortcut: "V"), { self.show(.folders) }),
+            (OverlayRow(title: text.labels + "…", shortcut: "L"), { self.show(.labels) }),
+        ]
+        if !listsWriting {
+            list += [
+                (OverlayRow(title: text.trashAction, shortcut: "#"), { self.trash() }),
+                (OverlayRow(title: text.reportSpam, shortcut: "!"), { self.reportSpam() }),
+                (OverlayRow(title: targetsStarred ? text.unstar : text.star, shortcut: "*"), { self.toggleStar() }),
+                read,
+            ]
         }
         return list
     }
@@ -946,6 +1068,7 @@ public final class MailModel {
             case .character("r"): onEffect(.sync)
             case .character(","): showSettings()
             case .character("z") where !typing && settings == nil: undo()
+            case .character("a") where !typing && settings == nil && editor == nil && overlay == nil: selectAll()
             default: return false
             }
             return true
@@ -991,6 +1114,10 @@ public final class MailModel {
         case .character("a"): replyAll()
         case .character("f"): forward()
         case .character("e"): archive()
+        case .character("#"), .character("\u{7F}"): trash()
+        case .character("!"): reportSpam()
+        case .character("*"): toggleStar()
+        case .character("u"): toggleRead()
         case .character("h"): showSnooze()
         case .character("s"): summarize()
         case .character("v"): show(.folders)
@@ -1019,7 +1146,7 @@ public final class MailModel {
     public func openInGmail() {
         guard let cursor, let account = accounts.first(where: { $0.id == cursor.accountID }),
               let user = account.email.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
-              let url = URL(string: "https://mail.google.com/mail/u/?authuser=\(user)#all/\(cursor.threadID)")
+              let url = URL(string: "https://mail.google.com/mail/u/?authuser=\(user)#\(bin == .trash ? "trash" : bin == .spam ? "spam" : "all")/\(cursor.threadID)")
         else { return }
         onEffect(.open(url))
     }

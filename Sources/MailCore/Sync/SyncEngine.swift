@@ -188,7 +188,9 @@ public actor SyncEngine {
         let state = try store.syncState(accountID)
         if let history = state.historyID, state.fullSync == nil {
             do {
-                return try await incremental(since: history)
+                let fresh = try await incremental(since: history)
+                try await listBins()
+                return fresh
             } catch GmailError.historyExpired {
                 // The cursor expired. This is a normal path, not a failure.
                 try store.markArrivalsSince(accountID)
@@ -218,7 +220,8 @@ public actor SyncEngine {
             let list: GmailClient.MessageList
             do {
                 list = try await client.listMessages(
-                    query: phase == .recent ? "newer_than:90d" : nil, pageToken: token, pageSize: pageSize)
+                    query: phase == .recent ? "newer_than:90d" : nil, pageToken: token, pageSize: pageSize,
+                    includeSpamTrash: true)
             } catch GmailError.badRequest where token != nil {
                 token = nil // A stored page token expired: restart this phase.
                 continue
@@ -240,6 +243,25 @@ public actor SyncEngine {
             if finished { break }
         }
         try store.finishFullSync(accountID, sync: sync)
+    }
+
+    /// Once, for a mailbox synced before spam and trash were listed. The history cursor stays.
+    private func listBins() async throws {
+        guard try !store.binsListed(accountID) else { return }
+        for label in ["TRASH", "SPAM"] {
+            var token: String?
+            repeat {
+                let list = try await client.listMessages(query: nil, pageToken: token, pageSize: pageSize,
+                                                         label: label, includeSpamTrash: true)
+                let ids = (list.messages ?? []).map(\.id)
+                let known = try store.knownIDs(accountID, among: ids)
+                for message in try await fetch(ids.filter { !known.contains($0) }, format: .metadata) {
+                    try store.save(accountID, message)
+                }
+                token = list.nextPageToken
+            } while token != nil
+        }
+        try store.setBinsListed(accountID)
     }
 
     private func incremental(since: String) async throws -> [Message] {

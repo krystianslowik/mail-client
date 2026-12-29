@@ -243,6 +243,22 @@ public protocol Strings: Sendable {
     var swipeRightLabel: String { get }
     var swipeLeftLabel: String { get }
     var readToggle: String { get }
+    var trashAction: String { get }
+    var trashTitle: String { get }
+    var spamTitle: String { get }
+    var reportSpam: String { get }
+    var restore: String { get }
+    var notSpam: String { get }
+    var starredTitle: String { get }
+    var allMail: String { get }
+    var star: String { get }
+    var unstar: String { get }
+    var moreActions: String { get }
+    func trashed(_ count: Int) -> String
+    func reportedSpam(_ count: Int) -> String
+    func restored(_ count: Int) -> String
+    func starred(_ count: Int) -> String
+    func unstarred(_ count: Int) -> String
     var markRead: String { get }
     var markUnread: String { get }
     var nothing: String { get }

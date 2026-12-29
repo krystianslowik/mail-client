@@ -84,7 +84,9 @@ extension MailModel {
     }
 
     public var mailboxRows: [SidebarRow] {
-        let boxes = [(text.inbox, Mailbox.inbox, unreadInbox), (text.drafts, .drafts, 0), (text.sent, .sent, 0)]
+        let boxes = [(text.inbox, Mailbox.inbox, unreadInbox), (text.starredTitle, .starred, 0),
+                     (text.drafts, .drafts, 0), (text.sent, .sent, 0), (text.allMail, .allMail, 0),
+                     (text.spamTitle, .spam, 0), (text.trashTitle, .trash, 0)]
         // Splits take the place of the one inbox.
         return boxes.dropFirst(splits.isEmpty ? 0 : 1).map {
             SidebarRow(kind: .mailbox($0.1), title: $0.0, target: $0.1, count: $0.2, selected: isSelected($0.1))

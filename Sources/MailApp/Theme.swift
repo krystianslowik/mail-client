@@ -27,6 +27,9 @@ enum Theme {
     static let accountTints = [rgb(0x75602B), rgb(0x8E4A76), rgb(0x466B50), rgb(0x96533C), rgb(0x66672F), rgb(0x6F4A78)]
     static let accountSymbols = ["briefcase", "house", "shippingbox", "target", "heart", "leaf"]
     static let ownTint = rgb(0x606163)
+    static let star = dynamic(rgb(0xA87B12), rgb(0xE0B64C))
+    /// Swipe tiles carry white text in both appearances.
+    static let readTile = rgb(0x6F4A78)
 
     static func tint(_ slot: Int) -> NSColor { accountTints[slot % accountTints.count] }
 

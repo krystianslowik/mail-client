@@ -22,6 +22,10 @@ extension MailModel {
         case .drafts: return text.drafts
         case .snoozed: return text.snoozedTitle
         case .scheduled: return text.scheduledTitle
+        case .starred: return text.starredTitle
+        case .allMail: return text.allMail
+        case .spam: return text.spamTitle
+        case .trash: return text.trashTitle
         case .named(let name): return name
         case .split(let id): return splitName(id)
         case .review: return text.reviewTitle

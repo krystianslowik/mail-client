@@ -52,8 +52,12 @@ public struct GmailClient: Sendable {
         return (list.labels ?? []).map { MailLabel(id: $0.id, name: $0.name, isSystem: $0.type == "system", kind: .label) }
     }
 
-    func listMessages(query: String?, pageToken: String?, pageSize: Int) async throws -> MessageList {
+    /// Gmail leaves spam and trash out of a listing unless asked.
+    func listMessages(query: String?, pageToken: String?, pageSize: Int, label: String? = nil,
+                      includeSpamTrash: Bool = false) async throws -> MessageList {
         var items = [("maxResults", String(pageSize))]
+        if let label { items.append(("labelIds", label)) }
+        if includeSpamTrash { items.append(("includeSpamTrash", "true")) }
         if let query { items.append(("q", query)) }
         if let pageToken { items.append(("pageToken", pageToken)) }
         return try await get("/messages", items)

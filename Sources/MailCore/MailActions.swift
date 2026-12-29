@@ -21,12 +21,72 @@ public struct MailActions: Sendable {
         try apply(threads, remove: ["UNREAD"])
     }
 
-    /// Unread is a mark on the newest message, as Gmail does it.
-    public func markUnread(_ threads: [ThreadKey]) throws -> [LabelChange] {
+    /// What a message gets, chosen by the labels it has now. One write for all the threads.
+    private typealias Edit = (id: String, add: Set<String>, remove: Set<String>)
+
+    private func edit(_ threads: [ThreadKey],
+                      _ work: ([(id: String, labels: Set<String>)]) -> [Edit]) throws -> [LabelChange] {
         let batch = UUID().uuidString
-        return try threads.flatMap {
-            try store.apply($0.accountID, messageIDs: Array(store.messageIDs($0).suffix(1)), add: ["UNREAD"],
-                            source: .user, batch: batch)
+        return try store.write { db in
+            try threads.flatMap { key -> [LabelChange] in
+                let messages = try String.fetchAll(db, sql: """
+                    SELECT id FROM message WHERE account_id = ? AND thread_id = ? ORDER BY date, id
+                    """, arguments: [key.accountID, key.threadID]).map { id in
+                    (id: id, labels: try String.fetchSet(db, sql: """
+                        SELECT label_id FROM effective_label WHERE account_id = ? AND message_id = ?
+                        """, arguments: [key.accountID, id]))
+                }
+                return try work(messages).flatMap {
+                    try MailStore.change(db, key.accountID, [$0.id], add: $0.add, remove: $0.remove,
+                                         source: .user, batch: batch)
+                }
+            }
+        }
+    }
+
+    private static let binLabels: Set<String> = ["TRASH", "SPAM"]
+
+    /// Unread is a mark on the newest message somebody else wrote. `binned` looks in the trash or spam.
+    public func markUnread(_ threads: [ThreadKey], binned: Bool = false) throws -> [LabelChange] {
+        try edit(threads) { messages in
+            let last = messages.last {
+                $0.labels.isDisjoint(with: ["SENT", "DRAFT"]) && $0.labels.isDisjoint(with: Self.binLabels) != binned
+            }
+            return last.map { [($0.id, ["UNREAD"], [])] } ?? []
+        }
+    }
+
+    /// A draft stays where it is, so a reply waiting to be sent survives.
+    public func trash(_ threads: [ThreadKey]) throws -> [LabelChange] {
+        try edit(threads) { messages in
+            messages.filter { $0.labels.isDisjoint(with: ["DRAFT", "TRASH"]) }
+                .map { ($0.id, ["TRASH"], ["INBOX", "SPAM"]) }
+        }
+    }
+
+    public func markSpam(_ threads: [ThreadKey]) throws -> [LabelChange] {
+        try edit(threads) { messages in
+            messages.filter { $0.labels.isDisjoint(with: ["DRAFT", "SENT", "TRASH", "SPAM"]) }
+                .map { ($0.id, ["SPAM"], ["INBOX"]) }
+        }
+    }
+
+    /// Out of the trash or out of spam, and back to the inbox what had been received.
+    public func restore(_ threads: [ThreadKey], from bin: Mailbox) throws -> [LabelChange] {
+        guard let label = bin.binLabel else { return [] }
+        return try edit(threads) { messages in
+            messages.filter { $0.labels.contains(label) && !$0.labels.contains("DRAFT") }
+                .map { ($0.id, $0.labels.contains("SENT") ? [] : ["INBOX"], [label]) }
+        }
+    }
+
+    /// The star goes on the newest message; taking it off clears the whole thread.
+    public func star(_ threads: [ThreadKey], on: Bool) throws -> [LabelChange] {
+        try edit(threads) { messages in
+            guard on else { return messages.map { ($0.id, [], ["STARRED"]) } }
+            let live = messages.filter { $0.labels.isDisjoint(with: Self.binLabels.union(["DRAFT"])) }
+            if live.contains(where: { $0.labels.contains("STARRED") }) { return [] }
+            return live.last.map { [($0.id, ["STARRED"], [])] } ?? []
         }
     }
 

@@ -24,6 +24,8 @@ final class ThreadPaneView: NSView {
         var review: ReviewItem?
         var scheduled: Draft?
         var snoozed: Bool
+        var bin: Mailbox?
+        var writingList: Bool
         var icons: Bool
         var summary: Summary?
         var silent: Bool
@@ -104,6 +106,7 @@ final class ThreadPaneView: NSView {
             language: model.language, reading: model.reading, views: chosenViews,
             writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages,
             review: model.currentReview, scheduled: model.scheduled, snoozed: model.mailbox == .snoozed,
+            bin: model.bin, writingList: model.listsWriting,
             icons: model.senderIcons, summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize)
         let opening = composer.isHidden
         composer.update()
@@ -146,6 +149,27 @@ final class ThreadPaneView: NSView {
                 model.back()
             })
         }
+        if let bin = model.bin {
+            let title = bin == .spam ? model.text.notSpam : model.text.restore
+            toolbarLeft.append(Buttons.make(title, key: keys ? "E" : nil, symbol: "tray.and.arrow.down") { [model] in
+                model.restore()
+            })
+            if bin == .spam {
+                toolbarLeft.append(Buttons.make(model.text.trashAction, key: keys ? "#" : nil, symbol: "trash") { [model] in
+                    model.trash()
+                })
+            }
+            toolbarRight.append(Buttons.icon("envelope.badge", label: "\(model.text.readToggle) (U)") { [model] in
+                model.toggleRead()
+            })
+            if model.marked.isEmpty {
+                toolbarRight.append(Buttons.icon("arrow.up.forward", label: model.text.openInGmail) { [model] in
+                    model.openInGmail()
+                })
+            }
+            (toolbarLeft + toolbarRight).forEach { toolbar.addSubview($0) }
+            return
+        }
         toolbarLeft.append(Buttons.make(model.text.archive, key: keys ? "E" : nil, symbol: "archivebox") { [model] in
             model.archive()
         })
@@ -160,6 +184,17 @@ final class ThreadPaneView: NSView {
         toolbarLeft.append(Buttons.make(model.text.labels, key: keys ? "L" : nil, symbol: "tag") { [model] in
             model.show(.labels)
         })
+        if !model.listsWriting {
+            toolbarLeft.append(Buttons.icon("trash", label: "\(model.text.trashAction) (#)") { [model] in
+                model.trash()
+            })
+            let anchor = WeakView()
+            let more = Buttons.icon("ellipsis", label: model.text.moreActions) { [weak self] in
+                if let view = anchor.view { self?.showMore(from: view) }
+            }
+            anchor.view = more
+            toolbarLeft.append(more)
+        }
         // A rare action: a small dimmed icon, not the heavy button of the window.
         if model.marked.isEmpty && !model.history.isEmpty {
             let box = WeakView()
@@ -184,6 +219,19 @@ final class ThreadPaneView: NSView {
             model.showSnooze()
         })
         (toolbarLeft + toolbarRight).forEach { toolbar.addSubview($0) }
+    }
+
+    private func showMore(from anchor: NSView) {
+        let menu = NSMenu()
+        let entries: [(String, String, () -> Void)] = [
+            (model.targetsStarred ? model.text.unstar : model.text.star, "*", { [model] in model.toggleStar() }),
+            (model.targetsUnread ? model.text.markRead : model.text.markUnread, "U", { [model] in model.toggleRead() }),
+            (model.text.reportSpam, "!", { [model] in model.reportSpam() }),
+        ]
+        for (title, key, action) in entries {
+            menu.addItem(ClosureMenuItem("\(title)  (\(key))", handler: action))
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.isFlipped ? anchor.bounds.height + 4 : -4), in: anchor)
     }
 
     private func updateContent(_ state: Signature) {
@@ -276,7 +324,9 @@ final class ThreadPaneView: NSView {
         let second = expanded ? model.recipients(message, accountID: thread.accountID) : message.snippet
         let time = model.time(message.date)
         let title = draft ? "\(name) · \(model.text.draft)" : name
-        let header = Fixed.make(62, label: title, action: { [model] in model.toggleMessage(message.id) }) { bounds in
+        let starred = message.labelIDs.contains("STARRED")
+        let label = starred ? "\(title), \(model.text.starredTitle)" : title
+        let header = Fixed.make(62, label: label, action: { [model] in model.toggleMessage(message.id) }) { bounds in
             Theme.line.setFill()
             NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
             let avatar = NSRect(x: 0, y: 15, width: 32, height: 32)
@@ -284,7 +334,11 @@ final class ThreadPaneView: NSView {
             let timeWidth = Draw.width(time, Theme.font(12))
             Draw.text(time, in: NSRect(x: bounds.width - timeWidth, y: 13, width: timeWidth, height: 18),
                       font: Theme.font(12), color: Theme.ink2)
-            Draw.text(title, in: NSRect(x: 44, y: 13, width: bounds.width - timeWidth - 56, height: 18),
+            if starred {
+                Draw.symbol("star.fill", in: NSRect(x: bounds.width - timeWidth - 18, y: 13, width: 12, height: 18),
+                            size: 10, color: Theme.star)
+            }
+            Draw.text(title, in: NSRect(x: 44, y: 13, width: bounds.width - timeWidth - (starred ? 74 : 56), height: 18),
                       font: Theme.font(13, .semibold), color: Theme.ink)
             Draw.text(second, in: NSRect(x: 44, y: 33, width: bounds.width - 44, height: 17),
                       font: Theme.font(expanded ? 12 : 13), color: Theme.ink2)
@@ -304,7 +358,7 @@ final class ThreadPaneView: NSView {
         body.insets = NSEdgeInsets(top: 2, left: designed ? 0 : 44, bottom: 20, right: 0)
         switch content {
         case .html(let html):
-            let images = model.remoteImages || showImages.contains(message.id)
+            let images = model.loadsImages || showImages.contains(message.id)
             let cacheKey = "\(message.id)|\(images)"
             let view = htmlViews[cacheKey] ?? HTMLView(html: html, images: images)
             view.onHeight = { [weak self] in

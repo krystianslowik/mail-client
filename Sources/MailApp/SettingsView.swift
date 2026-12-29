@@ -161,6 +161,8 @@ final class SettingsView: NSView, FormHost {
             let keys: [(String, String)] = [
                 (text.nextThread, "J  ↓"), (text.previousThread, "K  ↑"), (text.openThread, "↩"), (text.back, "Esc"),
                 (text.archive, "E"), (text.moveToFolder, "V"), (text.labels, "L"), (text.mark, "X"),
+                (text.menuSelectAll, "⌘A"), (text.trashAction, "#  ⌫"), (text.reportSpam, "!"), (text.star, "*"),
+                (text.readToggle, "U"),
                 (text.expandThread, "O"), (text.undo, "Z  ⌘Z"), (text.searchMail, "/"), (text.toggleSidebar, "["),
                 (text.commands, "⌘K"), (text.refresh, "⌘R"), (text.settings, "⌘,"),
             ]

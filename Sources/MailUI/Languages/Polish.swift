@@ -243,6 +243,22 @@ struct Polish: Strings {
     let takeBackAnyway = "Zwróć do szkiców"
     let swipeRightLabel = "Przesunięcie w prawo"
     let swipeLeftLabel = "Przesunięcie w lewo"
+    let trashAction = "Usuń"
+    let trashTitle = "Kosz"
+    let spamTitle = "Spam"
+    let reportSpam = "Zgłoś spam"
+    let restore = "Przywróć"
+    let notSpam = "To nie spam"
+    let starredTitle = "Z gwiazdką"
+    let allMail = "Wszystkie"
+    let star = "Dodaj gwiazdkę"
+    let unstar = "Usuń gwiazdkę"
+    let moreActions = "Więcej"
+    func trashed(_ count: Int) -> String { count == 1 ? "Przeniesiono do kosza" : "Przeniesiono do kosza: \(count)" }
+    func reportedSpam(_ count: Int) -> String { count == 1 ? "Zgłoszono jako spam" : "Zgłoszono jako spam: \(count)" }
+    func restored(_ count: Int) -> String { count == 1 ? "Przywrócono" : "Przywrócono: \(count)" }
+    func starred(_ count: Int) -> String { count == 1 ? "Dodano gwiazdkę" : "Dodano gwiazdkę: \(count)" }
+    func unstarred(_ count: Int) -> String { count == 1 ? "Usunięto gwiazdkę" : "Usunięto gwiazdkę: \(count)" }
     let readToggle = "Przeczytane lub nie"
     let markRead = "Przeczytane"
     let markUnread = "Nieprzeczytane"

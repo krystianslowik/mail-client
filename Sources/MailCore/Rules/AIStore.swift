@@ -151,7 +151,9 @@ extension MailStore {
             try Row.fetchAll(db, sql: """
                 SELECT r.account_id, r.thread_id, r.message_id, r.rule_id FROM ai_review r CROSS JOIN message m
                   ON m.account_id = r.account_id AND m.id = r.message_id
-                WHERE ?1 IS NULL OR r.account_id = ?1 ORDER BY m.date DESC
+                WHERE (?1 IS NULL OR r.account_id = ?1) AND NOT EXISTS (SELECT 1 FROM effective_label z
+                  WHERE z.account_id = m.account_id AND z.message_id = m.id AND z.label_id IN ('SPAM', 'TRASH'))
+                ORDER BY m.date DESC
                 """, arguments: [accountID]).compactMap { row -> ReviewItem? in
                 let account: String = row["account_id"], id: String = row["message_id"]
                 guard let rule = rules.first(where: { $0.id == row["rule_id"] as String }),

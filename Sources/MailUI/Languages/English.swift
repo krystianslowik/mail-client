@@ -243,6 +243,22 @@ struct English: Strings {
     let takeBackAnyway = "Back to draft"
     let swipeRightLabel = "Swipe right"
     let swipeLeftLabel = "Swipe left"
+    let trashAction = "Trash"
+    let trashTitle = "Trash"
+    let spamTitle = "Spam"
+    let reportSpam = "Report spam"
+    let restore = "Restore"
+    let notSpam = "Not spam"
+    let starredTitle = "Starred"
+    let allMail = "All mail"
+    let star = "Star"
+    let unstar = "Remove star"
+    let moreActions = "More"
+    func trashed(_ count: Int) -> String { count == 1 ? "Moved to trash" : "Moved to trash: \(count)" }
+    func reportedSpam(_ count: Int) -> String { count == 1 ? "Reported as spam" : "Reported as spam: \(count)" }
+    func restored(_ count: Int) -> String { count == 1 ? "Restored" : "Restored: \(count)" }
+    func starred(_ count: Int) -> String { count == 1 ? "Starred" : "Starred: \(count)" }
+    func unstarred(_ count: Int) -> String { count == 1 ? "Star removed" : "Star removed: \(count)" }
     let readToggle = "Read or unread"
     let markRead = "Read"
     let markUnread = "Unread"
