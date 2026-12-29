@@ -9,7 +9,10 @@ enum MotionSettings {
     /// Set by the snapshot and benchmark runs, which must not catch a frame in between.
     static var instant = false
 
-    static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    /// Set by the smoke run: it is there to run the springs, whatever the runner is set to.
+    static var full = false
+
+    static var reduceMotion: Bool { !full && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     /// Read while the event that asks for the change is being handled, not after an await.
     static var source: Motion.Source {
@@ -154,9 +157,18 @@ final class SpringDriver {
         weak var driver: SpringDriver?
 
         @MainActor @objc func tick(_ link: CADisplayLink) {
-            if let driver { driver.tick(link) } else { link.invalidate() }
+            if let driver {
+                driver.tick(link)
+            } else {
+                link.invalidate()
+                SpringDriver.liveLinks -= 1
+            }
         }
     }
+
+    /// Links not yet invalidated, and frames stepped, over all drivers: read by the smoke run.
+    private(set) static var liveLinks = 0
+    private(set) static var ticks = 0
 
     private weak var view: NSView?
     private var runs: [Run] = []
@@ -185,6 +197,7 @@ final class SpringDriver {
             // Frames go on while the mouse is held.
             link.add(to: .main, forMode: .common)
             self.link = link
+            SpringDriver.liveLinks += 1
             last = nil
         }
         return run
@@ -198,6 +211,7 @@ final class SpringDriver {
     }
 
     private func tick(_ link: CADisplayLink) {
+        SpringDriver.ticks += 1
         let dt = link.targetTimestamp - (last ?? link.timestamp)
         last = link.targetTimestamp
         // A copy: a callback may start or cancel a run.
@@ -212,7 +226,8 @@ final class SpringDriver {
     }
 
     private func stopIfIdle() {
-        guard runs.isEmpty else { return }
+        guard runs.isEmpty, link != nil else { return }
+        SpringDriver.liveLinks -= 1
         link?.invalidate()
         link = nil
     }
@@ -222,12 +237,16 @@ final class SpringDriver {
 
 /// A picture of a view, moved above the others: a row leaving, one being carried, a closed panel.
 final class MotionGhost: NSView {
+    /// How many were ever made, so the smoke run can tell that rows did leave as copies.
+    private(set) static var made = 0
+
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     /// `card` is an opaque plate under the content, for content that paints no background.
     private init(content: NSView, size: NSSize, card: NSRect?, radius: CGFloat) {
         super.init(frame: NSRect(origin: .zero, size: size))
+        MotionGhost.made += 1
         wantsLayer = true
         if let card {
             let plate = Canvas.drawing { _ in Draw.box(card, radius: radius, fill: Theme.page) }

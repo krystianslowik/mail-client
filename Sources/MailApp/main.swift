@@ -25,6 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     try await Bench.run(directory: arguments[index + 1])
                     exit(0)
                 }
+                if arguments.contains("--smoke") {
+                    try await Smoke.run()
+                    exit(0)
+                }
                 let demo = arguments.contains("--demo")
                 let store = demo ? try DemoMail.store() : try MailStore(path: try AppPaths().database.path)
                 let model = MailModel(store: store)
@@ -53,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The delegate for notifications must be there before the launch ends, or the click that
     /// started the app is lost.
     func applicationWillFinishLaunching(_ notification: Notification) {
-        if !arguments.contains("--snapshot") && !arguments.contains("--bench") { _ = Notifier.shared }
+        if !["--snapshot", "--bench", "--smoke"].contains(where: { arguments.contains($0) }) { _ = Notifier.shared }
     }
 
     /// Sync, snooze and scheduled send go on without the window. Snapshots and benchmarks exit
