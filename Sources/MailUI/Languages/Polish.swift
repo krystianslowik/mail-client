@@ -75,7 +75,9 @@ struct Polish: Strings {
     let list = "Lista"
     let folder = "Folder"
     let noSubject = "(bez tematu)"
-    let selectedHelp = "E archiwizuje, V przenosi do folderu, L ustawia etykiety, Esc anuluje."
+    let selectedHelp = "`E` archiwizuje, `V` przenosi do folderu, `L` ustawia etykiety, `Esc` anuluje."
+    func unfilled(_ what: String) -> String { "Niewypełnione: \(what). Wysłać?" }
+    let markAllRead = "Oznacz wszystko jako przeczytane"
     let draft = "Szkic"
     let loadingBody = "Pobieram treść…"
     let imagesBlocked = "Zdalne obrazki są zablokowane."

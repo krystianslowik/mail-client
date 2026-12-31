@@ -48,4 +48,17 @@ struct ContextMenuTests {
         h.model.runMenu(id)
         #expect(h.model.threads.count == count && h.model.menu == nil)
     }
+
+    @Test func aLabelsMenuMarksAllUnderItRead() throws {
+        let h = try Harness()
+        let row = try #require(h.model.sidebarSections.flatMap(\.rows).first { row in
+            guard case .named(let name)? = row.target else { return false }
+            return ((try? h.model.store.unread(named: name))?.isEmpty == false)
+        })
+        h.model.showMenu(sidebar: row)
+        let id = try #require(h.model.menu?.rows.first { $0.title == h.model.text.markAllRead }?.id)
+        h.model.runMenu(id)
+        guard case .named(let name)? = row.target else { return }
+        #expect(try h.model.store.unread(named: name).isEmpty)
+    }
 }

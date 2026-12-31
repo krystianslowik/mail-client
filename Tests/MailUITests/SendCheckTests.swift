@@ -29,6 +29,14 @@ struct SendCheckTests {
                      body: "ok", inReplyTo: "<c1@acme.example>")
     }
 
+    @Test func whatATemplateLeftInBracketsIsAskedAbout() {
+        let to = [Address(name: "", email: "a@acme.example")]
+        let draft = Draft(accountID: account, to: to, subject: "Spotkanie [data]",
+                          body: "Cześć [imię], [1] [x] [sic] [tu](https://example.com)\n> [cytat]")
+        #expect(questions(draft) == [model.text.unfilled("[data], [imię]")])
+        #expect(questions(Draft(accountID: account, to: to, subject: "[EXT] x", body: "ok", quote: "> y")).isEmpty)
+    }
+
     @Test func aReplyAsksOnlyAboutACompanyThatIsNewToTheThread() throws {
         #expect(questions(try reply(to: ["ala@acme.example", "jan@mail.acme.example", "kto@gmail.com"])).isEmpty)
         #expect(questions(try reply(to: ["ala@acme.example", "ewa@beta.example"]))

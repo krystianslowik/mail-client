@@ -596,6 +596,27 @@ public final class MailStore: Sendable {
         }
     }
 
+    /// Every unread thread under a folder or label of this name, not only the listed ones.
+    public func unread(named name: String, accountID: String? = nil) throws -> [ThreadKey] {
+        try db.read { db in
+            let labels = try Row.fetchAll(db, sql: """
+                SELECT account_id, id, name FROM label WHERE is_system = 0 AND (?1 IS NULL OR account_id = ?1)
+                """, arguments: [accountID])
+                .filter { MailLabel.sameName($0["name"], name) }
+            return try labels.flatMap { label -> [ThreadKey] in
+                let account: String = label["account_id"], id: String = label["id"]
+                return try String.fetchAll(db, sql: """
+                    SELECT DISTINCT m.thread_id FROM effective_label a
+                      JOIN message m ON m.account_id = a.account_id AND m.id = a.message_id
+                    WHERE a.account_id = ?1 AND a.label_id = ?2 AND EXISTS (
+                      SELECT 1 FROM message u
+                        JOIN effective_label r ON r.account_id = u.account_id AND r.message_id = u.id
+                      WHERE u.account_id = m.account_id AND u.thread_id = m.thread_id AND r.label_id = 'UNREAD')
+                    """, arguments: [account, id]).map { ThreadKey(account, $0) }
+            }
+        }
+    }
+
     /// One row of the list, wherever the thread is.
     public func summary(_ key: ThreadKey) throws -> ThreadSummary? {
         try db.read { db in try Self.summaries(db, [key]).first }

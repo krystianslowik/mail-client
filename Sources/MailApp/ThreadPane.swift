@@ -285,8 +285,7 @@ final class ThreadPaneView: NSView {
 
         if state.marked > 0 {
             column.add(Paragraph.make(model.text.selected(state.marked), size: 24, weight: .semibold), gap: 120)
-            column.add(Paragraph.make(model.text.selectedHelp,
-                                      size: 13, color: Theme.ink2), gap: 10)
+            column.add(Paragraph.keyed(model.text.selectedHelp, size: 13), gap: 10)
         } else if let thread = state.thread {
             column.add(Paragraph.make(thread.subject.isEmpty ? model.text.noSubject : thread.subject, size: 20, weight: .semibold))
             column.add(Paragraph.make(model.threadMeta, size: 12, color: Theme.ink2), gap: 8)

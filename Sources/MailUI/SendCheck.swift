@@ -15,6 +15,11 @@ enum AttachmentMention {
 
     /// Only what was written: not the signature and not what is quoted.
     static func found(in body: String, signature: String) -> Bool {
+        Folding.fold(own(body, signature: signature)).range(of: pattern, options: .regularExpression) != nil
+    }
+
+    /// What the sender typed, without the signature and the quote.
+    static func own(_ body: String, signature: String) -> String {
         var body = body.replacingOccurrences(of: "\r\n", with: "\n")
         let signature = signature.replacingOccurrences(of: "\r\n", with: "\n")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -22,8 +27,22 @@ enum AttachmentMention {
         let lines = body.split(separator: "\n", omittingEmptySubsequences: false)
         var own = lines.prefix { $0 != "-- " && $0 != "--" }.joined(separator: "\n")
         own = Quotes.splitText(own) ?? own
-        own = own.split(separator: "\n").filter { !$0.drop(while: \.isWhitespace).hasPrefix(">") }.joined(separator: "\n")
-        return Folding.fold(own).range(of: pattern, options: .regularExpression) != nil
+        return own.split(separator: "\n").filter { !$0.drop(while: \.isWhitespace).hasPrefix(">") }.joined(separator: "\n")
+    }
+}
+
+/// "[name]" or "[data]" that a model or a template left for the sender to fill in.
+enum Placeholders {
+    static func found(in text: String) -> [String] {
+        // Two letters or more: "[x]" is a checkbox and "[1]" a footnote. "](" is a link.
+        let pattern = #"\[(?=[^\]\n]*\p{L}{2})\p{L}[^\[\]\n]{1,39}\](?![(\[])"#
+        var found: [String] = [], rest = text[...]
+        while let range = rest.range(of: pattern, options: .regularExpression) {
+            let one = String(rest[range])
+            if one != "[sic]" && !found.contains(one) { found.append(one) }
+            rest = rest[range.upperBound...]
+        }
+        return found
     }
 }
 
@@ -79,6 +98,12 @@ extension MailModel {
         } else if reached.count > 1 {
             ask("two", reached.sorted(), text.severalCompanies)
         }
+
+        var written = AttachmentMention.own(body, signature: signature(draft.accountID))
+        // The subject of a reply or a forward is somebody else's, with its "[tags]".
+        if draft.inReplyTo.isEmpty && draft.quote.isEmpty { written = draft.subject + "\n" + written }
+        let unfilled = Placeholders.found(in: written)
+        if !unfilled.isEmpty { ask("unfilled", unfilled, text.unfilled) }
 
         if draft.files.isEmpty && draft.awaiting == nil
             && AttachmentMention.found(in: body, signature: signature(draft.accountID)) {

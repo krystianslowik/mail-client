@@ -77,6 +77,8 @@ public protocol Strings: Sendable {
     var folder: String { get }
     var noSubject: String { get }
     var selectedHelp: String { get }
+    func unfilled(_ what: String) -> String
+    var markAllRead: String { get }
     var draft: String { get }
     var loadingBody: String { get }
     var imagesBlocked: String { get }

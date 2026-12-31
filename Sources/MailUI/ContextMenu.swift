@@ -127,7 +127,15 @@ extension MailModel {
         var b = newMenu()
         let isFolder = names(.folder).contains { MailLabel.sameName($0, name) }
         b.menu.heading = name
-        b.menu.groups.append([b.item(text.open, "arrow.right", key: nil) { [weak self] in self?.go(to: .named(name)) }])
+        var first = [b.item(text.open, "arrow.right", key: nil) { [weak self] in self?.go(to: .named(name)) }]
+        let unread = (try? store.unread(named: name, accountID: scope)) ?? []
+        if !unread.isEmpty {
+            first.append(b.item(text.markAllRead, "envelope.open") { [weak self] in
+                guard let self else { return }
+                _ = perform({ self.text.markedRead($0) }, on: unread) { try self.actions.markRead($0) }
+            })
+        }
+        b.menu.groups.append(first)
         b.menu.groups.append([
             b.item(isFolder ? text.treatAsLabel : text.treatAsFolder, isFolder ? "tag" : "folder") { [weak self] in
                 self?.setKind(name, isFolder ? .label : .folder)

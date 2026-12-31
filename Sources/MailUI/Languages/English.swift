@@ -75,7 +75,9 @@ struct English: Strings {
     let list = "List"
     let folder = "Folder"
     let noSubject = "(no subject)"
-    let selectedHelp = "E archives, V moves to a folder, L sets labels, Esc cancels."
+    let selectedHelp = "`E` archives, `V` moves to a folder, `L` sets labels, `Esc` cancels."
+    func unfilled(_ what: String) -> String { "Not filled in: \(what). Send?" }
+    let markAllRead = "Mark all read"
     let draft = "Draft"
     let loadingBody = "Loading…"
     let imagesBlocked = "Remote images are blocked."
