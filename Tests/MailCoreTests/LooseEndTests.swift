@@ -54,6 +54,28 @@ struct DueDateTests {
         }
     }
 
+    @Test(arguments: ["Amount due: $12.01", "Total due €10.02", "Your invoice was due 10 days ago.", "Due to the public holiday on January 6, our office will be closed.",
+                      "Due to maintenance on 12 January the site is down"])
+    func whatOnlyLooksLikeADayIsNone(_ text: String) { #expect(find(text) == nil) }
+
+    @Test(arguments: ["Pracujemy od poniedziałku do piątku w godz. 9-17.", "Wir sind Montag bis Freitag erreichbar.", "I am on holiday until 14 January.",
+                      "Jestem na urlopie do 15 stycznia."])
+    func officeHoursAndHolidaysAreNoDeadline(_ text: String) { #expect(find(text, person: true) == nil) }
+
+    @Test func theLaterDayHolds() {
+        #expect(find("The deadline moved from 12 January to 19 January.")?.day == day(2027, 1, 19))
+        #expect(DueDate.find(in: "Can you send it by next Monday?", sent: day(2027, 1, 4, 12), person: true, calendar: calendar)?.day == day(2027, 1, 11))
+        #expect(find("–Due date: 14 January 2027")?.day == day(2027, 1, 14))
+        #expect(find("Potrzebuję tego od Ciebie do piątku.", person: true)?.day == day(2027, 1, 8))
+    }
+
+    @Test func onlyThanksClose() {
+        for text in ["Okazało się, że serwer nie działa od rana.", "Okno logowania się nie otwiera.", "Dzięki, ale w pliku brakuje strony trzeciej.",
+                     "Thanks. The VAT number on the invoice is wrong, send me a corrected one."] { #expect(!Asking.closes(Asking.own(text)), "\(text)") }
+        for text in ["Dziękuję!", "Ok", "Dzięki, nie ma problemu", "Thanks, got it."] { #expect(Asking.closes(Asking.own(text)), "\(text)") }
+        #expect(!Asking.settled(Asking.own("The first issue has been resolved. The second needs your decision, please confirm.")))
+    }
+
     @Test func aReminderOfAnOldBillGivesItsDay() {
         #expect(find("Termin płatności 20.12 minął")?.day == day(2026, 12, 20))
     }
@@ -99,6 +121,26 @@ struct LooseEndTests {
         #expect(try open().isEmpty)
         try add("t", "3", days: 1, "W załączeniu projekt umowy z naszymi zmianami do punktu drugiego.")
         #expect(try open().map(\.kind) == [.turn])
+    }
+
+    @Test func thanksAfterAQuestionDoNotAnswerIt() throws {
+        try add("t", "1", days: 2, "Czy możesz przysłać logi?")
+        try add("t", "2", days: 1.9, "Dzięki!")
+        #expect(try open().map(\.kind) == [.turn])
+        let day = Calendar.current.date(byAdding: .day, value: 5, to: now)!, parts = Calendar.current.dateComponents([.year, .month, .day], from: day)
+        try add("b", "3", days: 2, "Termin płatności: \(parts.day!).\(String(format: "%02d", parts.month!)).\(parts.year!)")
+        try add("b", "4", days: 1, from: "ja@firma.example", to: ["ola@klient.example"], "Dziękuję, otrzymałem.", labels: ["SENT"])
+        #expect(try open().contains { $0.key.threadID == "b" && $0.kind == .due })
+        try add("b", "5", days: 0.5, from: "ja@firma.example", to: ["ola@klient.example"], "Ok, zapłacone.", labels: ["SENT"])
+        #expect(try !open().contains { $0.key.threadID == "b" })
+    }
+
+    @Test func anAutomaticReplyAnswersNothing() throws {
+        try add("t", "1", days: 1, from: "ja@firma.example", to: ["ola@klient.example"], "Wyślę umowę we wtorek.", labels: ["SENT"])
+        try store.save("a", Message(id: "2", threadID: "t", date: now.addingTimeInterval(-80_000), subject: "Automatic reply: Temat", labelIDs: ["INBOX"],
+                                    participants: [.from: [Address(email: "ola@klient.example")], .to: [Address(email: "ja@firma.example")]],
+                                    bodyText: "Jestem na urlopie."))
+        #expect(try open().map(\.kind) == [.promise])
     }
 
     @Test func machinesAndCopiesAskNothing() throws {

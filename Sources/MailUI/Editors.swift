@@ -293,7 +293,7 @@ extension MailModel {
     public func trialRow(_ key: ThreadKey) -> (from: String, subject: String) {
         let facts = try? store.facts(key)
         let from = facts?.message.participants[.from]?.first
-        return (from.map { $0.name.isEmpty ? $0.email : $0.name } ?? "", facts?.message.subject ?? "")
+        return (from.map { $0.shown } ?? "", facts?.message.subject ?? "")
     }
 
     /// Folder or label names to offer in the editor.

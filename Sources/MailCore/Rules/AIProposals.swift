@@ -78,18 +78,44 @@ extension MailStore {
 extension AIRunner {
     /// Writes answers ahead for the mail that waits. Off unless the owner asked for it. True when there is a new one.
     public func proposeReplies(_ accountID: String, language: String, now: Date = Date()) async throws -> Bool {
-        guard try store.accounts().first(where: { $0.id == accountID })?.ai == true, try store.aiSettings().proposesReplies else { return false }
+        func allowed() throws -> Bool {
+            try store.accounts().first { $0.id == accountID }?.ai == true && store.aiSettings().proposesReplies
+        }
+        guard try allowed() else { return false }
         var changed = false
+        var doubt = Doubt()
         for (key, since) in try store.awaitingProposal(accountID, now: now) {
+            guard try allowed() else { break }
             do {
                 let text = try await write(.draft(wish: ""), thread: key, accountID: accountID, language: language)
                 try store.keepProposal(key, since: since, text)
                 changed = true
-            } catch AIError.request(let why) {
-                try store.failProposal(key, since: since)
-                throw AIError.request(why)
+                try doubt.cleared()
+            } catch let error as AIError where error != .key {
+                try doubt.failed(error) { try store.failProposal(key, since: since) }
             }
         }
+        try doubt.end()
         return changed
+    }
+}
+
+/// Which drafts began with an answer of the model, so that none goes out unread, whatever else was
+/// opened since and also after a restart.
+extension MailStore {
+    public func markAhead(_ draftID: String, _ text: String) throws {
+        try write { db in
+            // Opened and closed without a draft left behind.
+            try db.execute(sql: "DELETE FROM written_ahead WHERE draft_id NOT IN (SELECT id FROM draft)")
+            try db.execute(sql: "INSERT OR REPLACE INTO written_ahead (draft_id, body) VALUES (?, ?)", arguments: [draftID, text])
+        }
+    }
+
+    public func writtenAhead(_ draftID: String) throws -> String? {
+        try db.read { db in try String.fetchOne(db, sql: "SELECT body FROM written_ahead WHERE draft_id = ?", arguments: [draftID]) }
+    }
+
+    public func forgetAhead(_ draftID: String) throws {
+        try write { db in try db.execute(sql: "DELETE FROM written_ahead WHERE draft_id = ?", arguments: [draftID]) }
     }
 }

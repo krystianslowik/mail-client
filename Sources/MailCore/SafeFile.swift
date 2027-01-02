@@ -23,7 +23,8 @@ public enum SafeFile {
     public static func runs(_ name: String) -> Bool {
         ["app", "command", "sh", "zsh", "bash", "tool", "pkg", "mpkg", "dmg", "scpt", "scptd", "applescript", "terminal",
          "workflow", "action", "jar", "py", "rb", "pl", "js", "jse", "exe", "bat", "cmd", "scr", "webloc", "inetloc",
-         "fileloc", "url", "prefpane", "mobileconfig", "saver", "shortcut", "html", "htm", "svg"]
+         "fileloc", "url", "prefpane", "mobileconfig", "saver", "shortcut", "html", "htm", "svg",
+         "webarchive", "xhtml", "xht", "shtml", "mht", "mhtml"]
             .contains((name as NSString).pathExtension.lowercased())
     }
 }

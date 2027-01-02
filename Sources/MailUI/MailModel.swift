@@ -487,7 +487,7 @@ public final class MailModel {
         for draft in drafts where draft.state != .queued {
             let key = ThreadKey(draft.accountID, draft.threadID ?? "draft:\(draft.id)")
             guard !listed.contains(key) else { continue }
-            let people = draft.recipients.map { $0.name.isEmpty ? $0.email : $0.name }.joined(separator: ", ")
+            let people = draft.recipients.map { $0.shown }.joined(separator: ", ")
             threads.append(ThreadSummary(accountID: draft.accountID, threadID: key.threadID, subject: draft.subject,
                                          snippet: String(draft.body.prefix(120)), from: people, date: draft.updated,
                                          messageCount: 1, unread: false, participants: people.isEmpty ? [] : [people],
@@ -498,7 +498,7 @@ public final class MailModel {
 
     private func addWaiting() {
         for draft in waiting.sorted(by: { ($0.sendAt ?? .distantFuture) < ($1.sendAt ?? .distantFuture) }) {
-            let people = draft.recipients.map { $0.name.isEmpty ? $0.email : $0.name }.joined(separator: ", ")
+            let people = draft.recipients.map { $0.shown }.joined(separator: ", ")
             threads.append(ThreadSummary(accountID: draft.accountID, threadID: draft.threadID ?? "draft:\(draft.id)",
                                          subject: draft.subject, snippet: String(draft.body.prefix(120)), from: people,
                                          date: draft.sendAt ?? draft.updated, messageCount: 1, unread: false,

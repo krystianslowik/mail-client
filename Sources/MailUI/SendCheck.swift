@@ -106,7 +106,7 @@ extension MailModel {
         if !unfilled.isEmpty { ask("unfilled", unfilled, text.unfilled) }
 
         // Two keys would send what nobody has read.
-        if let proposed, proposed.draftID == draft.id, body.hasPrefix(proposed.text) {
+        if let ahead = (try? store.writtenAhead(draft.id)) ?? nil, body.hasPrefix(ahead) {
             list.append(("\(draft.id) proposal", text.unchangedProposal))
         }
 

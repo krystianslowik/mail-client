@@ -535,6 +535,7 @@ enum Schema {
         }
         // A full listing had dropped the names of files from the search text.
         migrator.registerMigration("v18") { db in
+            try db.execute(sql: "CREATE TABLE written_ahead (draft_id TEXT PRIMARY KEY, body TEXT NOT NULL) WITHOUT ROWID")
             try db.execute(sql: """
             CREATE TABLE binned_from (
               account_id TEXT NOT NULL,

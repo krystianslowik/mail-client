@@ -33,6 +33,8 @@ public struct CalendarPerson: Equatable, Sendable {
     public var email: String
     /// ACCEPTED, DECLINED, TENTATIVE, NEEDS-ACTION or empty.
     public var status: String
+
+    public var shown: String { Address.shown(name, email) }
 }
 
 /// The one event a mail is about.

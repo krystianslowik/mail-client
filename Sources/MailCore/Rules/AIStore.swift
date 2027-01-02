@@ -165,7 +165,7 @@ extension MailStore {
                 let from = message.participants[.from]?.first
                 return ReviewItem(key: ThreadKey(account, row["thread_id"]), messageID: id, ruleID: rule.id,
                                   ruleName: rule.name, question: condition.value, options: condition.options ?? [],
-                                  from: from.map { $0.name.isEmpty ? $0.email : $0.name } ?? "",
+                                  from: from.map { $0.shown } ?? "",
                                   subject: message.subject, date: message.date)
             }
         }

@@ -18,7 +18,7 @@ public struct Notice: Equatable, Sendable {
         return messages.map { message in
             let from = message.participants[.from]?.first
             return Notice(id: "\(accountID)/\(message.id)",
-                          title: from.map { $0.name.isEmpty ? $0.email : $0.name } ?? accountID,
+                          title: from.map { $0.shown } ?? accountID,
                           subtitle: message.subject.isEmpty ? text.noSubject : message.subject,
                           body: String(message.snippet.prefix(200)),
                           thread: ThreadKey(accountID, message.threadID))

@@ -113,7 +113,21 @@ public enum Quotes {
             else if let start = open.popLast(), open.isEmpty { quotes.append(start..<tag.range.upperBound) }
         }
         if let start = open.first { quotes.append(start..<html.endIndex) }
-        func quoted(_ at: String.Index) -> Bool { quotes.contains { $0.contains(at) } }
+        func quoted(_ at: String.Index) -> Bool {
+            var low = 0, high = quotes.count
+            while low < high {
+                let middle = (low + high) / 2
+                if quotes[middle].upperBound <= at { low = middle + 1 } else { high = middle }
+            }
+            return low < quotes.count && quotes[low].contains(at)
+        }
+        let ends = Self.ends(tags, html)
+        // The next blockquote after each tag.
+        var inside = [Int?](repeating: nil, count: tags.count), coming: Int?
+        for i in tags.indices.reversed() {
+            inside[i] = coming
+            if tags[i].name == "blockquote" && !tags[i].closing { coming = i }
+        }
         // Marks that begin the history: all that follows belongs to it. Inside a blockquote they are
         // someone else's history, and an answer may follow.
         let texts = lines.map(\.text)
@@ -131,7 +145,7 @@ public enum Quotes {
             guard classed || cited || tag.name == "blockquote" else { continue }
             let marked = classed && matches(tag.attributes, "\\bclass\\s*=\\s*(\"[^\"]*|'[^']*)?(gmail_quote(?!_)|yahoo_quoted|protonmail_quote)")
                 || cited && matches(tag.attributes, "\\btype\\s*=\\s*[\"']?cite")
-            let close = end(of: i, in: tags, html)
+            let close = ends[i]
             guard close >= last else { continue }
             // A bare blockquote may be an indent; the line above must say it is a quote.
             var attribution: String.Index?
@@ -149,8 +163,7 @@ public enum Quotes {
             guard marked || (tag.name == "blockquote" && attribution != nil) else { continue }
             // Gmail puts answers between the quoted lines inside its own wrapper.
             if tag.name != "blockquote",
-               let inner = tags.indices.dropFirst(i + 1).first(where: { tags[$0].name == "blockquote" && !tags[$0].closing }),
-               tags[inner].range.lowerBound < close, end(of: inner, in: tags, html) < last { continue }
+               let inner = inside[i], tags[inner].range.lowerBound < close, ends[inner] < last { continue }
             cuts.append(min(attribution ?? tag.range.lowerBound, tag.range.lowerBound))
             break
         }
@@ -162,7 +175,13 @@ public enum Quotes {
         }
         guard hasOwnContent(String(html[..<cut])) else { return nil }
         // Styles after the cut may dress what stays.
-        let styles = html[cut...].ranges(of: /(?is)<style\b.*?<\/style\s*>/).map { String(html[$0]) }
+        var styles: [String] = [], from = cut
+        while let start = html.range(of: "<style", options: .caseInsensitive, range: from..<html.endIndex),
+              let end = html.range(of: "</style", options: .caseInsensitive, range: start.upperBound..<html.endIndex),
+              let close = html[end.upperBound...].firstIndex(of: ">") {
+            from = html.index(after: close)
+            styles.append(String(html[start.lowerBound..<from]))
+        }
         return String(html[..<cut]) + styles.joined()
     }
 
@@ -171,7 +190,7 @@ public enum Quotes {
         let tags = scan(head).tags
         var own = head
         if let i = tags.firstIndex(where: { !$0.closing && matches($0.attributes, "gmail_signature(?!_)") }) {
-            own.removeSubrange(tags[i].range.lowerBound..<end(of: i, in: tags, head))
+            own.removeSubrange(tags[i].range.lowerBound..<ends(tags, head)[i])
         }
         if own.range(of: "<img", options: .caseInsensitive) != nil { return true }
         let lines = HTMLText.plain(own).split(separator: "\n", omittingEmptySubsequences: false)
@@ -179,14 +198,15 @@ public enum Quotes {
             .contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
-    /// Where the element opened by `tags[i]` ends; the end of the mail when it is never closed.
-    private static func end(of i: Int, in tags: [Tag], _ html: String) -> String.Index {
-        var depth = 0
-        for tag in tags[i...] where tag.name == tags[i].name {
-            depth += tag.closing ? -1 : 1
-            if depth == 0 { return tag.range.upperBound }
+    /// Where the element each tag opens ends; the end of the mail when it is never closed. In one pass,
+    /// whatever the number of tags.
+    private static func ends(_ tags: [Tag], _ html: String) -> [String.Index] {
+        var ends = [String.Index](repeating: html.endIndex, count: tags.count), open: [String: [Int]] = [:]
+        for (i, tag) in tags.enumerated() {
+            if !tag.closing { open[tag.name, default: []].append(i) }
+            else if let start = open[tag.name]?.popLast() { ends[start] = tag.range.upperBound }
         }
-        return html.endIndex
+        return ends
     }
 
     /// `last` is where the last thing to see ends: a word or a picture.
@@ -194,6 +214,8 @@ public enum Quotes {
         var tags: [Tag] = [], lines: [Line] = []
         var line = Line(start: html.startIndex, text: "")
         var index = html.startIndex, last = html.startIndex
+        /// Looked for once and not there.
+        var unclosed: Set<String> = []
         func text(_ part: Substring) {
             if line.words == nil && part.contains(where: { !$0.isWhitespace }) { line.words = part.startIndex }
             let plain = HTMLText.unescape(String(part)).replacingOccurrences(of: "\u{a0}", with: " ")
@@ -222,10 +244,12 @@ public enum Quotes {
             let closing = inner.first == "/"
             if closing { inner = inner.dropFirst() }
             let name = inner.prefix { $0.isLetter || $0.isNumber }.lowercased()
-            if !closing && ["style", "script", "head", "title"].contains(name),
-               let end = html[index...].range(of: "</\(name)", options: .caseInsensitive) {
-                index = html[end.upperBound...].firstIndex(of: ">").map { html.index(after: $0) } ?? html.endIndex
-                continue
+            if !closing && ["style", "script", "head", "title"].contains(name) && !unclosed.contains(name) {
+                if let end = html[index...].range(of: "</\(name)", options: .caseInsensitive) {
+                    index = html[end.upperBound...].firstIndex(of: ">").map { html.index(after: $0) } ?? html.endIndex
+                    continue
+                }
+                unclosed.insert(name)
             }
             if blocks.contains(name) {
                 finish(at: open)

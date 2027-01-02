@@ -38,11 +38,11 @@ extension MailModel {
         guard let from, !isOwn(from, accountID) else {
             return Avatar(letters: Self.letters(from == nil ? "?" : text.me), tint: nil, domain: nil)
         }
-        return avatar(name: from.name.isEmpty ? from.email : from.name, email: from.email, account: accountID)
+        return avatar(name: from.shown, email: from.email, account: accountID)
     }
 
     public func avatar(_ person: Address) -> Avatar {
-        avatar(name: person.name.isEmpty ? person.email : person.name, email: person.email, account: "")
+        avatar(name: person.shown, email: person.email, account: "")
     }
 
     private func avatar(name: String, email: String, account: String) -> Avatar {

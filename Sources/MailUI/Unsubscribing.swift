@@ -20,7 +20,7 @@ extension MailModel {
             let from = message.participants[.from]?.first
             let target = links.web?.host ?? links.mail.flatMap(UnsubscribeLinks.letter)?.to ?? ""
             return UnsubscribeOffer(accountID: cursor.accountID, messageID: message.id,
-                                    sender: from.map { $0.name.isEmpty ? $0.email : $0.name } ?? "",
+                                    sender: from.map { $0.shown } ?? "",
                                     target: target, links: links)
         }
         return nil

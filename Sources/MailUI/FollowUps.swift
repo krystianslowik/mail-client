@@ -63,7 +63,7 @@ extension MailModel {
         let people = followUpCandidates
         if people.count > 1 {
             let chosen = people.first { $0.email.lowercased() == followUpOnly }
-            let title = chosen.map { text.waitingOnlyFor($0.name.isEmpty ? $0.email : $0.name) } ?? text.waitingForAny
+            let title = chosen.map { text.waitingOnlyFor($0.shown) } ?? text.waitingForAny
             // Each press takes the next one, and after the last all of them again.
             let row = list.count
             list.append((OverlayRow(title: title), {

@@ -57,7 +57,7 @@ extension MailModel {
             guard [.wait, .promise].contains(ends[thread.key]?.kind), thread.peerName == nil,
                   let first = try store.followUpCandidates(thread.key).first else { return thread }
             var shown = thread
-            let name = first.name.isEmpty ? first.email : first.name
+            let name = first.shown
             (shown.from, shown.participants, shown.peerName, shown.peerEmail) = (text.to(name), [text.to(name)], name, first.email)
             return shown
         }

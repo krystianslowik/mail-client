@@ -31,6 +31,15 @@ extension Address {
         })).trimmingCharacters(in: .whitespaces)
     }
 
+    /// Who it is, for showing. A name that is itself an address may only repeat the real one: anyone can
+    /// call themselves "billing@bank.example".
+    public static func shown(_ name: String, _ email: String) -> String {
+        let name = plainName(name)
+        return name.isEmpty || name.contains("@") && name.lowercased() != email.lowercased() ? email : name
+    }
+
+    public var shown: String { Self.shown(name, email) }
+
     public var isValid: Bool {
         let parts = email.split(separator: "@", omittingEmptySubsequences: false)
         return parts.count == 2 && !parts[0].isEmpty && !parts[1].isEmpty && !email.contains { $0.isWhitespace || "<>,;\"".contains($0) }

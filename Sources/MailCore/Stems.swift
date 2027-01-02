@@ -12,6 +12,7 @@ struct Stems: Sendable {
         byFirst = table
     }
 
+    /// A dash, a quotation mark or a hard space is no letter, so a word may begin after it.
     /// `text` is folded: small letters without accents.
     func begin(in text: String) -> Bool {
         var text = text
@@ -19,7 +20,7 @@ struct Stems: Sendable {
             var inside = false
             for index in bytes.indices {
                 let byte = bytes[index]
-                let letter = byte >= 97 && byte <= 122 || byte >= 48 && byte <= 57 || byte >= 128
+                let letter = byte >= 97 && byte <= 122 || byte >= 48 && byte <= 57
                 defer { inside = letter }
                 guard letter && !inside else { continue }
                 for stem in byFirst[Int(byte)] where index + stem.count <= bytes.count {

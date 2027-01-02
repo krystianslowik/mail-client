@@ -33,7 +33,7 @@ extension SettingsView {
     }
 
     private func sender(_ sender: InboxSender) -> Fixed {
-        let text = model.text, name = sender.address.name.isEmpty ? sender.address.email : sender.address.name
+        let text = model.text, name = sender.address.shown
         let face = model.avatar(sender.address), detail = "\(text.bundleCount(sender.threads))  ·  \(model.time(sender.latest))"
         let archive = Buttons.make(text.archive) { [model] in model.tidy(sender) }
         archive.setAccessibilityLabel("\(text.archive): \(name)")

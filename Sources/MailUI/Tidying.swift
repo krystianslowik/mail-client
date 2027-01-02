@@ -60,7 +60,7 @@ extension MailModel {
     /// A rule for what comes next, with this sender filled in.
     public func alwaysArchive(_ sender: InboxSender) {
         attempt {
-            let name = sender.address.name.isEmpty ? sender.address.email : sender.address.name
+            let name = sender.address.shown
             try store.save(Rule(name: name, accountIDs: accounts.count > 1 ? [sender.accountID] : [],
                                 conditions: [Condition(.fromAddress, sender.address.email)], actions: [RuleAction(.archive)]))
         }

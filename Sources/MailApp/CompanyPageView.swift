@@ -21,7 +21,7 @@ extension ThreadPaneView {
         if !page.people.isEmpty {
             column.add(Paragraph.make(text.peopleTitle, size: 12, weight: .semibold, color: Theme.ink2), gap: 28)
             for (index, person) in page.people.prefix(8).enumerated() {
-                let name = person.address.name.isEmpty ? person.address.email : person.address.name
+                let name = person.address.shown
                 column.add(line(name, under: person.address.name.isEmpty ? "" : person.address.email, at: model.time(person.latest),
                                 label: "\(text.newMessage): \(name)", avatar: model.avatar(person.address)) { [model] in
                     model.write(to: person.address)

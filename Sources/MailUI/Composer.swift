@@ -127,6 +127,7 @@ extension MailModel {
         composer.seed = composer.body
         if let ahead {
             proposed = (draft.id, ahead)
+            attempt { try store.markAhead(draft.id, ahead) }
             composer.problem = text.proposedNote
         }
         // A mail stored with all its parts and none of them a file has nothing to wait for. What an
@@ -179,7 +180,7 @@ extension MailModel {
             draft.inReplyTo = message.messageIDHeader
             draft.references = [message.references, message.messageIDHeader]
                 .filter { !$0.isEmpty }.joined(separator: " ")
-            let author = from.first.map { $0.name.isEmpty ? $0.email : $0.name } ?? ""
+            let author = from.first.map { $0.shown } ?? ""
             if quoteReplies {
                 draft.quote = self.text.wrote(date: date, name: author) + "\n"
                     + body.split(separator: "\n", omittingEmptySubsequences: false).map { "> " + $0 }.joined(separator: "\n")
@@ -231,6 +232,7 @@ extension MailModel {
                 draft = try store.draft(id) ?? draft
             }
             var next = Composer(draft, inline: isReply(draft))
+            proposed = try store.writtenAhead(id).map { (id, $0) }
             next.problem = draft.error.map {
                 text.notSent($0 == "unconfirmed" ? text.checkSent : $0 == "missed" ? text.sendMissed : $0)
             }

@@ -51,14 +51,22 @@ extension MailModel {
 
     public func senderName(_ message: Message, accountID: String) -> String {
         guard let from = message.participants[.from]?.first else { return "" }
-        if isOwn(from, accountID) { return text.me }
-        return from.name.isEmpty ? from.email : from.name
+        // Anyone can write the owner's address into From: only what is in Sent or a draft is theirs.
+        if isOwn(from, accountID) { return message.labelIDs.isDisjoint(with: ["SENT", "DRAFT"]) ? from.email : text.me }
+        return from.shown
+    }
+
+    /// The address under an opened message's name, when the name does not say it.
+    public func senderAddress(_ message: Message, accountID: String) -> String? {
+        guard let from = message.participants[.from]?.first else { return nil }
+        let name = senderName(message, accountID: accountID)
+        return name.lowercased() == from.email.lowercased() || name == text.me ? nil : from.email
     }
 
     public func recipients(_ message: Message, accountID: String) -> String {
         func list(_ role: ParticipantRole) -> String {
             (message.participants[role] ?? []).map {
-                isOwn($0, accountID) ? text.meRecipient : ($0.name.isEmpty ? $0.email : $0.name)
+                isOwn($0, accountID) ? text.meRecipient : ($0.shown)
             }.joined(separator: ", ")
         }
         let to = list(.to), cc = list(.cc)

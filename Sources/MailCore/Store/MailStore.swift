@@ -757,16 +757,16 @@ public final class MailStore: Sendable {
             let message: String = row["id"]
             let from = try Row.fetchOne(sender, arguments: [key.accountID, message]).map { r -> String in
                 let name: String = r["name"]
-                return name.isEmpty ? r["email"] : name
+                return Address.shown(name, r["email"])
             } ?? ""
             var participants: [String] = []
             var peer: (name: String, email: String)?
             let whole = try Int.fetchOne(count, arguments: thread) == row["total"] as Int
             for p in try Row.fetchAll(whole ? all : live, arguments: thread) {
                 let name: String = p["name"], email: String = p["email"]
-                if peer == nil && own[key.accountID]?.contains(email) != true { peer = (name.isEmpty ? email : name, email) }
+                if peer == nil && own[key.accountID]?.contains(email) != true { peer = (Address.shown(name, email), email) }
                 let short = own[key.accountID]?.contains(email) == true ? ThreadSummary.me
-                    : String((name.isEmpty ? email : name).split(separator: " ").first ?? "")
+                    : String(Address.shown(name, email).split(separator: " ").first ?? "")
                 if !participants.contains(short) { participants.append(short) }
             }
             let labels = try String.fetchSet(labelIDs, arguments: thread)
@@ -817,7 +817,7 @@ public final class MailStore: Sendable {
             var participants: [String] = []
             var peer: Address?
             for from in all.compactMap({ $0.participants[.from]?.first }) {
-                let name = from.name.isEmpty ? from.email : from.name
+                let name = from.shown
                 let mine = own[key.accountID]?.contains(from.email) == true
                 if peer == nil && !mine { peer = Address(name: name, email: from.email) }
                 let short = mine ? ThreadSummary.me : String(name.split(separator: " ").first ?? "")
@@ -827,7 +827,7 @@ public final class MailStore: Sendable {
             let from = last.participants[.from]?.first
             var summary = ThreadSummary(accountID: key.accountID, threadID: key.threadID, subject: last.subject,
                                         snippet: last.snippet,
-                                        from: from.map { $0.name.isEmpty ? $0.email : $0.name } ?? "", date: last.date,
+                                        from: from.map { $0.shown } ?? "", date: last.date,
                                         messageCount: all.count, unread: labels.contains("UNREAD"),
                                         participants: participants, labelIDs: labels)
             summary.peerName = peer?.name

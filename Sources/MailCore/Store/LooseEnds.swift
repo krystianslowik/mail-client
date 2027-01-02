@@ -74,19 +74,19 @@ enum LooseEndIndex {
     }
 
     static func update(_ db: Database, _ key: ThreadKey, since start: Date) throws {
-        try db.cachedStatement(sql: "DELETE FROM loose_end WHERE account_id = ? AND thread_id = ?")
-            .execute(arguments: [key.accountID, key.threadID])
-        // The newest message that counts, and only when it is recent.
-        guard let id = try String.fetchOne(db.cachedStatement(sql: """
+        // The newest messages that count.
+        let ids = try String.fetchAll(db.cachedStatement(sql: """
             SELECT m.id FROM message m WHERE m.account_id = ?1 AND m.thread_id = ?2 AND \(ThreadIndex.liveSQL)
               AND NOT EXISTS (SELECT 1 FROM message_label d WHERE d.account_id = m.account_id
                 AND d.message_id = m.id AND d.label_id = 'DRAFT')
-            ORDER BY m.date DESC, m.id DESC LIMIT 1
-            """), arguments: [key.accountID, key.threadID]),
-              let header = try MailStore.message(db, key.accountID, id, bodies: false),
-              header.date > start,
-              let message = try MailStore.message(db, key.accountID, id),
-              let end = try judge(db, key, message) else { return }
+            ORDER BY m.date DESC, m.id DESC LIMIT 5
+            """), arguments: [key.accountID, key.threadID])
+        let newest = try ids.first.flatMap { try MailStore.message(db, key.accountID, $0, bodies: false) }
+        // Of older mail only a day still to come is kept, as it was read when the mail was new.
+        let old = newest.map { $0.date <= start } ?? false
+        try db.cachedStatement(sql: "DELETE FROM loose_end WHERE account_id = ? AND thread_id = ? AND NOT (? AND COALESCE(due, 0) >= ?)")
+            .execute(arguments: [key.accountID, key.threadID, old, start.addingTimeInterval(reach).timeIntervalSince1970])
+        guard !old, let end = try standing(db, key, ids) else { return }
         try db.cachedStatement(sql: """
             INSERT INTO loose_end (account_id, thread_id, kind, since, due, amount) VALUES (?, ?, ?, ?, ?, ?)
             """).execute(arguments: [key.accountID, key.threadID, end.kind.rawValue, end.since.timeIntervalSince1970,
@@ -95,6 +95,36 @@ enum LooseEndIndex {
             try db.cachedStatement(sql: "UPDATE loose_end SET action = ? WHERE account_id = ? AND thread_id = ?")
                 .execute(arguments: [end.action, key.accountID, key.threadID])
         }
+    }
+
+    /// How the thread stands. An automatic reply says nothing about it, and a bare "thanks" does not
+    /// answer what was asked before it.
+    private static func standing(_ db: Database, _ key: ThreadKey, _ ids: [String]) throws -> LooseEnd? {
+        var messages: [Message] = []
+        func next(after count: Int) throws -> Message? {
+            for id in ids.dropFirst(count) {
+                guard let message = try MailStore.message(db, key.accountID, id) else { continue }
+                messages.append(message)
+                if !message.isAutomaticReply { return message }
+            }
+            return nil
+        }
+        guard let last = try next(after: 0) else { return try messages.first.flatMap { try judge(db, key, $0) } }
+        if let end = try judge(db, key, last) { return end }
+        if let read = try MailStore.reading(db, key.accountID, last.id), read.state != .unsure { return nil }
+        let own = Asking.own(words(last))
+        guard Asking.closes(own), !Asking.done(own), let before = try next(after: messages.count) else { return nil }
+        guard var end = try judge(db, key, before), end.kind == .turn || end.kind == .due else { return nil }
+        if end.kind == .turn && last.participants[.from]?.first?.email.lowercased() == before.participants[.from]?.first?.email.lowercased() { return end }
+        // Answered, but a bill is not paid by it.
+        guard let due = end.due, due.day >= Calendar.current.startOfDay(for: last.date) else { return nil }
+        end.kind = .due
+        return end
+    }
+
+    private static func words(_ message: Message) -> String {
+        message.bodyText.flatMap { $0.contains { !$0.isWhitespace } ? $0 : nil }
+            ?? message.bodyHTML.map(HTMLText.plain) ?? message.snippet
     }
 
     private static func judge(_ db: Database, _ key: ThreadKey, _ message: Message) throws -> LooseEnd? {
@@ -108,6 +138,20 @@ enum LooseEndIndex {
             try Int.fetchOne(db.cachedStatement(sql: sql), arguments: [key.accountID, key.threadID]) != nil
         }
         guard let from = message.participants[.from]?.first else { return nil }
+        func promise(_ message: Message, _ own: String) -> LooseEnd? {
+            guard Promise.may(own) else { return nil }
+            return Promise.find(in: words(message), sent: message.date).map {
+                LooseEnd(key: key, kind: .promise, since: message.date, due: $0.due, action: $0.words)
+            }
+        }
+        /// What the owner last promised in the thread.
+        func promisedBefore() throws -> LooseEnd? {
+            guard let id = try String.fetchOne(db.cachedStatement(sql: """
+                SELECT m.id FROM message m CROSS JOIN message_label s ON s.account_id = m.account_id AND s.message_id = m.id AND s.label_id = 'SENT'
+                WHERE m.account_id = ? AND m.thread_id = ? ORDER BY m.date DESC LIMIT 1
+                """), arguments: [key.accountID, key.threadID]), let mine = try MailStore.message(db, key.accountID, id) else { return nil }
+            return promise(mine, Asking.own(words(mine)))
+        }
         // A model that has read it knows better than the words below.
         if let read = try MailStore.reading(db, key.accountID, message.id), read.state != .unsure {
             let due = read.day.map { DueDate(day: $0, amount: read.amount.isEmpty ? nil : read.amount) }
@@ -119,19 +163,15 @@ enum LooseEndIndex {
                 if try message.labelIDs.contains("SENT") || isOwn(from) {
                     return LooseEnd(key: key, kind: .promise, since: message.date, due: due, action: read.action)
                 }
+                // Only thanked for: then it is the promise that is open, and archiving the thanks does not keep it.
+                if !machine, Asking.closes(Asking.own(words(message))), var promised = try promisedBefore() {
+                    promised.due = due ?? promised.due
+                    if !read.action.isEmpty { promised.action = read.action }
+                    return promised
+                }
                 return LooseEnd(key: key, kind: machine && due != nil ? .due : .turn, since: message.date, due: due, action: read.action)
             case .ownerWaits: return LooseEnd(key: key, kind: .wait, since: message.date, action: read.action)
             case .nothing, .unsure: return nil
-            }
-        }
-        func words(_ message: Message) -> String {
-            message.bodyText.flatMap { $0.contains { !$0.isWhitespace } ? $0 : nil }
-                ?? message.bodyHTML.map(HTMLText.plain) ?? message.snippet
-        }
-        func promise(_ message: Message, _ own: String) -> LooseEnd? {
-            guard Promise.may(own) else { return nil }
-            return Promise.find(in: words(message), sent: message.date).map {
-                LooseEnd(key: key, kind: .promise, since: message.date, due: $0.due, action: $0.words)
             }
         }
         let text = words(message)
@@ -167,12 +207,7 @@ enum LooseEndIndex {
             turn = involved || Asking.asks(own) && (direct || !copied)
         }
         // "Thanks, I'll wait for it": what was promised before is still to come.
-        if !turn && due == nil && person && involved, let id = try String.fetchOne(db.cachedStatement(sql: """
-            SELECT m.id FROM message m CROSS JOIN message_label s ON s.account_id = m.account_id AND s.message_id = m.id AND s.label_id = 'SENT'
-            WHERE m.account_id = ? AND m.thread_id = ? ORDER BY m.date DESC LIMIT 1
-            """), arguments: [key.accountID, key.threadID]), let mine = try MailStore.message(db, key.accountID, id) {
-            return promise(mine, Asking.own(words(mine)))
-        }
+        if !turn && due == nil && person && involved { return try promisedBefore() }
         guard turn || due != nil else { return nil }
         return LooseEnd(key: key, kind: turn ? .turn : .due, since: message.date, due: due)
     }
@@ -186,7 +221,7 @@ extension Bundling {
 
 extension MailStore {
     /// Grows when the words that are looked for change, so that mail already here is judged by them.
-    private static let wordsVersion = 2
+    private static let wordsVersion = 3
 
     func judgeAgain() throws {
         let known = try db.read { db in try Int.fetchOne(db, sql: "SELECT value FROM setting WHERE key = 'loose_words'") ?? 1 }

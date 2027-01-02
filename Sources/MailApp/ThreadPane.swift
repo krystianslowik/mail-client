@@ -395,9 +395,10 @@ final class ThreadPaneView: NSView {
         let face = model.avatar(message, accountID: thread.accountID)
         let second = expanded ? model.recipients(message, accountID: thread.accountID) : message.snippet
         let time = model.time(message.date)
+        let address = expanded ? model.senderAddress(message, accountID: thread.accountID) : nil
         let title = draft ? "\(name) · \(model.text.draft)" : name
         let starred = message.labelIDs.contains("STARRED")
-        let label = starred ? "\(title), \(model.text.starredTitle)" : title
+        let label = [title, address, starred ? model.text.starredTitle : nil].compactMap { $0 }.joined(separator: ", ")
         let header = Fixed.make(62, label: label, action: { [model] in model.toggleMessage(message.id) }) { bounds in
             Theme.line.setFill()
             NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
@@ -412,6 +413,10 @@ final class ThreadPaneView: NSView {
             }
             Draw.text(title, in: NSRect(x: 44, y: 13, width: bounds.width - timeWidth - (starred ? 74 : 56), height: 18),
                       font: Theme.font(13, .semibold), color: Theme.ink)
+            let taken = Draw.width(title, Theme.font(13, .semibold)) + 8, room = bounds.width - timeWidth - (starred ? 74 : 56) - taken
+            if let address, room > 60 {
+                Draw.text(address, in: NSRect(x: 44 + taken, y: 13, width: room, height: 18), font: Theme.font(12), color: Theme.ink2)
+            }
             Draw.text(second, in: NSRect(x: 44, y: 33, width: bounds.width - 44, height: 17),
                       font: Theme.font(expanded ? 12 : 13), color: Theme.ink2)
         }

@@ -47,14 +47,14 @@ extension MailModel {
     /// Without what is set not to be seen, such as a preview line, whatever is nested in it.
     static func visible(_ html: String) -> String {
         var html = html
-        let hidden = "(?i)<(div|span)\\b[^>]*display\\s*:\\s*none[^>]*>"
+        let hidden = "(?i)<(div|span)\\b[^<>]{0,2000}display\\s{0,8}:\\s{0,8}none[^<>]*>"
         var from = html.startIndex
         for _ in 0..<50 {
             guard let open = html.range(of: hidden, options: .regularExpression, range: from..<html.endIndex)
             else { break }
             let name = html[open].dropFirst().prefix { $0.isLetter }.lowercased()
             var depth = 1, end = open.upperBound
-            while depth > 0, let tag = html.range(of: "</?\(name)\\b[^>]*>", options: [.regularExpression, .caseInsensitive],
+            while depth > 0, let tag = html.range(of: "</?\(name)\\b[^<>]*>", options: [.regularExpression, .caseInsensitive],
                                                   range: end..<html.endIndex) {
                 depth += html[tag].hasPrefix("</") ? -1 : 1
                 end = tag.upperBound
@@ -137,11 +137,11 @@ extension MailModel {
         let state = if event.cancelled {
             text.inviteCancelled
         } else if event.method == "REPLY" {
-            text.inviteReply(Self.shown(event.attendees.first) ?? sender.map { $0.name.isEmpty ? $0.email : $0.name } ?? "",
+            text.inviteReply(Self.shown(event.attendees.first) ?? sender.map { $0.shown } ?? "",
                              status: event.attendees.first?.status ?? "")
         } else if event.method == "COUNTER" {
             // The part may list every guest; the mail's sender is the one who proposes.
-            text.inviteProposed(sender.map { $0.name.isEmpty ? $0.email : $0.name } ?? Self.shown(event.attendees.first) ?? "")
+            text.inviteProposed(sender.map { $0.shown } ?? Self.shown(event.attendees.first) ?? "")
         } else if event.method == "REQUEST" {
             updated ? text.inviteUpdated : text.inviteNew
         } else {
@@ -192,7 +192,7 @@ extension MailModel {
     }
 
     static func shown(_ person: CalendarPerson?) -> String? {
-        person.map { $0.name.isEmpty ? $0.email : $0.name }
+        person.map { $0.shown }
     }
 
     /// In the reader's zone. A time whose zone is not known is shown as written, with the zone's name.

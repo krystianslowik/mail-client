@@ -69,7 +69,13 @@ extension MailModel {
                                                limit: limit)) ?? []
             earlierMail[found] = ids.compactMap { try? store.messageHeaders(accountID, $0) }
         }
-        let others = (earlierMail[found] ?? []).compactMap { calendarEvent($0, of: accountID, forList: forList) }
+        // The organizer named in the event is the sender's own word. A change counts when the mail is from
+        // that organizer, or from whoever sent the version before it, such as a calendar service.
+        let from = message.participants[.from]?.first?.email.lowercased()
+        let trusted = event.method == "COUNTER" || from == organizer.lowercased()
+        let others = (earlierMail[found] ?? []).filter {
+            trusted || from != nil && $0.participants[.from]?.first?.email.lowercased() == from
+        }.compactMap { calendarEvent($0, of: accountID, forList: forList) }
         return EventChanges.of(event, against: others)
     }
 
@@ -183,7 +189,7 @@ extension MailModel {
                 : old.meeting == nil ? text.callLinkAdded(service) : text.callLinkChanged(service))
         }
         func names(_ people: [CalendarPerson]) -> String {
-            let shown = people.prefix(3).map { $0.name.isEmpty ? $0.email : $0.name }.joined(separator: ", ")
+            let shown = people.prefix(3).map { $0.shown }.joined(separator: ", ")
             return people.count > 3 ? "\(shown) +\(people.count - 3)" : shown
         }
         if !changes.added.isEmpty { lines.append(text.guestsAdded(names(changes.added))) }

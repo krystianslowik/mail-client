@@ -161,7 +161,7 @@ extension MailStore {
 
     func ownAddresses(_ accountID: String) throws -> [String] {
         try db.read { db in
-            try String.fetchAll(db, sql: "SELECT lower(email) FROM account UNION SELECT email FROM own_address WHERE account_id = ?",
+            try String.fetchAll(db, sql: "SELECT lower(email) FROM account WHERE ai = 1 OR id = ?1 UNION SELECT email FROM own_address WHERE account_id = ?1",
                                 arguments: [accountID])
         }
     }
@@ -170,10 +170,16 @@ extension MailStore {
 extension AIRunner {
     /// Reads new mail for the list of loose ends. True when the list may have changed.
     public func readNew(_ accountID: String, language: String, now: Date = Date()) async throws -> Bool {
-        guard try store.accounts().first(where: { $0.id == accountID })?.ai == true, try store.aiSettings().readsMail else { return false }
+        func allowed() throws -> Bool {
+            try store.accounts().first { $0.id == accountID }?.ai == true && store.aiSettings().readsMail
+        }
+        guard try allowed() else { return false }
         var changed = false
         let owner = try store.ownAddresses(accountID)
+        var doubt = Doubt()
         for (key, messageID) in try store.unreadByModel(accountID, now: now) {
+            // The owner may turn it off while it reads.
+            guard try allowed() else { break }
             let settings = try store.aiSettings()
             guard try store.aiSpent() < settings.monthlyLimit else { throw Stop.limit }
             let all = try store.thread(key).filter { !$0.labelIDs.contains("DRAFT") }
@@ -183,11 +189,36 @@ extension AIRunner {
                 try store.spend(text, model: settings.model)
                 try store.keep(reading, key, messageID: messageID)
                 changed = true
-            } catch AIError.request(let why) {
-                try store.failReading(key, messageID: messageID)
-                throw AIError.request(why)
+                try doubt.cleared()
+            } catch let error as AIError where error != .key {
+                try doubt.failed(error) { try store.failReading(key, messageID: messageID) }
             }
         }
+        try doubt.end()
         return changed
+    }
+}
+
+/// Whether a failure is the fault of one mail or of the service. One that fails while the next one
+/// goes through is counted, so that it cannot hold up the rest for good; when two fail in a row it is
+/// the service, and no mail loses a try for that.
+struct Doubt {
+    private var open: (error: AIError, count: () throws -> Void)?
+
+    mutating func failed(_ error: AIError, count: @escaping () throws -> Void) throws {
+        if open != nil { throw error }
+        open = (error, count)
+    }
+
+    mutating func cleared() throws {
+        try open?.count()
+        open = nil
+    }
+
+    /// Nothing came after it to compare with: a refusal is counted, a busy service is not.
+    func end() throws {
+        guard let open else { return }
+        if case .request = open.error { try open.count() }
+        throw open.error
     }
 }

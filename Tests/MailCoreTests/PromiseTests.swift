@@ -12,6 +12,12 @@ struct PromiseTests {
                       ("Sprawdzę i wrócę z odpowiedzią do 14.01.2027", 14)])
     func aPromiseHasItsDay(_ text: String, _ expected: Int) { #expect(find(text)?.due?.day == day(expected)) }
 
+    @Test func onlyItsOwnSentenceGivesTheDay() {
+        #expect(find("I'll send it over. The meeting is on Friday.") == Promise(words: "I'll send it over", due: nil))
+        #expect(find("I'll send the report tomorrow, let me know if you need more.")?.due?.day == day(3))
+        #expect(find("Hi,\u{A0}I'll send it tomorrow") != nil)
+    }
+
     @Test func itIsKeptInTheOwnersWords() {
         #expect(find("Hej,\nsprawdzę to z zespołem i dam znać.\nK.") == Promise(words: "sprawdzę to z zespołem i dam znać", due: nil))
         #expect(find("We will look into it") != nil && find("Let me check with the team") != nil && find("Ich melde mich") != nil)

@@ -18,6 +18,9 @@ extension Promise {
     /// An offer binds nobody: "if you like, I will send it".
     private static let conditional = #"\b(?:jesli|jezeli|gdyby|gdybys|if|unless|falls|wenn)\b"#
 
+    /// "… let me know if you need more" puts no condition on what was said before it.
+    private static let courtesy = #"\b(?:let me know|daj(?:cie)? znac|sag(?:en sie)? bescheid|melden sie sich)\b.*$"#
+
     private static let stems = Stems("wysl|przesl|podes|odes|dosl|dam znac|damy znac|odezwe|wroce|sprawdz|przygotuj|zrobie|wrzuce|dorzuce|ogarne|dopytam|potwierdze|zadzwonie|umowie|poprawie|i'll|i\u{2019}ll|we'll|we\u{2019}ll|i will|we will|i am going|i'm going|i\u{2019}m going|let me|ich |wir |melde mich")
 
     /// Whether it is worth looking; `own` is folded.
@@ -29,10 +32,13 @@ extension Promise {
         for sentence in own.split(whereSeparator: { ".!?\n\r".contains($0) }) where sentence.contains(where: \.isLetter) {
             let folded = Folding.fold(String(sentence)).replacingOccurrences(of: "\u{2019}", with: "'")
             guard folded.range(of: said, options: .regularExpression) != nil,
-                  folded.range(of: conditional, options: .regularExpression) == nil else { continue }
+                  folded.replacingOccurrences(of: courtesy, with: "", options: .regularExpression)
+                    .range(of: conditional, options: .regularExpression) == nil else { continue }
             let line = sentence.trimmingCharacters(in: .whitespaces)
             // A date has dots of its own, so it is looked for from the sentence on.
-            let after = String(own[sentence.startIndex...].prefix { $0 != "\n" }.prefix(200))
+            var after = String(own[sentence.startIndex...].prefix { $0 != "\n" }.prefix(200))
+            // The next sentence speaks of something else; after a number a dot belongs to the date.
+            if let end = after.range(of: #"(?<!\d)[.!?]\s+(?=\p{Lu})"#, options: .regularExpression) { after = String(after[..<end.lowerBound]) }
             let due = DueDate.find(in: String(sentence), sent: sent, person: true, calendar: calendar)
                 ?? DueDate.mentioned(in: after, sent: sent, calendar: calendar)
             return Promise(words: line.count > 80 ? line.prefix(79) + "…" : line, due: due)

@@ -19,6 +19,7 @@ extension MailModel {
         next.problem = nil
         composer = next
         self.proposed = nil
+        attempt { try store.forgetAhead(next.draft.id) }
         if let thread = next.draft.threadID { attempt { try store.dropProposal(ThreadKey(next.draft.accountID, thread)) } }
         let own = String(rest.drop { $0 == "\n" })
         // Nothing of the owner's in it yet: then there is nothing to save.

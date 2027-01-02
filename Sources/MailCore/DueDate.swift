@@ -19,8 +19,19 @@ extension DueDate {
         func collect(_ expression: NSRegularExpression, near: Bool) {
             let whole = NSRange(folded.startIndex..., in: folded)
             for match in expression.matches(in: folded, range: whole).prefix(8) {
-                guard let range = Range(match.range(at: 1), in: folded),
-                      let day = Self.day(String(folded[range]), from: today, near: near, calendar: calendar) else { continue }
+                guard let whole = Range(match.range, in: folded), let range = Range(match.range(at: 1), in: folded) else { continue }
+                var words = String(folded[range])
+                if near {
+                    // "moved from 12 January to 19 January": the later one holds.
+                    let rest = String(folded[range.upperBound...].prefix(40))
+                    if let second = Self.second.firstMatch(in: rest, range: NSRange(rest.startIndex..., in: rest)),
+                       let inner = Range(second.range(at: 1), in: rest) { words = String(rest[inner]) }
+                } else if Self.isSpan(folded, whole) { continue }
+                guard var day = Self.day(words, from: today, near: near, calendar: calendar) else { continue }
+                // "By next Monday", written on a Monday.
+                if day == today, folded[whole].contains(" next ") || folded[whole].contains(" nastepn") {
+                    day = calendar.date(byAdding: .day, value: 7, to: day) ?? day
+                }
                 days.append(day)
                 if near { strong = true }
             }
@@ -73,7 +84,7 @@ extension DueDate {
     private static let dayWords = (weekdays.map(\.words) + relative.map(\.words)).joined(separator: "|")
     /// A number that is a price or a share is no date.
     private static let notMoney = #"(?![\d])(?! ?(?:zl|pln|eur|€|%|usd|\$|chf|gbp))"#
-    private static let date = [
+    private static let date = #"(?<![$€£])(?<![$€£] )(?:"# + [
         #"\d{4}-\d{1,2}-\d{1,2}"#,
         #"\d{1,2}[./]\d{1,2}[./]\d{4}"#,
         #"\d{1,2}\.\d{1,2}\.\d{2}(?!\d)"#,
@@ -81,8 +92,9 @@ extension DueDate {
         #"\d{1,2}\.?(?:st|nd|rd|th)? (?:of )?(?:"# + monthWords + #")\b\.?(?:,? \d{4})?"#,
         "(?:" + monthWords + #")\b\.? \d{1,2}(?:st|nd|rd|th)?\b(?:,? \d{4})?"#,
         "(?:" + dayWords + #")\b"#,
-        #"\d{1,2} (?:dni|days|tagen|tage)\b"#,
-    ].joined(separator: "|")
+        // "10 days ago" and "vor 10 Tagen" are gone by.
+        #"(?<!\bvor )\d{1,2} (?:dni|days|tagen|tage)\b(?! (?:ago|temu))"#,
+    ].joined(separator: "|") + ")"
 
     // Each holds a word of every branch of the expression it stands before.
     private static let strongStems = Stems("termin|ostateczny|w terminie|najpozniej|platn|zapla|oplac|oplat|wpla|uregulowac|zahl|fallig|spatestens|frist|bis zum|due|payable|payment|pay by|no later|deadline|respond by|reply by")
@@ -94,10 +106,23 @@ extension DueDate {
         + #"|najpozniej (?:do|w)|(?:platne|platnosc|zaplac|zaplacic|zaplate|zaplaty|oplac|oplacic|oplate|wplate|wplaty|wplac|uregulowac)\b[^.\n]{0,30}? do"#
         + #"|(?:platne|platnosc|zahlbar|payable|payment) (?:w ciagu|innerhalb von|within|in)"#
         + #"|zahlungsziel|zahlungsfrist|falligkeit|falligkeitsdatum|fallig|zahlbar bis|spatestens|frist|bis zum"#
-        + #"|due date|due by|due on|due|payable by|pay by|no later than|deadline|respond by|reply by)\b"#
+        + #"|due date|due by|due on|due(?! to\b)|payable by|pay by|no later than|deadline|respond by|reply by)\b"#
         + #"[^\d\n]{0,24}?\s{0,4}[^\d\n]{0,12}?\b("# + date + ")")
     private static let weak = compile(
         #"\b(?:do|przed|by|until|before|bis|vor)(?: dnia| konca| the| end of| zum| next| nastepnego| nastepnej| dem)? ("# + date + ")")
+
+    private static let second = compile(#"^ ?(?:to|na|auf) ("# + date + ")")
+    private static let spanStart = #"(?:\b(?:od|from|von|vom|ab) (?:"# + date + #")[^.\n]{0,12}|\b(?:"# + dayWords + #")\s*)$"#
+    private static let away = #"\b(?:urlop\w*|holidays?|vacation|on leave|out of (?:the )?office|nieobecn\w*|abwesend|erreichbar|godz|godzinach|czynne|opening hours|offnungszeiten)\b"#
+
+    /// The end of a span, "Monday to Friday", or the day somebody is back: no deadline of anybody.
+    private static func isSpan(_ folded: String, _ match: Range<String.Index>) -> Bool {
+        let ends: (Character) -> Bool = { ".!?\n".contains($0) }
+        let before = folded[..<match.lowerBound].suffix(80), after = folded[match.upperBound...].prefix(80)
+        let head = before.lastIndex(where: ends).map { before[before.index(after: $0)...] } ?? before
+        let sentence = head + folded[match] + after.prefix { !ends($0) }
+        return before.range(of: spanStart, options: .regularExpression) != nil || sentence.range(of: away, options: .regularExpression) != nil
+    }
 
     private static let named = compile(#"\b("# + date + ")")
     /// "Dnia 12.11.2026 upływa termin zapłaty"
@@ -229,8 +254,10 @@ enum Asking {
         "bitte um", "bitte senden", "bitte bestatigen", "bitte geben", "bitte teilen", "ruckmeldung", "melden sie sich",
         "konnten sie", "konntest du", "wir benotigen", "ich brauche",
     ]
-    private static let thanks = ["dziek", "thank", "thx", "danke", "vielen dank", "super", "ok", "jasne", "perfect", "great",
-                                 "pozdrawiam", "swietnie", "alles klar", "sounds good", "got it", "potwierdzam", "received"]
+    /// Whole words: "Okazało się" is no "ok".
+    private static let thanks = #"^(?:dziek\w*|thanks?|thank you|thx|danke\w*|vielen dank|super|ok|okay|okej|jasne|perfect|great|pozdrawiam|swietnie|alles klar|sounds good|got it|potwierdzam|received)\b"#
+    /// What follows such a beginning when the matter is not closed after all.
+    private static let objections = #"\b(?:ale|jednak|tylko|niestety|brakuj\w*|brak|but|however|although|unfortunately|missing|wrong|send me|aber|jedoch|leider|fehlt|nie (?!ma (?:problemu|sprawy|za co)|trzeba)|not (?!a problem)|doesn't|don't|can't|przesl\w*|przyslij\w*|wyslij\w*|popraw\w*)"#
 
     /// Only what the sender wrote, folded, without links: their "?" asks nothing.
     static func own(_ text: String) -> String {
@@ -238,11 +265,20 @@ enum Asking {
             return folded.contains("http") ? folded.replacingOccurrences(of: #"https?://\S+"#, with: "", options: .regularExpression) : folded
     }
 
+    /// What still wants something; "let me know if…" closes many a settled matter.
+    private static let requests = ["could you", "can you", "would you", "please confirm", "please send", "please provide", "please review",
+                                   "needs your", "need your", "prosze o", "prosimy o", "potrzebuje", "czekam na", "czekamy na",
+                                   "bitte um", "bitte senden", "wir benotigen"]
+    /// "Paid": then the day it was due is over too.
+    static func done(_ own: String) -> Bool {
+        own.range(of: #"\b(?:zaplacon\w*|oplacon\w*|zaplacil\w*|przelan\w*|przelalem|przelalam|paid|bezahlt|uberwiesen|done|zrobione|erledigt|zalatwion\w*)\b"#, options: .regularExpression) != nil
+    }
+
     private static let settledStems = Stems("no further|no additional|no action|nothing|has been resolved|has been closed|zweryfikowan|pozytywnie|sprawa|nie wymaga|nie musi|kein handlungs|ist erledigt|ist abgeschlossen|ist damit")
 
     /// "No further action is needed": an answer that ends the matter.
     static func settled(_ own: String) -> Bool {
-        settledStems.begin(in: own) && !own.contains("?") && own.range(of: #"\bno (?:further |additional )?actions? (?:is |are )?(?:needed|required|necessary)|\bnothing (?:else )?(?:you need|needed|for you) |\bhas been (?:resolved|closed)\b|\bzweryfikowan\w+ pozytywnie|\bpozytywnie zweryfikowan|\bsprawa zostala (?:zamknieta|zakonczona|rozwiazana)|\bnie (?:wymaga|wymagaja) (?:dalszych |dodatkowych )?dzialan|\bnie musi(?:sz| pan| pani) nic|\bkein handlungsbedarf|\bist (?:damit )?(?:erledigt|abgeschlossen)"#,
+        settledStems.begin(in: own) && !own.contains("?") && !requests.contains(where: own.contains) && own.range(of: #"\bno (?:further |additional )?actions? (?:is |are )?(?:needed|required|necessary)|\bnothing (?:else )?(?:you need|needed|for you) |\bhas been (?:resolved|closed)\b|\bzweryfikowan\w+ pozytywnie|\bpozytywnie zweryfikowan|\bsprawa zostala (?:zamknieta|zakonczona|rozwiazana)|\bnie (?:wymaga|wymagaja) (?:dalszych |dodatkowych )?dzialan|\bnie musi(?:sz| pan| pani) nic|\bkein handlungsbedarf|\bist (?:damit )?(?:erledigt|abgeschlossen)"#,
                                           options: .regularExpression) != nil
     }
 
@@ -251,6 +287,7 @@ enum Asking {
     /// "Thanks, got it": nothing to answer.
     static func closes(_ own: String) -> Bool {
         let text = own.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.count <= 160 && !asks(text) && thanks.contains(where: text.hasPrefix)
+        return text.count <= 160 && !asks(text)
+            && text.range(of: thanks, options: .regularExpression) != nil && text.range(of: objections, options: .regularExpression) == nil
     }
 }
