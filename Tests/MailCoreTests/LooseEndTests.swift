@@ -221,10 +221,11 @@ struct LooseEndTests {
     @Test func mailAlreadyHereIsJudgedByNewWords() throws {
         try add("t", "1", days: 1, "Czy pasuje?")
         try store.db.write { db in
-            try db.execute(sql: "DELETE FROM loose_end; INSERT OR REPLACE INTO setting (key, value) VALUES ('loose_words', '1')")
+            try db.execute(sql: "DELETE FROM loose_end; UPDATE loose_judged SET version = 1")
         }
         #expect(try open().isEmpty)
-        try store.judgeAgain()
+        #expect(try store.judgeSome())
+        #expect(try !store.judgeSome())
         #expect(try open().count == 1)
     }
 

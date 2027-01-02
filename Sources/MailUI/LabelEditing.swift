@@ -23,7 +23,9 @@ extension MailModel {
         guard let old = labelEdited, !name.isEmpty, name != old,
               !name.split(separator: "/", omittingEmptySubsequences: false).contains(where: { $0.allSatisfy(\.isWhitespace) }),
               !name.lowercased().hasPrefix(old.lowercased() + "/") else { return [] }
-        let taken = !MailLabel.sameName(name, old) && ((try? store.labelRefs(named: name).isEmpty) == false)
+        // Another account may have it already, as after a rename that stopped half way; one account cannot have both.
+        let holders = Set(((try? store.labelRefs(named: old)) ?? []).map(\.accountID))
+        let taken = !MailLabel.sameName(name, old) && ((try? store.labelRefs(named: name)) ?? []).contains { holders.contains($0.accountID) }
         if taken { return [(OverlayRow(title: text.labelTaken(name)), {
             self.show(.renameLabel, query: name)
         })] }
@@ -59,15 +61,14 @@ extension MailModel {
             if MailLabel.sameName(shown, old) { mailbox = .named(new) }
             else if shown.lowercased().hasPrefix(old.lowercased() + "/") { mailbox = .named(new + shown.dropFirst(old.count)) }
         }
-        toast = Toast(text: text.labelRenamed(new), canUndo: false)
+        if pendingSend == nil { toast = Toast(text: text.labelRenamed(new), canUndo: false) }
         reload()
     }
 
     public func labelDeleted(_ name: String) {
         if case .named(let shown) = mailbox, MailLabel.sameName(shown, name) { mailbox = .inbox }
         // Nothing before it can be undone into a label that is no more.
-        remember([])
-        toast = Toast(text: text.labelDeleted(name), canUndo: false)
+        keepingSend { toast = Toast(text: text.labelDeleted(name), canUndo: false) }
         reload()
     }
 }

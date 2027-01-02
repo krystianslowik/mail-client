@@ -1,6 +1,7 @@
 import AppKit
 import MailCore
 import MailUI
+import Network
 
 final class MainWindow: NSWindow {
     /// Snapshots need the exact size even on a small CI display.
@@ -95,6 +96,7 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     }
 
     func start() {
+        if !demo { judgeMail() }
         if demo {
             window.center()
         } else {
@@ -127,11 +129,12 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             self?.showWindow()
             self?.model.reveal(key)
         }
+        watchNetwork()
         perform(.sync)
         timer = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
-                self?.perform(.sync)
+                self?.syncAll(quietly: true)
                 self?.remindOfDays()
             }
         }
@@ -217,6 +220,10 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     func windowDidBecomeKey(_ notification: Notification) { placeWindowButtons() }
     func windowDidExitFullScreen(_ notification: Notification) { placeWindowButtons() }
 
+    private var refreshing: Task<Void, Never>?
+    private var syncProblems: [String: String] = [:]
+    private let network = NWPathMonitor()
+    private var offline = false
     private var lastToast: Toast?
     private var gmailSearch: Task<Void, Never>?
 
@@ -722,18 +729,20 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
 
     /// Questions waiting for the model. Apart from the sync, so mail never waits for it.
     private func askModel(_ accountID: String) {
-        guard !asking.contains(accountID), let runner = aiRunner() else { return }
+        guard !asking.contains(accountID), model.accounts.first(where: { $0.id == accountID })?.ai == true, let runner = aiRunner() else { return }
         asking.insert(accountID)
         Task { [weak self] in
             defer { self?.asking.remove(accountID) }
             do {
                 let changed = try await runner.run(accountID)
-                self?.model.refresh()
-                if changed { try await self?.engine(accountID).sync() }
+                self?.refreshSoon()
+                if changed {
+                    try await self?.engine(accountID).sync()
+                }
                 // Last: rules and their labels never wait for it.
                 guard let language = self?.model.language.name else { return }
-                if try await runner.readNew(accountID, language: language) { self?.model.refresh() }
-                if try await runner.proposeReplies(accountID, language: language) { self?.model.refresh() }
+                if try await runner.readNew(accountID, language: language) { self?.refreshSoon() }
+                if try await runner.proposeReplies(accountID, language: language) { self?.refreshSoon() }
             } catch AIError.busy {
                 // Tried again after the next sync.
             } catch {
@@ -826,16 +835,35 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         try await Task.detached { while try store.dropLabel(label) {} }.value
     }
 
+    /// After an update that looks for other words: what is already here is judged by them, a little at a time.
+    private func judgeMail() {
+        let store = model.store
+        Task { [weak self] in
+            let changed = await Task.detached(priority: .utility) {
+                var changed = false
+                while (try? store.judgeSome()) == true {
+                    changed = true
+                    try? await Task.sleep(for: .milliseconds(30))
+                }
+                return changed
+            }.value
+            if changed { self?.model.refresh() }
+        }
+    }
+
     /// In parts off the main thread: each holds the store for a moment only.
     private func tidy(_ keys: [ThreadKey]) {
         let store = model.store, batch = UUID().uuidString
         Task { [weak self] in
             var changes: [LabelChange] = [], done = 0, problem: String?
             do {
-                for start in stride(from: 0, to: keys.count, by: 500) {
-                    let part = Array(keys[start..<min(start + 500, keys.count)])
-                    changes += try await Self.tidy(part, in: store, batch: batch)
+                let listed = try await Task.detached { try store.newestMail(keys) }.value
+                for start in stride(from: 0, to: keys.count, by: 50) {
+                    let part = Array(keys[start..<min(start + 50, keys.count)])
+                    // What is done so far can be undone, also when a later part fails.
+                    changes += try await Task.detached { try store.tidy(part, batch: batch, listed: listed) }.value
                     done += part.count
+                    guard start % 500 == 0 || done == keys.count else { continue }
                     self?.model.tidyProgress(done)
                 }
             } catch { problem = "\(error)" }
@@ -854,16 +882,6 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             if let problem { self?.model.reportProblem(problem) }
             self?.perform(.sync)
         }
-    }
-
-    private nonisolated static func tidy(_ keys: [ThreadKey], in store: MailStore, batch: String) async throws -> [LabelChange] {
-        try await Task.detached {
-            var changes: [LabelChange] = []
-            for start in stride(from: 0, to: keys.count, by: 50) {
-                changes += try store.tidy(Array(keys[start..<min(start + 50, keys.count)]), batch: batch)
-            }
-            return changes
-        }.value
     }
 
     private nonisolated static func untidy(_ changes: [LabelChange], in store: MailStore) async throws {
@@ -907,7 +925,10 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         let settings = workerSettings, transport = transport, store = model.store
         let progress: @Sendable (SyncEngine.Progress) -> Void = { [weak self] progress in
             Task { @MainActor in
-                if self?.running.contains(accountID) == true { self?.model.setSyncProgress(accountID, progress.processed) }
+                if self?.running.contains(accountID) == true {
+                    self?.model.noteSyncProgress(accountID, progress.processed)
+                    self?.refreshSoon()
+                }
             }
         }
         let worker: @Sendable () -> WorkerClient? = {
@@ -924,27 +945,78 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         return engine
     }
 
-    private func syncAll() {
+    /// Thirty accounts end their syncs one after another: the window reads the store once for all that end
+    /// within a moment. What the owner does is shown at once, elsewhere.
+    private func refreshSoon() {
+        guard refreshing == nil else { return }
+        refreshing = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            self?.refreshing = nil
+            self?.model.refresh()
+        }
+    }
+
+    /// An account that works takes back only its own trouble, and what was said of anything but a sync.
+    private func worked(_ accountID: String) {
+        let own = syncProblems.removeValue(forKey: accountID)
+        guard let shown = model.problem, shown == own || !syncProblems.values.contains(shown) else { return }
+        model.reportProblem(syncProblems.values.sorted().first)
+    }
+
+    /// `quietly`: by the clock. An account still busy is left alone then; what the owner did since asks for
+    /// one more round.
+    private func syncAll(quietly: Bool = false) {
+        if quietly && offline {
+            // What is due comes back also without the network.
+            for account in model.accounts where (try? model.store.wakeSnoozed(account.id, now: Date())) == true { refreshSoon() }
+            return
+        }
         for account in model.accounts {
-            running.insert(account.id)
+            if !running.insert(account.id).inserted {
+                if !quietly { Task { [weak self] in try? await self?.engine(account.id).sync() } }
+                continue
+            }
             Task { [weak self] in
                 defer { self?.running.remove(account.id) }
                 do {
                     try await self?.engine(account.id).sync()
-                    self?.model.reportProblem(nil)
-                    self?.model.setSyncProgress(account.id, nil)
+                    self?.worked(account.id)
                     self?.askModel(account.id)
                     self?.refreshPhotos(account.id)
                 } catch AuthError.reauthorizationRequired {
-                    self?.model.setSyncProgress(account.id, nil)
-                    self?.model.refresh()
+                    self?.syncProblems[account.id] = nil
                 } catch {
-                    self?.model.setSyncProgress(account.id, nil)
-                    // What came back from a snooze came back without the network.
-                    self?.model.refresh()
-                    if let self { model.reportProblem(model.text.syncFailed(account.email, error.localizedDescription)) }
+                    if let self {
+                        let text = model.text.syncFailed(account.email, error.localizedDescription)
+                        syncProblems[account.id] = text
+                        model.reportProblem(text)
+                    }
                 }
+                // Also after a failure: what came back from a snooze came back without the network.
+                self?.model.noteSyncProgress(account.id, nil)
+                self?.refreshSoon()
             }
+        }
+    }
+
+    /// After sleep, or when the network is back, mail is not waited for until the next minute.
+    private func watchNetwork() {
+        network.pathUpdateHandler = { [weak self] path in
+            let offline = path.status != .satisfied
+            Task { @MainActor in
+                guard let self, self.offline != offline else { return }
+                self.offline = offline
+                if !offline { self.syncAll(quietly: true) }
+            }
+        }
+        network.start(queue: .global(qos: .utility))
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(woke), name: NSWorkspace.didWakeNotification, object: nil)
+    }
+
+    @objc private func woke() {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            self?.syncAll(quietly: true)
         }
     }
 

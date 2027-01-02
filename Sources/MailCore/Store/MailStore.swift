@@ -3,6 +3,7 @@ import GRDB
 
 public final class MailStore: Sendable {
     public let held = HeldDrafts()
+    private let storing = NSLock()
     let db: any DatabaseWriter
 
     public init(path: String) throws {
@@ -11,11 +12,10 @@ public final class MailStore: Sendable {
         // A second process (CLI next to the app) must wait, not fail.
         configuration.busyMode = .timeout(5)
         // Each reader keeps its own page cache.
-        configuration.maximumReaderCount = 2
+        configuration.maximumReaderCount = 4
         configuration.prepareDatabase { Self.addSearchFunctions($0) }
         db = try DatabasePool(path: path, configuration: configuration)
         try Schema.migrator.migrate(db)
-        try judgeAgain()
     }
 
     public init() throws {
@@ -23,7 +23,6 @@ public final class MailStore: Sendable {
         configuration.prepareDatabase { Self.addSearchFunctions($0) }
         db = try DatabaseQueue(configuration: configuration)
         try Schema.migrator.migrate(db)
-        try judgeAgain()
     }
 
     /// The one way to write (never `db.write`): brings the thread index up to date before committing.
@@ -205,6 +204,10 @@ public final class MailStore: Sendable {
 
     private func inBatches<T>(_ items: [T], _ work: (Database, ArraySlice<T>) throws -> Void) throws {
         for start in stride(from: 0, to: items.count, by: Self.batch) {
+            // With many accounts only one of them waits for the writer at a time, so what the owner does
+            // waits for one batch and not for a batch of each.
+            storing.lock()
+            defer { storing.unlock() }
             try write { db in try work(db, items[start..<min(start + Self.batch, items.count)]) }
         }
     }
@@ -260,6 +263,7 @@ public final class MailStore: Sendable {
                 let before = try Self.effective(db, accountID, id)
                 try Self.setLabels(db, accountID, id, labelIDs)
                 let after = try Self.effective(db, accountID, id)
+                if after.contains("INBOX") && !before.contains("INBOX") { try Self.noteReturn(db, accountID, id) }
                 changes.append(LabelChange(accountID: accountID, messageID: id, added: after.subtracting(before),
                                            removed: before.subtracting(after)))
             }
@@ -545,6 +549,7 @@ public final class MailStore: Sendable {
                 DELETE FROM snooze WHERE account_id = ?1
                   AND thread_id = (SELECT thread_id FROM message WHERE account_id = ?1 AND id = ?2)
                 """).execute(arguments: [accountID, id])
+            try noteReturn(db, accountID, id)
         }
         for (label, present) in add.map({ ($0, true) }) + remove.map({ ($0, false) }) {
             // REPLACE assigns a new seq, so a change made during an upload is not acknowledged with it.
@@ -966,8 +971,21 @@ public final class MailStore: Sendable {
         return changes
     }
 
+    /// One message deleted since must not keep the others from coming back.
+    static func present(_ db: Database, _ changes: [LabelChange]) throws -> [LabelChange] {
+        let there = try db.cachedStatement(sql: "SELECT 1 FROM message WHERE account_id = ? AND id = ?")
+        return try changes.filter { try Int.fetchOne(there, arguments: [$0.accountID, $0.messageID]) != nil }
+    }
+
+    static func noteReturn(_ db: Database, _ accountID: String, _ messageID: String) throws {
+        try db.cachedStatement(sql: """
+            INSERT OR REPLACE INTO inbox_return (account_id, thread_id, at) SELECT account_id, thread_id, ?3 FROM message WHERE account_id = ?1 AND id = ?2
+            """).execute(arguments: [accountID, messageID, Date().timeIntervalSince1970])
+    }
+
     public func revert(_ changes: [LabelChange]) throws {
         try write { db in
+            let changes = try Self.present(db, changes)
             for c in changes { try Self.queue(db, c.accountID, c.messageID, add: c.removed, remove: c.added) }
             // An undo is the user's own word on where the thread belongs.
             try Self.record(db, changes.map {

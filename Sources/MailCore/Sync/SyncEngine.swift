@@ -34,6 +34,7 @@ public actor SyncEngine {
     private let worker: @Sendable () -> WorkerClient?
     private var running: Task<Void, any Error>?
     private var again = false
+    private var tidied: (days: Int, at: Date)?
 
     /// Actors are re-entrant at every await, so overlapping calls share one run. A call that arrives
     /// during a run makes it go round once more, which picks up changes queued meanwhile.
@@ -133,7 +134,11 @@ public actor SyncEngine {
             // Only now: an answer may have come while the Mac slept.
             try store.checkFollowUps(accountID, now: now())
             try await applyRules(then: fresh)
-            if try store.tidyByAge(accountID, now: now()) { try await push() }
+            // Days are what it counts, so once an hour is enough; a part that was full has more behind it.
+            let after = try store.tidySettings().days
+            if let days = after, tidied.map({ $0.days != days || now() >= $0.at.addingTimeInterval(3_600) }) ?? true {
+                if try store.tidyByAge(accountID, now: now()) { try await push() } else { tidied = (days, now()) }
+            }
             // The rest of a long queue, a part at a time: what the owner writes meanwhile goes out, and new mail comes in.
             while try !store.pendingChanges(accountID).isEmpty {
                 try await push()

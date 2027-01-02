@@ -3,12 +3,16 @@ import Foundation
 /// Mail HTML as plain text, keeping its lines. For search, previews and the text view.
 /// Never a sanitiser: the result is only ever drawn as text.
 public enum HTMLText {
-    public static func plain(_ html: String) -> String {
+    public static func plain(_ html: String) -> String { plain(html, upTo: .max) }
+
+    /// `upTo`: how much of the mail is looked at, where only its beginning matters.
+    static func plain(_ html: String, upTo limit: Int) -> String {
         func replace(_ text: inout String, _ pattern: String, _ with: String) {
             text = text.replacingOccurrences(of: pattern, with: with, options: .regularExpression)
         }
         // Each of these stops at the next "<": a mail of nothing but opened tags must not take a minute.
         var (text, rest) = shown(html)
+        if text.utf8.count > limit { (text, rest) = (String(text.prefix(limit)), "") }
         // Line breaks in the source mean nothing.
         replace(&text, "\\s+", " ")
         // An empty block with a break is a blank line; a break at the end of a block is nothing.

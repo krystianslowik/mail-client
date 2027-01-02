@@ -535,6 +535,23 @@ enum Schema {
         }
         // A full listing had dropped the names of files from the search text.
         migrator.registerMigration("v18") { db in
+            try db.execute(sql: """
+            -- From what each thread was last judged, so that reading a mail does not read its words again.
+            CREATE TABLE loose_judged (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              thread_id TEXT NOT NULL,
+              version INTEGER NOT NULL,
+              mark TEXT NOT NULL,
+              PRIMARY KEY (account_id, thread_id)
+            ) WITHOUT ROWID;
+            -- When a thread was put back in the inbox: tidying by age counts from then.
+            CREATE TABLE inbox_return (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              thread_id TEXT NOT NULL,
+              at REAL NOT NULL,
+              PRIMARY KEY (account_id, thread_id)
+            ) WITHOUT ROWID;
+            """)
             try db.execute(sql: "CREATE TABLE written_ahead (draft_id TEXT PRIMARY KEY, body TEXT NOT NULL) WITHOUT ROWID")
             try db.execute(sql: """
             CREATE TABLE binned_from (

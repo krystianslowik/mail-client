@@ -7,9 +7,15 @@ public struct MailActions: Sendable {
 
     private func apply(_ threads: [ThreadKey], add: Set<String> = [], remove: Set<String> = []) throws -> [LabelChange] {
         let batch = UUID().uuidString
-        return try threads.flatMap {
-            try store.apply($0.accountID, messageIDs: store.messageIDs($0), add: add, remove: remove,
-                            source: .user, batch: batch)
+        // Not one write for each: a whole label can be marked read at once.
+        return try stride(from: 0, to: threads.count, by: 200).flatMap { start in
+            try store.write { db in
+                try threads[start..<min(start + 200, threads.count)].flatMap { key in
+                    let ids = try String.fetchAll(db.cachedStatement(sql: "SELECT id FROM message WHERE account_id = ? AND thread_id = ? ORDER BY date, id"),
+                                                  arguments: [key.accountID, key.threadID])
+                    return try MailStore.change(db, key.accountID, ids, add: add, remove: remove, source: .user, batch: batch)
+                }
+            }
         }
     }
 

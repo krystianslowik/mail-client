@@ -32,24 +32,40 @@ extension MailStore {
     /// Inbox threads whose newest mail is older than `date`, or all from one sender, oldest first.
     public func tidyKeys(before date: Date? = nil, from sender: String? = nil, accountID: String? = nil, keeping open: [LooseEnd],
                          machines: Bool = false, limit: Int = .max) throws -> [ThreadKey] {
+        try tidyRows(before: date, from: sender, accountID: accountID, keeping: open, machines: machines, limit: limit).map(\.key)
+    }
+
+    /// How many would go at each age in days, counted in one pass.
+    public func tidyCounts(_ ages: [Int], now: Date, accountID: String?, keeping open: [LooseEnd]) throws -> [Int: Int] {
+        guard let least = ages.min() else { return [:] }
+        let rows = try tidyRows(before: now.addingTimeInterval(-Double(least) * 86_400), from: nil, accountID: accountID, keeping: open, machines: false, limit: .max)
+        return ages.reduce(into: [:]) { counts, days in
+            let cut = now.timeIntervalSince1970 - Double(days) * 86_400
+            counts[days] = rows.count { $0.latest < cut }
+        }
+    }
+
+    private func tidyRows(before date: Date?, from sender: String?, accountID: String?, keeping open: [LooseEnd],
+                          machines: Bool, limit: Int) throws -> [(key: ThreadKey, latest: Double)] {
         let kept = Set(open.map(\.key)), able = try archiving()
         return try db.read { db in
             let rows = try Row.fetchCursor(db, sql: """
-                SELECT t.account_id, t.thread_id, p.email, m.list_unsubscribe, m.auto_submitted, m.precedence
+                SELECT t.account_id, t.thread_id, l.latest, p.email, m.list_unsubscribe, m.auto_submitted, m.precedence
                 FROM thread_label l CROSS JOIN thread t ON t.account_id = l.account_id AND t.thread_id = l.thread_id
                   CROSS JOIN message m ON m.account_id = t.account_id AND m.id = t.latest_id
                   LEFT JOIN participant p ON p.account_id = m.account_id AND p.message_id = m.id AND p.role = 'from' AND p.position = 0
                 WHERE l.label_id = 'INBOX' AND l.account_id IN (SELECT id FROM account WHERE ?1 IS NULL OR id = ?1)
                   AND (?2 IS NULL OR l.latest < ?2) AND (?3 IS NULL OR p.email = ?3) AND \(Self.keepSQL)
+                  AND NOT (?4 AND EXISTS (SELECT 1 FROM inbox_return b WHERE b.account_id = t.account_id AND b.thread_id = t.thread_id AND b.at >= ?2))
                 ORDER BY l.latest
-                """, arguments: [accountID, date?.timeIntervalSince1970, sender?.lowercased()])
-            var found: [ThreadKey] = []
+                """, arguments: [accountID, date?.timeIntervalSince1970, sender?.lowercased(), machines])
+            var found: [(key: ThreadKey, latest: Double)] = []
             while found.count < limit, let row = try rows.next() {
                 let key = ThreadKey(row["account_id"], row["thread_id"])
                 if kept.contains(key) || !able.contains(key.accountID) { continue }
                 if machines, !Bundling.isMachine(from: row["email"] ?? "", listUnsubscribe: row["list_unsubscribe"],
                                                  autoSubmitted: row["auto_submitted"], precedence: row["precedence"]) { continue }
-                found.append(key)
+                found.append((key, row["latest"]))
             }
             return found
         }
@@ -85,9 +101,17 @@ extension MailStore {
 
     /// Takes a handful of threads out of the inbox in one write. A long list goes in parts, so that
     /// the window never waits for the whole of it.
-    public func tidy(_ keys: [ThreadKey], batch: String) throws -> [LabelChange] {
+    /// `listed`: the newest mail of each thread when the list was made. A thread that got mail, a star or a
+    /// wait since stays.
+    public func tidy(_ keys: [ThreadKey], batch: String, listed: [ThreadKey: Double]? = nil) throws -> [LabelChange] {
         try write { db in
             try keys.flatMap { key -> [LabelChange] in
+                if let listed {
+                    let still = try Int.fetchOne(db.cachedStatement(sql: """
+                        SELECT 1 FROM thread t WHERE t.account_id = ? AND t.thread_id = ? AND t.latest <= ? AND \(Self.keepSQL)
+                        """), arguments: [key.accountID, key.threadID, listed[key] ?? 0]) != nil
+                    guard still else { return [] }
+                }
                 let ids = try String.fetchAll(db.cachedStatement(sql: "SELECT id FROM message WHERE account_id = ? AND thread_id = ?"),
                                               arguments: [key.accountID, key.threadID])
                 return try Self.change(db, key.accountID, ids, add: [], remove: ["INBOX"], source: .tidy, batch: batch)
@@ -95,9 +119,16 @@ extension MailStore {
         }
     }
 
+    public func newestMail(_ keys: [ThreadKey]) throws -> [ThreadKey: Double] {
+        try db.read { db in
+            let latest = try db.cachedStatement(sql: "SELECT latest FROM thread WHERE account_id = ? AND thread_id = ?")
+            return try keys.reduce(into: [:]) { $0[$1] = try Double.fetchOne(latest, arguments: [$1.accountID, $1.threadID]) }
+        }
+    }
+
     public func untidy(_ changes: [LabelChange]) throws {
         try write { db in
-            for c in changes { try Self.queue(db, c.accountID, c.messageID, add: c.removed, remove: c.added) }
+            for c in try Self.present(db, changes) { try Self.queue(db, c.accountID, c.messageID, add: c.removed, remove: c.added) }
         }
     }
 
@@ -118,6 +149,8 @@ extension MailStore {
     /// The daily tidying, a part at each sync. True when something left the inbox.
     func tidyByAge(_ accountID: String, now: Date) throws -> Bool {
         guard let days = try tidySettings().days else { return false }
+        // Longer than any age on offer.
+        try write { db in try db.execute(sql: "DELETE FROM inbox_return WHERE at < ?", arguments: [now.timeIntervalSince1970 - 60 * 86_400]) }
         let keys = try tidyKeys(before: now.addingTimeInterval(-Double(days) * 86_400), accountID: accountID,
                                 keeping: looseEnds(accountID: accountID, now: now), machines: true, limit: 200)
         var changed = false

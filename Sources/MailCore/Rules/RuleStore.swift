@@ -137,7 +137,7 @@ extension MailStore {
             for row in try Row.fetchAll(db, sql: """
                 SELECT t.split, COUNT(*) FROM thread_label u
                   CROSS JOIN thread t ON t.account_id = u.account_id AND t.thread_id = u.thread_id
-                WHERE u.label_id = 'UNREAD' AND (?1 IS NULL OR u.account_id = ?1) AND t.split IS NOT NULL
+                WHERE u.label_id = 'UNREAD' AND u.account_id IN (SELECT id FROM account WHERE ?1 IS NULL OR id = ?1) AND t.split IS NOT NULL
                 GROUP BY t.split
                 """, arguments: [accountID]) { counts[row[0]] = row[1] }
             return counts

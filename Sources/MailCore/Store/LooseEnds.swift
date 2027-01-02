@@ -62,7 +62,9 @@ enum LooseEndIndex {
     /// Older threads are history.
     static let reach: TimeInterval = 120 * 86_400
 
-    static func isReady(_ db: Database) throws -> Bool { try db.tableExists("loose_end") }
+    /// Not while older migrations run: judging a whole mailbox there would keep the window from opening.
+    /// `judgeSome` does it afterwards.
+    static func isReady(_ db: Database) throws -> Bool { try db.tableExists("loose_judged") }
     /// The migration that made the table fills it before the later column is there.
     private static func hasAction(_ db: Database) throws -> Bool { try db.tableExists("loose_end_read") }
 
@@ -84,6 +86,19 @@ enum LooseEndIndex {
         let newest = try ids.first.flatMap { try MailStore.message(db, key.accountID, $0, bodies: false) }
         // Of older mail only a day still to come is kept, as it was read when the mail was new.
         let old = newest.map { $0.date <= start } ?? false
+        if ids.isEmpty {
+            for table in ["loose_end", "loose_judged"] {
+                try db.cachedStatement(sql: "DELETE FROM \(table) WHERE account_id = ? AND thread_id = ?").execute(arguments: [key.accountID, key.threadID])
+            }
+            return
+        }
+        let mark = try mark(db, key, ids, old: old)
+        let same = try Int.fetchOne(db.cachedStatement(sql: """
+            SELECT 1 FROM loose_judged WHERE account_id = ? AND thread_id = ? AND version = ? AND mark = ?
+            """), arguments: [key.accountID, key.threadID, wordsVersion, mark]) != nil
+        if same { return }
+        try db.cachedStatement(sql: "INSERT OR REPLACE INTO loose_judged (account_id, thread_id, version, mark) VALUES (?, ?, ?, ?)")
+            .execute(arguments: [key.accountID, key.threadID, wordsVersion, mark])
         try db.cachedStatement(sql: "DELETE FROM loose_end WHERE account_id = ? AND thread_id = ? AND NOT (? AND COALESCE(due, 0) >= ?)")
             .execute(arguments: [key.accountID, key.threadID, old, start.addingTimeInterval(reach).timeIntervalSince1970])
         guard !old, let end = try standing(db, key, ids) else { return }
@@ -95,6 +110,28 @@ enum LooseEndIndex {
             try db.cachedStatement(sql: "UPDATE loose_end SET action = ? WHERE account_id = ? AND thread_id = ?")
                 .execute(arguments: [end.action, key.accountID, key.threadID])
         }
+    }
+
+    /// Grows when the words that are looked for change, so that mail already here is judged by them.
+    static let wordsVersion = 3
+
+    /// Everything the judgement depends on but the words themselves, which change only by arriving.
+    private static func mark(_ db: Database, _ key: ThreadKey, _ ids: [String], old: Bool) throws -> String {
+        let state = try db.cachedStatement(sql: """
+            SELECT (m.body_text IS NOT NULL) || (m.body_html IS NOT NULL) || ':' || m.date || ':' || COALESCE((SELECT group_concat(label_id) FROM (
+                SELECT label_id FROM effective_label WHERE account_id = m.account_id AND message_id = m.id
+                  AND label_id IN ('SENT', 'CATEGORY_PROMOTIONS') ORDER BY label_id)), '')
+              || ':' || COALESCE((SELECT r.body FROM loose_end_read r WHERE r.account_id = m.account_id AND r.message_id = m.id), '')
+            FROM message m WHERE m.account_id = ? AND m.id = ?
+            """)
+        let sent = try String.fetchOne(db.cachedStatement(sql: """
+            SELECT m.id FROM message m CROSS JOIN message_label s ON s.account_id = m.account_id AND s.message_id = m.id AND s.label_id = 'SENT'
+            WHERE m.account_id = ? AND m.thread_id = ? ORDER BY m.date DESC LIMIT 1
+            """), arguments: [key.accountID, key.threadID]) ?? ""
+        let rest = try String.fetchOne(db.cachedStatement(sql: """
+            SELECT (SELECT COUNT(*) FROM own_address) || ':' || (SELECT COUNT(*) FROM account) || ':' || (SELECT COUNT(*) > 1 FROM message WHERE account_id = ? AND thread_id = ?)
+            """), arguments: [key.accountID, key.threadID]) ?? ""
+        return try (["\(old)", sent, rest] + ids.map { try $0 + ":" + (String.fetchOne(state, arguments: [key.accountID, $0]) ?? "") }).joined(separator: "|")
     }
 
     /// How the thread stands. An automatic reply says nothing about it, and a bare "thanks" does not
@@ -124,7 +161,7 @@ enum LooseEndIndex {
 
     private static func words(_ message: Message) -> String {
         message.bodyText.flatMap { $0.contains { !$0.isWhitespace } ? $0 : nil }
-            ?? message.bodyHTML.map(HTMLText.plain) ?? message.snippet
+            ?? message.bodyHTML.map { HTMLText.plain($0, upTo: 60_000) } ?? message.snippet
     }
 
     private static func judge(_ db: Database, _ key: ThreadKey, _ message: Message) throws -> LooseEnd? {
@@ -220,19 +257,18 @@ extension Bundling {
 }
 
 extension MailStore {
-    /// Grows when the words that are looked for change, so that mail already here is judged by them.
-    private static let wordsVersion = 3
-
-    func judgeAgain() throws {
-        let known = try db.read { db in try Int.fetchOne(db, sql: "SELECT value FROM setting WHERE key = 'loose_words'") ?? 1 }
-        guard known < Self.wordsVersion else { return }
+    /// Judges some threads that were last judged by other words, or never. True when there may be more.
+    /// The app calls it again and again in the background, so the window never waits for it.
+    public func judgeSome(_ limit: Int = 25) throws -> Bool {
         try write { db in
             try db.execute(sql: """
                 INSERT INTO thread_dirty SELECT account_id, thread_id FROM thread t
                   WHERE latest > CAST(strftime('%s', 'now') AS REAL) - 120 * 86400
-                    AND NOT EXISTS (SELECT 1 FROM thread_dirty d WHERE d.account_id = t.account_id AND d.thread_id = t.thread_id);
-                INSERT OR REPLACE INTO setting (key, value) VALUES ('loose_words', '\(Self.wordsVersion)');
-                """)
+                    AND NOT EXISTS (SELECT 1 FROM loose_judged j WHERE j.account_id = t.account_id AND j.thread_id = t.thread_id AND j.version = ?)
+                    AND NOT EXISTS (SELECT 1 FROM thread_dirty d WHERE d.account_id = t.account_id AND d.thread_id = t.thread_id)
+                  ORDER BY latest DESC LIMIT ?
+                """, arguments: [LooseEndIndex.wordsVersion, limit])
+            return db.changesCount > 0
         }
     }
 
@@ -283,7 +319,7 @@ extension MailStore {
             try Row.fetchAll(db, sql: """
                 SELECT l.account_id, l.thread_id, l.latest FROM thread_label l
                   LEFT JOIN loose_end_closed d ON d.account_id = l.account_id AND d.thread_id = l.thread_id AND d.latest >= l.latest
-                WHERE l.label_id = 'DRAFT' AND (?1 IS NULL OR l.account_id = ?1) AND l.latest BETWEEN ?2 AND ?3
+                WHERE l.label_id = 'DRAFT' AND l.account_id IN (SELECT id FROM account WHERE ?1 IS NULL OR id = ?1) AND l.latest BETWEEN ?2 AND ?3
                   AND d.latest IS NULL
                 """, arguments: [accountID, ago(60), now.timeIntervalSince1970 - 86_400])
                 .map { LooseEnd(key: ThreadKey($0["account_id"], $0["thread_id"]), kind: .draft,

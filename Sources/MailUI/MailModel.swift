@@ -358,7 +358,9 @@ public final class MailModel {
     var bundlesTruncated = false
     public internal(set) var bundleOffer: BundleOffer?
     var bundleLooked: [ThreadKey] = []
-    private(set) var labels: [String: [MailLabel]] = [:]
+    private(set) var labels: [String: [MailLabel]] = [:] { didSet { if labels != oldValue { sortedNames = [:] } } }
+    /// By kind and scope: the sidebar asks at every drawing, and many accounts have many labels.
+    private var sortedNames: [String: [String]] = [:]
     private(set) var unreadByLabel: [String: Int] = [:]
     private(set) var unreadInbox = 0
 
@@ -384,7 +386,7 @@ public final class MailModel {
             unreadByLabel = try store.unreadCountsByLabel(accountID: scope)
             unreadInbox = try store.unreadThreadCount(accountID: scope)
             splits = try store.splits()
-            splitUnread = try store.unreadCountsBySplit(accountID: scope)
+            splitUnread = splits.isEmpty ? [:] : try store.unreadCountsBySplit(accountID: scope)
             rules = try store.rules()
             reviews = try store.reviews(accountID: scope)
             aiSettings = try store.aiSettings()
@@ -740,9 +742,12 @@ public final class MailModel {
 
     /// `count` is nil when the account's sync ends.
     public func setSyncProgress(_ accountID: String, _ count: Int?) {
-        syncing[accountID] = count
+        noteSyncProgress(accountID, count)
         refresh()
     }
+
+    /// Without reading the store again, for the window, which does that once for many accounts.
+    public func noteSyncProgress(_ accountID: String, _ count: Int?) { syncing[accountID] = count }
 
     public var sidebarState: SidebarState {
         get { SidebarState(visible: sidebarVisible, closed: closedGroups.union(closedSections.map(\.rawValue))) }
@@ -1226,14 +1231,18 @@ public final class MailModel {
     /// Folder or label names across the accounts in scope, one per name whatever the case.
     /// A name that is a folder in any account is a folder.
     public func names(_ kind: LabelKind) -> [String] {
-        let shown = scope.map { [$0] } ?? accounts.map(\.id)
-        let own = shown.flatMap { labels[$0] ?? [] }.filter { !$0.isSystem }
+        let shown = scope.map { [$0] } ?? accounts.map(\.id), key = "\(kind)/" + shown.joined(separator: "/")
+        if let known = sortedNames[key] { return known }
         let folders = folderNames
         var seen: Set<String> = []
-        return own.map(\.name)
-            .filter { folders.contains($0.lowercased()) == (kind == .folder) }
-            .sorted { (Folding.fold($0), $0) < (Folding.fold($1), $1) }
-            .filter { seen.insert($0.lowercased()).inserted }
+        var found: [(folded: String, name: String)] = []
+        for label in shown.flatMap({ labels[$0] ?? [] }) where !label.isSystem && folders.contains(label.name.lowercased()) == (kind == .folder) {
+            found.append((Folding.fold(label.name), label.name))
+        }
+        found.sort { $0.folded == $1.folded ? $0.name < $1.name : $0.folded < $1.folded }
+        let names = found.map(\.name).filter { seen.insert($0.lowercased()).inserted }
+        sortedNames[key] = names
+        return names
     }
 
     private var folderNames: Set<String> {

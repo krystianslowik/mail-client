@@ -22,7 +22,7 @@ extension MailModel {
             let open = try store.looseEnds(accountID: scope, now: now())
             var page = TidyPage()
             page.inbox = try store.inboxSize(accountID: scope)
-            for days in Self.tidyAges { page.older[days] = try store.tidyKeys(before: before(days), accountID: scope, keeping: open).count }
+            page.older = try store.tidyCounts(Self.tidyAges, now: now(), accountID: scope, keeping: open)
             page.senders = try store.inboxSenders(accountID: scope)
             page.settings = try store.tidySettings()
             tidyPage = page
@@ -94,11 +94,22 @@ extension MailModel {
     /// The run is over, or stopped by an error with a part done.
     public func tidied(_ changes: [LabelChange], threads: Int) {
         tidying = nil
-        remember([])
-        lastTidy = changes
-        toast = Toast(text: text.archived(threads), canUndo: !changes.isEmpty, seconds: 20)
+        keepingSend {
+            lastTidy = changes
+            toast = Toast(text: text.archived(threads), canUndo: !changes.isEmpty, seconds: 20)
+        }
         loadTidy()
         reload()
+    }
+
+    /// Work that ends in the background must not take away the seconds in which a send can be undone.
+    func keepingSend(_ work: () -> Void) {
+        let sending = pendingSend, shown = toast
+        remember([])
+        work()
+        guard sending != nil else { return }
+        pendingSend = sending
+        toast = shown
     }
 
     public func untidied() {
