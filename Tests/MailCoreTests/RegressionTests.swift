@@ -7,7 +7,7 @@ struct RegressionTests {
         let s = try MailStore(); try s.addAccount(id: "me", email: "me@example.com"); return s
     }
     func msg(_ id: String, _ t: String, from: String, name: String = "", labels: Set<String>, at: Double,
-             subject: String = "s", body: String? = "x", files: [Attachment] = []) -> Message {
+             subject: String = "s", body: String? = "x", files: [MailCore.Attachment] = []) -> Message {
         Message(id: id, threadID: t, date: Date(timeIntervalSince1970: at), subject: subject, labelIDs: labels,
                 participants: [.from: [Address(name: name, email: from)], .to: [Address(email: "z@example.com")]],
                 messageIDHeader: "<\(id)@x>", bodyText: body, attachments: files)
@@ -25,7 +25,7 @@ struct RegressionTests {
     }
     @Test func filenameAfterRelist() throws {
         let s = try make()
-        let f = Attachment(partID: "1", filename: "faktura77.pdf", mimeType: "application/pdf", size: 1, attachmentID: "q", contentID: "")
+        let f = MailCore.Attachment(partID: "1", filename: "faktura77.pdf", mimeType: "application/pdf", size: 1, attachmentID: "q", contentID: "")
         try s.save("me", msg("a", "a", from: "b@x.example", labels: ["INBOX"], at: 1, files: [f]))
         #expect(try s.search("faktura77").count == 1)
         let sync = try s.beginFullSync("me", startHistoryID: "1")
