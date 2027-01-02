@@ -34,6 +34,14 @@ struct LabelEditUITests {
         #expect(h.model.namedLabels.first { $0.name == "Kontrakty" }?.accountIDs.count == 3)
     }
 
+    @Test func theOldNameIsThereWhenTheFieldOpens() throws {
+        let h = try Harness()
+        var first: String?
+        h.model.onChange = { if first == nil { first = h.model.overlayQuery } }
+        h.model.askRename("Umowy")
+        #expect(first == "Umowy")
+    }
+
     @Test func aTakenNameIsRefused() throws {
         let h = try Harness()
         h.model.askRename("Umowy")

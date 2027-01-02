@@ -1266,12 +1266,13 @@ public final class MailModel {
 
     // MARK: Overlay
 
-    public func show(_ kind: Overlay) {
+    /// `query` is there from the first drawing: the field is filled once, as it opens.
+    public func show(_ kind: Overlay, query: String = "") {
         if ![.commands, .sendLater, .followUp, .aiDraft, .shortcuts, .snippetName, .sendCheck, .renameLabel, .deleteLabel].contains(kind) && targets.isEmpty { return }
         // Trash and spam only give back or keep.
         if bin != nil && [.folders, .labels, .snooze].contains(kind) { return }
         overlay = kind
-        overlayQuery = ""
+        overlayQuery = query
         overlayIndex = 0
         onChange()
     }

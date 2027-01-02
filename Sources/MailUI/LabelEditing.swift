@@ -9,8 +9,7 @@ extension MailModel {
     public func askRename(_ name: String) {
         guard canEditLabel(name) else { return }
         labelEdited = name
-        show(.renameLabel)
-        setOverlayQuery(name)
+        show(.renameLabel, query: name)
     }
 
     public func askDelete(_ name: String) {
@@ -26,8 +25,7 @@ extension MailModel {
               !name.lowercased().hasPrefix(old.lowercased() + "/") else { return [] }
         let taken = !MailLabel.sameName(name, old) && ((try? store.labelRefs(named: name).isEmpty) == false)
         if taken { return [(OverlayRow(title: text.labelTaken(name)), {
-            self.askRename(old)
-            self.setOverlayQuery(name)
+            self.show(.renameLabel, query: name)
         })] }
         return [(OverlayRow(title: text.renameTo(name), shortcut: "↩"), {
             guard let refs = try? self.store.labelRefs(named: old, nested: true), !refs.isEmpty else { return }

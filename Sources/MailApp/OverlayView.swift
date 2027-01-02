@@ -62,7 +62,11 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             field.stringValue = model.overlayQuery
             window?.makeFirstResponder(field)
         }
-        field.placeholderString = model.overlayTitle
+        // A question is read, not typed over.
+        let asks = kind == .sendCheck || kind == .deleteLabel
+        field.placeholderAttributedString = NSAttributedString(string: model.overlayTitle, attributes: [
+            .font: asks ? Theme.font(15, .semibold) : field.font ?? Theme.font(15), .foregroundColor: asks ? Theme.ink : Theme.ink2,
+        ])
         field.setAccessibilityLabel(model.text.commandOrName)
         layoutPanel()
     }
