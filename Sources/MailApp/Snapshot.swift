@@ -244,6 +244,17 @@ enum Snapshot {
         Scenario(name: "label-rename", dark: true) { model in
             model.askRename("engagements-fde/Norwid")
         },
+        Scenario(name: "many-accounts") { model in
+            DemoMail.manyAccounts(model)
+            model.select(account: "klient-27")
+            model.compose()
+        },
+        Scenario(name: "many-accounts-sender", dark: true) { model in
+            DemoMail.manyAccounts(model)
+            model.compose()
+            model.pickSender()
+            model.setOverlayQuery("klient-2")
+        },
         Scenario(name: "settings-tidy") { model in
             DemoMail.clutter(model)
             model.showSettings(.tidy)

@@ -18,7 +18,7 @@ public enum LoginState: Equatable, Sendable {
 }
 
 public enum Overlay: Equatable, Sendable {
-    case commands, folders, labels, snooze, sendLater, followUp, aiDraft, shortcuts, snippetName, sendCheck, renameLabel, deleteLabel
+    case commands, folders, labels, snooze, sendLater, followUp, aiDraft, shortcuts, snippetName, sendCheck, renameLabel, deleteLabel, sender, account
 }
 
 /// Work the model cannot do itself: network, timers, other apps.
@@ -1275,7 +1275,7 @@ public final class MailModel {
 
     /// `query` is there from the first drawing: the field is filled once, as it opens.
     public func show(_ kind: Overlay, query: String = "") {
-        if ![.commands, .sendLater, .followUp, .aiDraft, .shortcuts, .snippetName, .sendCheck, .renameLabel, .deleteLabel].contains(kind) && targets.isEmpty { return }
+        if ![.commands, .sendLater, .followUp, .aiDraft, .shortcuts, .snippetName, .sendCheck, .renameLabel, .deleteLabel, .sender, .account].contains(kind) && targets.isEmpty { return }
         // Trash and spam only give back or keep.
         if bin != nil && [.folders, .labels, .snooze].contains(kind) { return }
         overlay = kind
@@ -1308,6 +1308,8 @@ public final class MailModel {
         case .sendCheck: sendQuestion
         case .renameLabel: text.renameLabel
         case .deleteLabel: deleteLabelTitle
+        case .sender: text.pickSender
+        case .account: text.pickAccount
         case .shortcuts: text.keyboardShortcuts
         default: text.commands
         }
@@ -1323,6 +1325,7 @@ public final class MailModel {
                 (OverlayRow(title: text.remindMe), { self.showFollowUp() }),
             ]
             if canDraft { list.append((OverlayRow(title: text.writeWithAI, shortcut: "⌘J"), { self.showDraftWish() })) }
+            if senderChoices.count > 1 { list.append((OverlayRow(title: text.pickSender + "…"), { self.pickSender() })) }
             if opensWithProposal { list.append((OverlayRow(title: text.startEmpty), { self.startEmpty() })) }
             if canUndoRewrite { list.append((OverlayRow(title: text.undoRewrite), { self.undoRewrite() })) }
             return list + snippetEntries
@@ -1449,6 +1452,10 @@ public final class MailModel {
             return renameLabelEntries
         case .deleteLabel:
             return deleteLabelEntries
+        case .sender:
+            return senderEntries(matches)
+        case .account:
+            return accountEntries(matches)
         case .followUp:
             return followUpEntries
         case .shortcuts:

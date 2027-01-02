@@ -266,6 +266,18 @@ enum Buttons {
         return button
     }
 
+    /// What is chosen, and that there is more to choose from.
+    static func choice(_ title: String, label: String, action: @escaping () -> Void) -> Fixed {
+        let font = Theme.font(13, .medium), width = min(Draw.width(title, font), 380) + 2
+        let button = Fixed.make(28, label: "\(label): \(title)", action: action) { bounds in
+            Draw.box(bounds, radius: 8, fill: Theme.f0)
+            Draw.text(title, in: NSRect(x: 12, y: 0, width: width, height: bounds.height), font: font, color: Theme.ink)
+            Draw.symbol("chevron.up.chevron.down", in: NSRect(x: bounds.width - 24, y: 0, width: 12, height: bounds.height), size: 9, color: Theme.ink2)
+        }
+        button.frame.size = NSSize(width: width + 42, height: 28)
+        return button
+    }
+
     static func icon(_ symbol: String, label: String, action: @escaping () -> Void) -> Fixed {
         let button = Fixed.make(28, label: label, action: action) { bounds in
             Draw.symbol(symbol, in: bounds, size: 13, color: Theme.ink2)

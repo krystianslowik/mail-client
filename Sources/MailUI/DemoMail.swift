@@ -100,6 +100,13 @@ public enum DemoMail {
         return store
     }
 
+    /// Thirty accounts in all.
+    @MainActor
+    public static func manyAccounts(_ model: MailModel) {
+        for number in 4...30 { try? model.store.addAccount(id: "klient-\(number)", email: "klient-\(number)@example.com") }
+        model.reload()
+    }
+
     /// An inbox nobody has cleaned for months.
     @MainActor
     public static func clutter(_ model: MailModel) {

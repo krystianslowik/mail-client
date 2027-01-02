@@ -123,6 +123,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         if rows.isEmpty {
             let hint = model.overlay == .snooze || model.overlay == .sendLater ? model.text.typeTime
                 : model.overlay == .renameLabel ? model.text.typeNewName
+                : model.overlay == .sender || model.overlay == .account ? model.text.noResults
                 : model.overlay == .followUp ? model.text.typeDays : model.text.typeToCreate
             let empty = Canvas.drawing { bounds in
                 Draw.text(hint, in: bounds.insetBy(dx: 24, dy: 0),

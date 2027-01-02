@@ -238,6 +238,8 @@ public protocol Strings: Sendable {
     var remindButton: String { get }
     var followUpsTitle: String { get }
     var looseEndsTitle: String { get }
+    var pickSender: String { get }
+    var pickAccount: String { get }
     var proposesReplies: String { get }
     var proposesRepliesHint: String { get }
     var replyReady: String { get }

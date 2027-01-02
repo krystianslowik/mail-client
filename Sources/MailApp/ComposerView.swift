@@ -9,6 +9,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
     private struct Signature: Equatable {
         var id: String
         var account: String
+        var sender: String
         var accounts: [String]
         var files: [Draft.File]
         var awaiting: Bool
@@ -163,7 +164,7 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         snippets.update(composer)
         if textView.string != composer.body { textView.string = composer.body }
         if new { textView.undoManager?.removeAllActions() }
-        let next = Signature(id: composer.draft.id, account: composer.draft.accountID,
+        let next = Signature(id: composer.draft.id, account: composer.draft.accountID, sender: composer.draft.sender,
                              accounts: model.accounts.map(\.id), files: composer.draft.files,
                              awaiting: composer.draft.awaiting != nil,
                              problem: composer.problem, writes: model.canDraft, reminder: model.followUpButton, quoted: !composer.draft.quote.isEmpty, language: model.language)
@@ -224,9 +225,12 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         let senders = model.senderChoices
         if !senders.isEmpty {
             let chosen = senders.firstIndex { $0.accountID == composer.draft.accountID && $0.address == composer.draft.sender }
-            let picker = Segmented.make(senders.map(\.title), selected: chosen ?? 0) { [model] index in
-                model.setSender(senders[index].accountID, address: senders[index].address)
-            }
+            let titles = senders.map(\.title), width = titles.reduce(0) { $0 + Draw.width($1, Theme.font(13, .semibold)) + 26 }
+            // Side by side while they are few; else the one chosen, and a list to search.
+            let picker = senders.count <= MailModel.accountsInRow && width < 420
+                ? Segmented.make(titles, selected: chosen ?? 0) { [model] index in
+                    model.setSender(senders[index].accountID, address: senders[index].address)
+                } : Buttons.choice(model.senderTitle, label: text.pickSender) { [model] in model.pickSender() }
             add(picker, name: "from")
         }
         for file in composer.draft.files { add(chip(file), name: "file") }

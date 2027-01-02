@@ -32,6 +32,10 @@ final class SidebarView: NSView {
     private let scroller = Scroller()
     private let titleView = Canvas()
     private var railViews: [NSView] = []
+    /// After the accounts that fit: the list of all, and adding one.
+    private var railMore: NSView?
+    private var railAdd: NSView?
+    private var railSelected = 0
     private var noticeView: NSView?
     /// Rules and splits, at the foot of the panel.
     private(set) var footViews: [NSView] = []
@@ -145,7 +149,15 @@ final class SidebarView: NSView {
                                        y: panel.maxY - slot - 2, width: slot, height: slot)
 
         var y = panel.minY + pad
-        for view in railViews {
+        // Whole slots above the settings button. What does not fit is in the list of all accounts.
+        let room = max(3, Int((panel.maxY - slot - 2 - pad - y) / (slot + 4)))
+        let fits = railViews.count + 1 <= room, count = fits ? railViews.count : room - 2
+        for (index, view) in railViews.enumerated() {
+            // The one in use is always among them.
+            view.isHidden = !(index < count - 1 || (railSelected < count ? index == count - 1 : index == railSelected))
+        }
+        railMore?.isHidden = fits
+        for view in railViews + [railMore, railAdd].compactMap({ $0 }) where !view.isHidden {
             view.frame = NSRect(x: CGFloat(Grid.inset) + (CGFloat(Grid.rail) - slot) / 2, y: y, width: slot, height: slot)
             y += slot + 4
         }
@@ -197,7 +209,8 @@ final class SidebarView: NSView {
     }
 
     private func updateRail(_ accounts: [RailAccount]) {
-        railViews.forEach { $0.removeFromSuperview() }
+        (railViews + [railMore, railAdd].compactMap { $0 }).forEach { $0.removeFromSuperview() }
+        railSelected = accounts.firstIndex(where: \.selected) ?? 0
         railViews = accounts.map { account in
             let view = Canvas(label: model.text.accountNamed(account.name), action: { [model] in model.select(account: account.id) }) { [settingsOpen = model.settings != nil] bounds in
                 if account.selected && !settingsOpen { Draw.raised(bounds, radius: CGFloat(Grid.slotRadius)) }
@@ -215,8 +228,12 @@ final class SidebarView: NSView {
             Draw.symbol("plus", in: bounds, size: 13, color: Theme.ink2)
         }
         add.toolTip = model.text.addAccount
-        railViews.append(add)
-        railViews.forEach(addSubview)
+        let more = Canvas(label: model.text.pickAccount, action: { [model] in model.pickAccount() }) { bounds in
+            Draw.symbol("ellipsis", in: bounds, size: 13, color: Theme.ink2)
+        }
+        more.toolTip = model.text.pickAccount
+        (railMore, railAdd) = (more, add)
+        (railViews + [more, add]).forEach(addSubview)
     }
 
     private func updateTitle(_ title: String, _ subtitle: String) {

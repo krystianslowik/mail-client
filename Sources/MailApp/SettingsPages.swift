@@ -174,10 +174,10 @@ extension SettingsView {
         column.add(group([row(text.undoTime, control: undo), row(text.defaultSender, control: sender),
                           row(text.quoteSetting, control: quote)]))
         guard let account = model.shownAccount else { return }
-        let picker = Segmented.make(model.accounts.map(model.displayName),
-                                    selected: ids.firstIndex(of: account.id) ?? 0) { [model] index in
-            model.showAccount(ids[index])
-        }
+        let shown = ids.firstIndex(of: account.id) ?? 0
+        let picker: NSView = ids.count <= MailModel.accountsInRow
+            ? Segmented.make(model.accounts.map(model.displayName), selected: shown) { [model] in model.showAccount(ids[$0]) }
+            : popUp(model.accounts.map(\.email), selected: shown, label: text.signatureLabel) { [model] in model.showAccount(ids[$0]) }
         column.add(group([row(text.signatureLabel, control: picker)]), gap: 16)
         column.add(editor(account), gap: 8)
         if account.capabilities.contains(.serverSignature) {

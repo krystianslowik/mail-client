@@ -93,6 +93,19 @@ public final class MailStore: Sendable {
         }
     }
 
+    /// When each account was last sent from.
+    public func lastSent() throws -> [String: Date] {
+        try db.read { db in
+            var found: [String: Date] = [:]
+            for account in try Self.accountIDs(db, nil) {
+                found[account] = try Double.fetchOne(db, sql: """
+                    SELECT latest FROM thread_label WHERE account_id = ? AND label_id = 'SENT' ORDER BY latest DESC LIMIT 1
+                    """, arguments: [account]).map(Date.init(timeIntervalSince1970:))
+            }
+            return found
+        }
+    }
+
     /// The name the owner last sent under; empty when unknown. Only sent mail counts: anyone can
     /// write our address into a From header.
     public func ownName(_ accountID: String) throws -> String {
