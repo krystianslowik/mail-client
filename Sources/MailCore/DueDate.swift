@@ -27,6 +27,9 @@ extension DueDate {
         }
         collect(Self.strong, near: true)
         collect(Self.reversed, near: true)
+        collect(Self.ending, near: true)
+        collect(Self.endingLate, near: true)
+        days += Self.expiring(folded, from: today, calendar: calendar)
         if days.isEmpty && person { collect(Self.weak, near: false) }
         guard let day = days.filter({ $0 >= today }).min() ?? days.max() else { return nil }
         return DueDate(day: day, amount: strong ? amount(folded) : nil)
@@ -92,6 +95,29 @@ extension DueDate {
     private static let reversed = compile(
         #"\b("# + date + #")(?: ?r\.?)? (?:uplynie|uplywa|mija|minie|minal|uplynal) termin"#)
 
+    /// "Your account will be disabled on January 25th", "konto zostanie usunięte za 30 dni"
+    private static let ending = compile(
+        #"\b(?:will be|is going to be|zostanie|zostana|wird|werden)\b[^.\n]{0,40}?\b(?:disabled|deleted|removed|suspended|closed|deactivated|cancelled|canceled"#
+        + #"|usuniet[aeyio]|zablokowan[aeyio]|dezaktywowan[aeyio]|zawieszon[aeyio]|geloscht|gesperrt|deaktiviert)\b[^\d\n]{0,40}?\b("# + date + ")")
+    /// German and Polish put the day before the verb: "wird am 14.01. gesperrt".
+    private static let endingLate = compile(
+        #"\b(?:wird|werden|zostanie|zostana)\b[^\d\n]{0,30}?\b("# + date
+        + #")[^\n]{0,20}?\b(?:geloscht|gesperrt|deaktiviert|geschlossen|usuniet[aeyio]|zablokowan[aeyio]|dezaktywowan[aeyio]|zawieszon[aeyio])\b"#)
+    /// A policy, a domain or a card. An offer runs out too, and that is nobody's deadline.
+    private static let expiry = compile(
+        #"\b(?:expires?|expiring|will expire|wygasa|wygasnie|(?:s?traci|straca) waznosc|konczy sie|uplywa waznosc|lauft|ablauft)\b[^\d\n]{0,24}?\b("# + date + ")")
+    private static let offers = #"\b(?:ofert\w*|promocj\w*|rabat\w*|znizk\w*|wyprzedaz\w*|kod|kupon\w*|konkurs\w*|offers?|sale|discount|coupon|deals?|code|trial|angebot\w*|aktion|gutschein\w*)\b"#
+
+    private static func expiring(_ folded: String, from today: Date, calendar: Calendar) -> [Date] {
+        expiry.matches(in: folded, range: NSRange(folded.startIndex..., in: folded)).prefix(8).compactMap { match in
+            guard let whole = Range(match.range, in: folded), let range = Range(match.range(at: 1), in: folded) else { return nil }
+            let start = folded.index(whole.lowerBound, offsetBy: -80, limitedBy: folded.startIndex) ?? folded.startIndex
+            guard folded[start..<whole.upperBound].range(of: offers, options: .regularExpression) == nil else { return nil }
+            return day(String(folded[range]), from: today, near: true, calendar: calendar)
+        }
+    }
+
+    private static let failed = #"\b(?:payment|charge|platnosc|zahlung)\b.{0,60}\b(?:unsuccessful|failed|declined|nie powiodla|odrzucona|nieudana|fehlgeschlagen)\b|\bnieudana platnosc\b"#
     private static let demands = ["wezwanie do zaplaty", "wezwanie do uregulowania", "przypomnienie o platnosci", "mahnung",
                                   "zahlungserinnerung", "letzte zahlungs", "payment overdue", "past due", "overdue invoice",
                                   "final notice", "payment reminder"]
@@ -99,8 +125,9 @@ extension DueDate {
     /// A demand for money gives its own day when it names none: it was due already.
     static func demand(subject: String, text: String, sent: Date, calendar: Calendar = .current) -> DueDate? {
         let subject = Folding.fold(subject)
-        guard demands.contains(where: subject.contains) else { return nil }
-        return DueDate(day: calendar.startOfDay(for: sent), amount: amount(Folding.fold(String(text.prefix(12_000)))))
+        guard demands.contains(where: subject.contains) || subject.range(of: failed, options: .regularExpression) != nil else { return nil }
+        // "€180.00 payment to …": in a subject like this any sum is the one meant.
+        return DueDate(day: calendar.startOfDay(for: sent), amount: amount(Folding.fold(String(text.prefix(12_000)))) ?? amount("total " + subject))
     }
 
     private static let money = #"(?:\d{1,3}(?:[ .,]\d{3})+|\d+)(?:[.,]\d{2})?"#
@@ -195,6 +222,12 @@ enum Asking {
     static func own(_ text: String) -> String {
         Folding.fold(String((Quotes.splitText(text) ?? text).prefix(12_000)))
             .replacingOccurrences(of: #"https?://\S+"#, with: "", options: .regularExpression)
+    }
+
+    /// "No further action is needed": an answer that ends the matter.
+    static func settled(_ own: String) -> Bool {
+        !own.contains("?") && own.range(of: #"\bno (?:further |additional )?actions? (?:is |are )?(?:needed|required|necessary)|\bnothing (?:else )?(?:you need|needed|for you) |\bhas been (?:resolved|closed)\b|\bzweryfikowan\w+ pozytywnie|\bpozytywnie zweryfikowan|\bsprawa zostala (?:zamknieta|zakonczona|rozwiazana)|\bnie (?:wymaga|wymagaja) (?:dalszych |dodatkowych )?dzialan|\bnie musi(?:sz| pan| pani) nic|\bkein handlungsbedarf|\bist (?:damit )?(?:erledigt|abgeschlossen)"#,
+                                          options: .regularExpression) != nil
     }
 
     static func asks(_ own: String) -> Bool { own.contains("?") || phrases.contains(where: own.contains) }

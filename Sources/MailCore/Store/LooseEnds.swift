@@ -142,7 +142,7 @@ enum LooseEndIndex {
             let others = try to.filter { try !isOwn($0) && !Bundling.isMachine(from: $0.email) }
             let first = try !row("SELECT 1 FROM thread WHERE account_id = ? AND thread_id = ? AND total > 1")
             if !others.isEmpty, let promised = promise(message) { return promised }
-            guard !others.isEmpty, Asking.asks(own) || first else { return nil }
+            guard !others.isEmpty, Asking.asks(own) || first && own.count > 200 else { return nil }
             return LooseEnd(key: key, kind: .wait, since: message.date)
         }
 
@@ -155,10 +155,12 @@ enum LooseEndIndex {
         let person = !promotion && (!machine || involved && !message.isAutomaticReply)
         var due = DueDate.find(in: message.subject + "\n" + own, sent: message.date,
                                person: person || !promotion && Bundling.asksForYou(message.subject))
+        // "Action required: billing changes on January 4"
+        if due == nil && !promotion && Bundling.asksForYou(message.subject) { due = DueDate.mentioned(in: message.subject, sent: message.date) }
         if promotion && due?.amount == nil { due = nil }
         due = due ?? DueDate.demand(subject: message.subject, text: own, sent: message.date)
         var turn = false
-        if person && !Asking.closes(own) {
+        if person && !Asking.closes(own) && !Asking.settled(own) {
             let direct = try (message.participants[.to] ?? []).contains(where: isOwn)
             let copied = try (message.participants[.cc] ?? []).contains(where: isOwn)
             turn = involved || Asking.asks(own) && (direct || !copied)
@@ -182,6 +184,22 @@ extension Bundling {
 }
 
 extension MailStore {
+    /// Grows when the words that are looked for change, so that mail already here is judged by them.
+    private static let wordsVersion = 2
+
+    func judgeAgain() throws {
+        let known = try db.read { db in try Int.fetchOne(db, sql: "SELECT value FROM setting WHERE key = 'loose_words'") ?? 1 }
+        guard known < Self.wordsVersion else { return }
+        try write { db in
+            try db.execute(sql: """
+                INSERT INTO thread_dirty SELECT account_id, thread_id FROM thread t
+                  WHERE latest > CAST(strftime('%s', 'now') AS REAL) - 120 * 86400
+                    AND NOT EXISTS (SELECT 1 FROM thread_dirty d WHERE d.account_id = t.account_id AND d.thread_id = t.thread_id);
+                INSERT OR REPLACE INTO setting (key, value) VALUES ('loose_words', '\(Self.wordsVersion)');
+                """)
+        }
+    }
+
     /// How long silence is normal.
     static let patience = 3
 

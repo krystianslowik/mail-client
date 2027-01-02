@@ -14,6 +14,7 @@ public final class MailStore: Sendable {
         configuration.prepareDatabase { Self.addSearchFunctions($0) }
         db = try DatabasePool(path: path, configuration: configuration)
         try Schema.migrator.migrate(db)
+        try judgeAgain()
     }
 
     public init() throws {
@@ -21,6 +22,7 @@ public final class MailStore: Sendable {
         configuration.prepareDatabase { Self.addSearchFunctions($0) }
         db = try DatabaseQueue(configuration: configuration)
         try Schema.migrator.migrate(db)
+        try judgeAgain()
     }
 
     /// The one way to write (never `db.write`): brings the thread index up to date before committing.

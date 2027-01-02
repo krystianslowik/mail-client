@@ -29,6 +29,23 @@ struct DueDateTests {
         #expect(find("Potrzebuję odpowiedzi do piątku.") == nil)
     }
 
+    @Test(arguments: [
+        "Your account will be disabled on January 14th", "Konto zostanie usunięte za 12 dni", "Ihr Konto wird am 14.01.2027 gesperrt",
+        "Konto zostanie 14 stycznia 2027 r. usunięte",
+        "Ważność Twojej polisy kończy się za 12 dni", "Your domain expires on January 14, 2027", "Polisa straci ważność 14.01.2027",
+    ])
+    func whatRunsOutHasADay(_ text: String) { #expect(find(text)?.day == day(2027, 1, 14)) }
+
+    @Test(arguments: ["Oferta kończy się 14.01.2027", "Your discount code expires on January 14", "Sale! It ends soon, coupon expires in 12 days",
+                      "Promocja na polisy kończy się za 12 dni"])
+    func anOfferThatRunsOutIsNoDeadline(_ text: String) { #expect(find(text) == nil) }
+
+    @Test func aFailedPaymentIsADemand() {
+        let due = DueDate.demand(subject: "€49.00 payment to Example Ltd was unsuccessful", text: "We could not charge your card.", sent: day(2027, 1, 2, 12), calendar: calendar)
+        #expect(due?.day == day(2027, 1, 2) && due?.amount == "€49.00")
+        #expect(DueDate.demand(subject: "Your payment was successful", text: "", sent: day(2027, 1, 2), calendar: calendar) == nil)
+    }
+
     @Test func whatIsNoDeadlineIsLeftAlone() {
         for text in ["Promocja do -50%", "Rabat do 14.50 zł", "Faktura z 02.01.2027", "Version 1.2 by 3.4 people",
                      "due to 10 changes", "Due: 05/04/2027", "Termin płatności 31.02.2027", "deadline 12.05.1990",
@@ -132,6 +149,41 @@ struct LooseEndTests {
                                     subject: "Action required: move to the new API by \(month) \(parts.day!), \(parts.year!)", labelIDs: ["INBOX"],
                                     participants: [.from: [Address(email: "noreply@api.example")], .to: [Address(email: "ja@firma.example")]], bodyText: "Dear developer"))
         #expect(try open().first?.due?.day == day)
+    }
+
+    @Test func anAnswerThatEndsTheMatterAsksNothing() throws {
+        for (index, body) in ["Dear customer, thank you for reaching out. No further action is needed from you at this time.",
+                              "Dziękujemy za wiadomość. Potwierdzenie zostało zweryfikowane pozytywnie przez dział księgowy."].enumerated() {
+            try add("t\(index)", "a\(index)", days: 3, from: "ja@firma.example", to: ["pomoc@sklep.example"], "Co z moim zamówieniem?", labels: ["SENT"])
+            try add("t\(index)", "b\(index)", days: 1, from: "pomoc@sklep.example", body)
+        }
+        #expect(try open().isEmpty)
+        try add("q", "c", days: 1, "No action needed on SSO, but could you check the logs?")
+        #expect(try open().count == 1)
+    }
+
+    @Test func aShortNoteWithFilesAwaitsNoAnswer() throws {
+        try add("t", "1", days: 9, from: "ja@firma.example", to: ["ola@klient.example"], "Cześć, w załączniku faktury.", labels: ["SENT"])
+        #expect(try open().isEmpty)
+    }
+
+    @Test func actionRequiredWithADayInTheSubjectIsHeard() throws {
+        let day = Calendar.current.date(byAdding: .day, value: 5, to: Calendar.current.startOfDay(for: now))!
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: day)
+        try store.save("a", Message(id: "1", threadID: "1", date: now.addingTimeInterval(-60),
+                                    subject: "Action required: your access changes on \(parts.day!).\(parts.month! < 10 ? "0" : "")\(parts.month!).\(parts.year!)", labelIDs: ["INBOX"],
+                                    participants: [.from: [Address(email: "noreply@api.example")], .to: [Address(email: "ja@firma.example")]], bodyText: "Hi"))
+        #expect(try open().first?.due?.day == day)
+    }
+
+    @Test func mailAlreadyHereIsJudgedByNewWords() throws {
+        try add("t", "1", days: 1, "Czy pasuje?")
+        try store.db.write { db in
+            try db.execute(sql: "DELETE FROM loose_end; INSERT OR REPLACE INTO setting (key, value) VALUES ('loose_words', '1')")
+        }
+        #expect(try open().isEmpty)
+        try store.judgeAgain()
+        #expect(try open().count == 1)
     }
 
     @Test func silenceShowsAfterAFewWorkingDays() throws {

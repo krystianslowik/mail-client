@@ -72,8 +72,9 @@ extension AIClient {
                 Say how the thread stands after its last message:
                 - owner_must_act: a person waits for the owner's answer or decision, or the owner has to pay, sign, send or do something. \
                 Also when the owner promised something in any of these messages and it is still to come, even when they wrote last.
+                An account, policy, domain or access of the owner's that ends on a day, and a payment that failed, are owner_must_act too.
                 - owner_waits: the owner wrote last and asked for something that others still owe.
-                - nothing: news, advertising, receipts, confirmations, thanks, mail meant for somebody else in To. An offer to buy is nothing.
+                - nothing: news, advertising, receipts, confirmations, thanks, an answer saying that no action is needed, mail meant for somebody else in To. An offer to buy is nothing.
                 - unsure: the thread does not settle it.
 
                 action: what is to be done or was promised, or what the owner waits for, as an imperative of at most eight words in \(language), \
