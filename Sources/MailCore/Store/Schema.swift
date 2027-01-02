@@ -471,6 +471,41 @@ enum Schema {
             """)
             try ThreadIndex.flush(db)
         }
+        // Which companies take part in a thread. Derived from the mail.
+        migrator.registerMigration("v14") { db in
+            try db.execute(sql: """
+            CREATE TABLE thread_company (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              thread_id TEXT NOT NULL,
+              domain TEXT NOT NULL,
+              latest REAL NOT NULL,
+              -- Somebody there wrote, not a machine.
+              person INTEGER NOT NULL,
+              -- The owner wrote to them.
+              sent INTEGER NOT NULL,
+              PRIMARY KEY (account_id, thread_id, domain)
+            ) WITHOUT ROWID;
+            CREATE INDEX thread_company_domain ON thread_company(domain, latest DESC);
+            CREATE INDEX thread_company_latest ON thread_company(latest, domain, account_id);
+            CREATE INDEX thread_company_person ON thread_company(domain) WHERE person = 1;
+            CREATE INDEX thread_company_sent ON thread_company(domain) WHERE sent = 1;
+            """)
+            try db.execute(sql: """
+            -- What the model read in a message. NULL body: it failed.
+            CREATE TABLE loose_end_read (
+              account_id TEXT NOT NULL,
+              message_id TEXT NOT NULL,
+              body TEXT,
+              attempts INTEGER NOT NULL DEFAULT 0,
+              PRIMARY KEY (account_id, message_id),
+              FOREIGN KEY (account_id, message_id) REFERENCES message(account_id, id) ON DELETE CASCADE
+            ) WITHOUT ROWID;
+            ALTER TABLE loose_end ADD COLUMN action TEXT NOT NULL DEFAULT '';
+            """)
+            for row in try Row.fetchAll(db, sql: "SELECT account_id, thread_id FROM thread") {
+                try CompanyIndex.update(db, ThreadKey(row["account_id"], row["thread_id"]))
+            }
+        }
         return migrator
     }
 }

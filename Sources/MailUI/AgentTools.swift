@@ -123,6 +123,7 @@ extension MailModel {
             return (["threads": ends.compactMap { end -> [String: Any]? in
                 guard var row = found[end.key].map(summary) else { return nil }
                 row["why"] = end.kind.rawValue
+                if !end.action.isEmpty { row["action"] = end.action }
                 if let due = end.due {
                     row["due"] = day.string(from: due.day)
                     if let amount = due.amount { row["amount"] = amount }

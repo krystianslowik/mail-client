@@ -10,9 +10,9 @@ extension MailModel {
 
     public func looseEnd(_ key: ThreadKey) -> LooseEnd? { ends[key] }
 
-    /// The day of the thread on screen.
-    public var currentDue: LooseEnd? {
-        guard let cursor, marked.isEmpty, bin == nil, let end = ends[cursor], end.due != nil else { return nil }
+    /// What is to be done with the thread on screen: a day or a few words.
+    public var currentEnd: LooseEnd? {
+        guard let cursor, marked.isEmpty, bin == nil, let end = ends[cursor], end.due != nil || !end.action.isEmpty else { return nil }
         return end
     }
 
@@ -43,9 +43,12 @@ extension MailModel {
     /// Takes the place of a row's first words: a wait, else a day that is near.
     public func rowMark(_ key: ThreadKey) -> String? {
         if let wait = followUpMark(key) { return wait }
-        guard let end = ends[key], let due = end.due,
-              mailbox == .looseEnds || end.group(now: now()) == .soon else { return nil }
-        return dueText(due)
+        guard let end = ends[key] else { return nil }
+        if mailbox == .looseEnds || company != nil {
+            let parts = [end.due.map(dueText), end.action.isEmpty ? nil : end.action].compactMap { $0 }
+            return parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
+        }
+        return end.group(now: now()) == .soon ? end.due.map(dueText) : nil
     }
 
     /// The list, with a heading over the first thread of each group.

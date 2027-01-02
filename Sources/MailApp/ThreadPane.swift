@@ -25,7 +25,8 @@ final class ThreadPaneView: NSView {
         var review: ReviewItem?
         var scheduled: Draft?
         var followUp: FollowUp?
-        var due: LooseEnd?
+        var end: LooseEnd?
+        var company: CompanyPage?
         var snoozed: Bool
         var bin: Mailbox?
         var writingList: Bool
@@ -130,7 +131,7 @@ final class ThreadPaneView: NSView {
             marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset,
             language: model.language, reading: model.reading, views: chosenViews,
             writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages,
-            review: model.currentReview, scheduled: model.scheduled, followUp: model.currentFollowUp, due: model.currentDue, snoozed: model.mailbox == .snoozed,
+            review: model.currentReview, scheduled: model.scheduled, followUp: model.currentFollowUp, end: model.currentEnd, company: model.showsCompany ? model.companyPage : nil, snoozed: model.mailbox == .snoozed,
             bin: model.bin, writingList: model.listsWriting,
             icons: model.senderIcons, photos: model.photos, summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize,
             pictures: model.picturesReady, invitations: model.invitationsReady, quotes: openQuotes,
@@ -305,7 +306,7 @@ final class ThreadPaneView: NSView {
             if let review = state.review { column.add(reviewCard(review), gap: 16) }
             if let scheduled = state.scheduled { column.add(scheduledCard(scheduled), gap: 16) }
             if let wait = state.followUp, !state.writing { column.add(followUpCard(wait), gap: 16) }
-            if let end = state.due, let due = end.due, !state.writing { column.add(dueCard(due, key: end.key), gap: 16) }
+            if let end = state.end, !state.writing { column.add(endCard(end), gap: 16) }
             if let summary = state.summary { column.add(summaryCard(summary), gap: 16) }
             var gap: CGFloat = 20
             for item in state.items {
@@ -318,6 +319,8 @@ final class ThreadPaneView: NSView {
                 gap = 0
             }
             if !state.writing && !state.items.isEmpty { column.add(answerRow(hasDraft: state.hasDraft), gap: 4) }
+        } else if let page = state.company {
+            add(page, to: column)
         } else if let bundle = state.bundle {
             column.add(Paragraph.make(model.sender(bundle), size: 20, weight: .semibold))
             column.add(Paragraph.make(model.text.bundleCount(bundle.messageCount), size: 12, color: Theme.ink2), gap: 8)

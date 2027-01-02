@@ -218,6 +218,15 @@ enum Snapshot {
             DemoMail.looseEnds(model)
             model.go(to: .looseEnds)
         }, language: .pl),
+        Scenario(name: "loose-end-read") { model in
+            DemoMail.looseEnds(model)
+            model.go(to: .looseEnds)
+            model.open(ThreadKey("projekt", "le-client"), byUser: false)
+        },
+        Scenario(name: "company") { model in
+            DemoMail.looseEnds(model)
+            model.go(to: .company("borealis.example"))
+        },
         Scenario(name: "summary") { model in
             model.setKey(true)
             for var account in model.accounts {

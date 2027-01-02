@@ -53,7 +53,7 @@ public struct Composer: Equatable, Sendable {
 enum ReplyKind { case sender, all, forward }
 
 extension MailModel {
-    private var senderAccount: String? {
+    var senderAccount: String? {
         scope ?? accounts.first { $0.id == defaultSender }?.id ?? accounts.first?.id
     }
 

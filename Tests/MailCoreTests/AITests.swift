@@ -8,6 +8,8 @@ private let me = "me@acme.example"
 private final class FakeModel: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     var replies: [(status: Int, stop: String, answer: String)] = []
+    /// Given as it is, in place of a reply.
+    var text: String?
     var asked: [[String: Any]] = []
     var headers: [[String: String]] = []
 
@@ -16,7 +18,7 @@ private final class FakeModel: HTTPTransport, @unchecked Sendable {
             asked.append((try? JSONSerialization.jsonObject(with: request.body ?? Data())) as? [String: Any] ?? [:])
             headers.append(request.headers)
             let reply = replies.isEmpty ? (status: 200, stop: "end_turn", answer: "yes") : replies.removeFirst()
-            let text = String(decoding: try! JSONSerialization.data(withJSONObject: ["answer": reply.answer]), as: UTF8.self)
+            let text = self.text ?? String(decoding: try! JSONSerialization.data(withJSONObject: ["answer": reply.answer]), as: UTF8.self)
             let body: [String: Any] = [
                 "stop_reason": reply.stop, "content": [["type": "thinking", "thinking": ""], ["type": "text", "text": text]],
                 "usage": ["input_tokens": 1000, "output_tokens": 100],
@@ -228,5 +230,93 @@ struct AITests {
         _ = try await s.runner.run(me)
         try s.store.deleteRule("r")
         #expect(try s.store.threads(.review).isEmpty)
+    }
+}
+
+struct AIReadingTests {
+    private func setup(ai: Bool = true) throws -> Setup {
+        try Setup(ai: ai, rule: Rule(id: "r", name: "x", conditions: [Condition(.subject, "nigdy")], actions: [RuleAction(.archive)]))
+    }
+
+    private func answer(_ state: String, action: String = "", due: String = "", amount: String = "") -> String {
+        String(decoding: try! JSONSerialization.data(withJSONObject: ["state": state, "action": action, "due": due, "amount": amount]), as: UTF8.self)
+    }
+
+    private func day(_ ahead: Int) -> (Date, String) {
+        let date = Calendar.current.date(byAdding: .day, value: ahead, to: Calendar.current.startOfDay(for: Date()))!
+        let p = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return (date, String(format: "%04d-%02d-%02d", p.year!, p.month!, p.day!))
+    }
+
+    @Test func theModelFindsWhatTheWordsMiss() async throws {
+        let s = try setup(), (date, written) = day(9)
+        try await s.arrive("1", body: "Wracam do tematu, na koniec przyszłego tygodnia zamykamy budżet 4 500,00 zł.")
+        #expect(try s.store.looseEnds(now: Date()).isEmpty)
+        s.model.text = answer("owner_must_act", action: "Potwierdź budżet", due: written, amount: "4 500,00 zł")
+        #expect(try await s.runner.readNew(me, language: "Polski"))
+        let end = try #require(try s.store.looseEnds(now: Date()).first)
+        #expect(end.kind == .turn && end.action == "Potwierdź budżet" && end.due == DueDate(day: date, amount: "4 500,00 zł"))
+        // Read once and paid for once.
+        #expect(try await !s.runner.readNew(me, language: "Polski"))
+        #expect(s.model.asked.count == 1)
+        #expect(try s.store.aiSpent() > 0)
+    }
+
+    @Test func theModelAlsoTakesOffWhatIsNothing() async throws {
+        let s = try setup()
+        try await s.arrive("1", body: "Chcesz kupić leady?")
+        #expect(try s.store.looseEnds(now: Date()).count == 1)
+        s.model.text = answer("nothing")
+        _ = try await s.runner.readNew(me, language: "Polski")
+        #expect(try s.store.looseEnds(now: Date()).isEmpty)
+    }
+
+    @Test func whatCannotBeRightIsDropped() async throws {
+        let s = try setup()
+        try await s.arrive("1", body: "Proszę o przelew 100 zł.")
+        s.model.text = answer("owner_must_act", action: "Wejdź na https://zle.example", due: "2199-01-01", amount: "999 zł")
+        _ = try await s.runner.readNew(me, language: "Polski")
+        let end = try #require(try s.store.looseEnds(now: Date()).first)
+        #expect(end.action.isEmpty && end.due == nil)
+    }
+
+    @Test func aRefusalLeavesTheWordsToDecide() async throws {
+        let s = try setup()
+        try await s.arrive("1", body: "Czy to działa?")
+        s.model.replies = [(200, "refusal", "x")]
+        _ = try await s.runner.readNew(me, language: "Polski")
+        #expect(try s.store.looseEnds(now: Date()).map(\.kind) == [.turn])
+        #expect(try await !s.runner.readNew(me, language: "Polski"))
+    }
+
+    @Test func nothingLeavesAClosedAccountOrWithTheSwitchOff() async throws {
+        let closed = try setup(ai: false)
+        try await closed.arrive("1", body: "Czy to działa?")
+        _ = try await closed.runner.readNew(me, language: "Polski")
+        #expect(closed.model.asked.isEmpty)
+        let off = try setup()
+        var settings = try off.store.aiSettings()
+        settings.readsMail = false
+        try off.store.save(settings)
+        try await off.arrive("1", body: "Czy to działa?")
+        _ = try await off.runner.readNew(me, language: "Polski")
+        #expect(off.model.asked.isEmpty)
+    }
+
+    @Test func advertisingIsNotSent() async throws {
+        let s = try setup()
+        try s.store.save(me, Message(id: "p", threadID: "p", date: Date(), subject: "Rabat", labelIDs: ["INBOX", "CATEGORY_PROMOTIONS"],
+                                     participants: [.from: [Address(email: "news@sklep.example")]], bodyText: "Tylko dziś"))
+        #expect(try await !s.runner.readNew(me, language: "Polski"))
+        #expect(s.model.asked.isEmpty)
+    }
+
+    @Test func theLimitStopsReading() async throws {
+        let s = try setup()
+        var settings = try s.store.aiSettings()
+        settings.monthlyLimit = 0
+        try s.store.save(settings)
+        try await s.arrive("1", body: "Czy to działa?")
+        await #expect(throws: AIRunner.Stop.limit) { try await s.runner.readNew(me, language: "Polski") }
     }
 }

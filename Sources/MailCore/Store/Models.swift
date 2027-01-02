@@ -202,6 +202,8 @@ public enum Mailbox: Hashable, Sendable {
     case followUps
     /// What is not finished; the model lists it in groups.
     case looseEnds
+    /// Every thread with people of one company, by its domain.
+    case company(String)
     /// Messages waiting for their time to be sent.
     case scheduled
     case starred

@@ -25,7 +25,11 @@ H odłóż, ⌘⇧↩ wyślij później, S streść wątek, ⌘J napisz z AI.
 
 ## Do załatwienia
 
-Lista tego, co wisi, niezależnie od folderu: terminy z maili (polski, niemiecki, angielski, z kwotą), Twój ruch, brak odpowiedzi po 3 dniach roboczych i szkice starsze niż dzień. Liczy się lokalnie, bez AI. E archiwizuje i zamyka sprawę, D tylko zamyka; wraca, gdy w wątku przyjdzie coś nowego. Archiwizacja w skrzynce zamyka pytanie, ale termin zostaje. Dzień przed terminem i w jego dniu przychodzi powiadomienie, po 9:00. Data jest odczytana z tekstu maila, więc może być zła: sprawdź ją w treści.
+Lista tego, co wisi, niezależnie od folderu: terminy z maili (polski, niemiecki, angielski, z kwotą), Twój ruch, brak odpowiedzi po 3 dniach roboczych i szkice starsze niż dzień. Na koncie z włączonym AI nowe maile poza newsletterami czyta model (ten sam klucz i limit): mówi, co masz zrobić, do kiedy i za ile. Bez AI decydują słowa kluczowe, lokalnie. Wyłącznik: Ustawienia, AI. E archiwizuje i zamyka sprawę, D tylko zamyka; wraca, gdy w wątku przyjdzie coś nowego. Archiwizacja w skrzynce zamyka pytanie, ale termin zostaje. Dzień przed terminem i w jego dniu przychodzi powiadomienie, po 9:00. Data jest odczytana z tekstu maila, więc może być zła: sprawdź ją w treści.
+
+## Firmy
+
+Pasek pokazuje firmy, z którymi piszesz, od najnowszej. Strona firmy zbiera ludzi, pliki i wszystkie wątki ze wszystkich folderów. G otwiera firmę bieżącego wątku, prawy przycisk przypina ją albo ukrywa.
 
 ## Szukanie
 

@@ -24,6 +24,7 @@ extension MailModel {
         case .scheduled: return text.scheduledTitle
         case .followUps: return text.followUpsTitle
         case .looseEnds: return text.looseEndsTitle
+        case .company(let domain): return Company.name(domain)
         case .starred: return text.starredTitle
         case .allMail: return text.allMail
         case .spam: return text.spamTitle

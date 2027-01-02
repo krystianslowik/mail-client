@@ -238,6 +238,20 @@ public protocol Strings: Sendable {
     var remindButton: String { get }
     var followUpsTitle: String { get }
     var looseEndsTitle: String { get }
+    var readsMail: String { get }
+    var readsMailHint: String { get }
+    var companies: String { get }
+    var otherThreads: String { get }
+    var noCompany: String { get }
+    var companyOfThread: String { get }
+    var pin: String { get }
+    var unpin: String { get }
+    var hideCompany: String { get }
+    var peopleTitle: String { get }
+    var filesTitle: String { get }
+    var noFiles: String { get }
+    func allFrom(_ company: String) -> String
+    func companyHidden(_ company: String) -> String
     var nothingLoose: String { get }
     var finish: String { get }
     var dueSoon: String { get }

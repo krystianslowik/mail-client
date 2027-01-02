@@ -41,6 +41,10 @@ extension MailModel {
         return avatar(name: from.name.isEmpty ? from.email : from.name, email: from.email, account: accountID)
     }
 
+    public func avatar(_ person: Address) -> Avatar {
+        avatar(name: person.name.isEmpty ? person.email : person.name, email: person.email, account: "")
+    }
+
     private func avatar(name: String, email: String, account: String) -> Avatar {
         // With all accounts together the colour says whose mail it is; otherwise it tells senders apart.
         let mixed = scope == nil && accounts.count > 1

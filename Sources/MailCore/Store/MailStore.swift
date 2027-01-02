@@ -579,6 +579,8 @@ public final class MailStore: Sendable {
             // The model lists these from its drafts.
             case .scheduled, .looseEnds:
                 return []
+            case .company(let domain):
+                return try Self.summaries(db, Self.companyKeys(db, domain, accountID: accountID, limit: limit))
             case .review:
                 let keys = try Row.fetchAll(db, sql: """
                     SELECT DISTINCT t.account_id, t.thread_id, t.latest FROM ai_review r

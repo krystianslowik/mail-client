@@ -22,6 +22,9 @@ public struct SidebarRow: Equatable, Sendable {
         /// A split of the inbox; its symbol number.
         case split(Int)
         case rules, splits, review
+        case company
+        /// Shows the companies that were left out.
+        case moreCompanies
     }
     public var kind: Kind
     public var title: String

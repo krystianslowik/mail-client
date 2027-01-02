@@ -15,6 +15,10 @@ extension SettingsView {
         column.add(Paragraph.make(text.aiInRules, size: 12, weight: .semibold, color: Theme.ink2))
         if !accounts.isEmpty { column.add(group(accounts), gap: 8) }
         column.add(Paragraph.make(text.aiSends, size: 12, color: Theme.ink2), gap: 8)
+        let reads = Segmented.make([text.on, text.off], selected: settings.readsMail ? 0 : 1) { [model] index in
+            model.updateAI { $0.readsMail = index == 0 }
+        }
+        column.add(group([row(text.readsMail, sub: text.readsMailHint, control: reads)]), gap: 16)
 
         let key = Buttons.make(model.hasKey ? text.changeKey : text.addKey) { [model] in model.askKey() }
         let limit = field(settings.monthlyLimit.formatted(.number.grouping(.never)), placeholder: "20",

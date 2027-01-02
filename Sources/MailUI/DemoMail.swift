@@ -123,8 +123,23 @@ public enum DemoMail {
             "Odnowienie polisy", "Składka razem 1 120,00 zł, termin płatności \(day(24)).")
         add("client", "projekt", daysAgo: 0.3, from: ("Ewa Nowicka", "ewa@borealis.example"), to: "projekt@example.com",
             "Limit zapytań w sandboxie", "Cześć, dobijamy do limitu 100 zapytań na minutę. Da się go podnieść na czas testów?")
+        for (index, entry) in [("Ewa Nowicka", "ewa@borealis.example", "Wyniki testów obciążenia", "wyniki-testow.pdf"),
+                               ("Adam Reszka", "adam@borealis.example", "Schemat webhooków", "schemat-webhookow.pdf")].enumerated() {
+            let mine = "le-old\(index)", date = now.addingTimeInterval(-Double(5 + index * 6) * 86_400)
+            try? model.store.save("projekt", Message(
+                id: mine, threadID: mine, date: date, subject: entry.2, snippet: "W załączniku, zgodnie z rozmową.", labelIDs: [],
+                participants: [.from: [Address(name: entry.0, email: entry.1)], .to: [Address(email: "projekt@example.com")]],
+                bodyText: "W załączniku, zgodnie z rozmową.",
+                attachments: [Attachment(partID: "1", filename: entry.3, mimeType: "application/pdf", size: 184_320, attachmentID: "a")]))
+            try? model.store.save("projekt", Message(
+                id: mine + "r", threadID: mine, date: date.addingTimeInterval(3600), subject: entry.2, snippet: "Dzięki, mam.", labelIDs: ["SENT"],
+                participants: [.from: [Address(email: "projekt@example.com")], .to: [Address(name: entry.0, email: entry.1)]],
+                bodyText: "Dzięki, mam."))
+        }
         add("asked", "praca", daysAgo: 8, from: ("Alex Nowak", "praca@example.com"), to: "ewa@borealis.example",
             "Dostęp do logów", "Cześć Ewa, czy możesz podesłać logi z wtorku?", ["SENT"])
+        try? model.store.keep(AIReading(state: .ownerActs, action: "Podnieś limit zapytań na czas testów", due: "", amount: ""),
+                              ThreadKey("projekt", "le-client"), messageID: "le-client")
         add("draft", "praca", daysAgo: 12, from: ("Alex Nowak", "praca@example.com"), to: "jan@norwid.example",
             "Plan na luty", "Hej Jan, zebrałem trzy warianty:", ["DRAFT"])
         model.reload()

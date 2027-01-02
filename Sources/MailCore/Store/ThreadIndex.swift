@@ -62,6 +62,7 @@ enum ThreadIndex {
         // Earlier migrations flush too, before the table is there.
         let ends = try LooseEndIndex.isReady(db), now = Date()
         var starts: [String: Date] = [:]
+        let companies = try CompanyIndex.isReady(db)
         for (account, thread) in keys {
             try count.execute(arguments: [account, thread, -1])
             try removeLabels.execute(arguments: [account, thread])
@@ -70,6 +71,7 @@ enum ThreadIndex {
             try label.execute(arguments: [account, thread])
             try count.execute(arguments: [account, thread, 1])
             try sort(db, ThreadKey(account, thread), into: splits)
+            if companies { try CompanyIndex.update(db, ThreadKey(account, thread)) }
             if ends {
                 let start = try starts[account] ?? LooseEndIndex.start(db, account, now: now)
                 starts[account] = start

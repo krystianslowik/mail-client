@@ -22,6 +22,8 @@ public struct LooseEnd: Sendable, Equatable {
     /// When the message that made it came.
     public var since: Date
     public var due: DueDate?
+    /// What is to be done, in a few words, when a model has read the mail.
+    public var action = ""
 
     /// A day this near goes before everything else.
     static let soon = 7
@@ -58,6 +60,8 @@ enum LooseEndIndex {
     static let reach: TimeInterval = 120 * 86_400
 
     static func isReady(_ db: Database) throws -> Bool { try db.tableExists("loose_end") }
+    /// The migration that made the table fills it before the later column is there.
+    private static func hasAction(_ db: Database) throws -> Bool { try db.tableExists("loose_end_read") }
 
     /// Counted from the newest mail of the account, or from now when that is earlier.
     static func start(_ db: Database, _ accountID: String, now: Date) throws -> Date {
@@ -84,6 +88,10 @@ enum LooseEndIndex {
             INSERT INTO loose_end (account_id, thread_id, kind, since, due, amount) VALUES (?, ?, ?, ?, ?, ?)
             """).execute(arguments: [key.accountID, key.threadID, end.kind.rawValue, end.since.timeIntervalSince1970,
                                      end.due?.day.timeIntervalSince1970, end.due?.amount])
+        if !end.action.isEmpty, try hasAction(db) {
+            try db.cachedStatement(sql: "UPDATE loose_end SET action = ? WHERE account_id = ? AND thread_id = ?")
+                .execute(arguments: [end.action, key.accountID, key.threadID])
+        }
     }
 
     private static func judge(_ db: Database, _ key: ThreadKey, _ message: Message) throws -> LooseEnd? {
@@ -97,6 +105,19 @@ enum LooseEndIndex {
             try Int.fetchOne(db.cachedStatement(sql: sql), arguments: [key.accountID, key.threadID]) != nil
         }
         guard let from = message.participants[.from]?.first else { return nil }
+        // A model that has read it knows better than the words below.
+        if let read = try MailStore.reading(db, key.accountID, message.id), read.state != .unsure {
+            let due = read.day.map { DueDate(day: $0, amount: read.amount.isEmpty ? nil : read.amount) }
+            switch read.state {
+            case .ownerActs:
+                // A bill is a day to keep, so archiving it does not end it.
+                let machine = Bundling.isMachine(from: from.email, listUnsubscribe: message.listUnsubscribe,
+                                                 autoSubmitted: message.autoSubmitted, precedence: message.precedence)
+                return LooseEnd(key: key, kind: machine && due != nil ? .due : .turn, since: message.date, due: due, action: read.action)
+            case .ownerWaits: return LooseEnd(key: key, kind: .wait, since: message.date, action: read.action)
+            case .nothing, .unsure: return nil
+            }
+        }
         let text = message.bodyText.flatMap { $0.contains { !$0.isWhitespace } ? $0 : nil }
             ?? message.bodyHTML.map(HTMLText.plain) ?? message.snippet
         let own = Asking.own(text)
@@ -173,7 +194,8 @@ extension MailStore {
                     let silent = FollowUpDelay.workingDays(Self.patience).due(from: since, calendar: calendar) <= now
                     guard silent, (row["awaited"] as String?) == nil, since.timeIntervalSince1970 >= ago(45) else { return nil }
                 }
-                return LooseEnd(key: ThreadKey(row["account_id"], row["thread_id"]), kind: kind, since: since, due: due)
+                return LooseEnd(key: ThreadKey(row["account_id"], row["thread_id"]), kind: kind, since: since, due: due,
+                                action: closed == false ? "" : row["action"])
             }
         }
         let open = Set(found.map(\.key))

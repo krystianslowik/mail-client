@@ -3,13 +3,18 @@ import MailCore
 import MailUI
 
 extension ThreadPaneView {
-    /// The day a mail gives, over the mail itself: it is read by the app, so it can be checked below.
-    func dueCard(_ due: DueDate, key: ThreadKey) -> any Sizing {
-        let model = model, title = model.dueText(due)
-        let color = model.isPressing(key) ? Theme.danger : Theme.ink
+    /// What the mail asks for and by when, over the mail itself, where it can be checked.
+    func endCard(_ end: LooseEnd) -> any Sizing {
+        let model = model, due = end.due.map(model.dueText)
+        let pressing = model.isPressing(end.key) ? Theme.danger : Theme.ink
         let column = Column()
         column.insets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
-        column.add(Paragraph.make(title, size: 13, weight: .semibold, color: color))
+        if end.action.isEmpty {
+            column.add(Paragraph.make(due ?? "", size: 13, weight: .semibold, color: pressing))
+        } else {
+            column.add(Paragraph.make(end.action, size: 13, weight: .semibold))
+            if let due { column.add(Paragraph.make(due, size: 12, color: model.isPressing(end.key) ? Theme.danger : Theme.ink2), gap: 4) }
+        }
         column.add(Flow([Buttons.make(model.text.finish, kind: .quiet) { model.finish() }]), gap: 10)
         return Boxed(column)
     }

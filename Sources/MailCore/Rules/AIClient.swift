@@ -28,6 +28,8 @@ public struct AISettings: Codable, Sendable, Equatable {
     /// Said to the model with every draft it writes.
     public var writePrompt = ""
     public var skills: [AISkill] = []
+    /// New mail of accounts open to the model is read for the list of loose ends.
+    public var readsMail = true
     public init() {}
 
     public init(from decoder: Decoder) throws {
@@ -38,6 +40,7 @@ public struct AISettings: Codable, Sendable, Equatable {
         writeModel = try values.decodeIfPresent(String.self, forKey: .writeModel) ?? writeModel
         writeEffort = try values.decodeIfPresent(String.self, forKey: .writeEffort) ?? writeEffort
         writePrompt = try values.decodeIfPresent(String.self, forKey: .writePrompt) ?? writePrompt
+        readsMail = try values.decodeIfPresent(Bool.self, forKey: .readsMail) ?? readsMail
         skills = try values.decodeIfPresent([AISkill].self, forKey: .skills) ?? skills
     }
 }

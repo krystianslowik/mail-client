@@ -98,6 +98,9 @@ extension MailModel {
         middle += command(.labels, "tag", &b)
         middle += command(.star, targetsStarred ? "star.slash" : "star", &b)
         middle += command(.toggleRead, targetsUnread ? "envelope.open" : "envelope.badge", &b)
+        if let domain = targetCompany {
+            middle.append(b.item(text.allFrom(Company.name(domain)), "building.2", key: "G") { [weak self] in self?.openCompany() })
+        }
         b.menu.groups.append(middle)
         b.menu.groups.append(command(.spam, "exclamationmark.octagon", &b)
             + command(.trash, targetsBin == .trash ? "tray.and.arrow.down" : "trash", &b, danger: targetsBin != .trash))
@@ -124,6 +127,7 @@ extension MailModel {
     /// A right click on a folder or label of the sidebar.
     public func showMenu(sidebar row: SidebarRow) {
         closeMenu()
+        if case .company(let domain)? = row.target { return showMenu(company: domain) }
         guard case .named(let name)? = row.target, composer?.inline != false, overlay == nil else { return }
         var b = newMenu()
         let isFolder = names(.folder).contains { MailLabel.sameName($0, name) }
@@ -144,6 +148,23 @@ extension MailModel {
             b.item(text.ruleFor, "slider.horizontal.3") { [weak self] in
                 self?.newRule(filing: name, as: isFolder ? .folder : .label)
             },
+        ])
+        present(b)
+    }
+
+    private func showMenu(company domain: String) {
+        guard composer?.inline != false, overlay == nil else { return }
+        var b = newMenu()
+        b.menu.heading = Company.name(domain)
+        let pinned = companyChoice.pinned.contains(domain)
+        b.menu.groups.append([b.item(text.open, "arrow.right") { [weak self] in self?.go(to: .company(domain)) }])
+        b.menu.groups.append([
+            b.item(pinned ? text.unpin : text.pin, pinned ? "pin.slash" : "pin") { [weak self] in
+                self?.changeCompanies { choice in
+                    if pinned { choice.pinned.removeAll { $0 == domain } } else { choice.pinned.append(domain) }
+                }
+            },
+            b.item(text.hideCompany, "eye.slash") { [weak self] in self?.hideCompany(domain) },
         ])
         present(b)
     }

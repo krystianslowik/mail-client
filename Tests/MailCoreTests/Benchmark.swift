@@ -84,6 +84,29 @@ struct Benchmark {
         #expect(folded == 600)
         try time("list beside them") { _ = try store.threads(.inbox, limit: 650) }
         try store.save(BundleSettings())
+        // Every thread with one of 800 companies, a tenth of it recent.
+        start = Date()
+        try store.db.write { db in
+            for row in try Row.fetchAll(db, sql: "SELECT account_id, thread_id FROM thread") {
+                try CompanyIndex.update(db, ThreadKey(row["account_id"], row["thread_id"]))
+            }
+            try db.execute(sql: """
+                DELETE FROM thread_company;
+                INSERT INTO thread_company SELECT account_id, thread_id, 'c' || (CAST(substr(thread_id, 2) AS INT) % 800) || '.example',
+                  latest, 1, 1 FROM thread;
+                INSERT INTO loose_end SELECT account_id, thread_id, 'turn', latest, NULL, NULL FROM thread WHERE latest > 49000
+                  ON CONFLICT DO NOTHING;
+                """)
+        }
+        print("BENCH index of companies, whole mailbox \(Int(-start.timeIntervalSinceNow * 1000)) ms")
+        let end = Date(timeIntervalSince1970: 50_000)
+        try time("loose ends") { _ = try store.looseEnds(now: end) }
+        let ends = try store.looseEnds(now: end)
+        try time("companies, \(ends.count) open") {
+            _ = try store.companies(open: ends, now: end, since: Date(timeIntervalSince1970: 45_000))
+        }
+        try time("page of a company") { _ = try store.companyPage("c7.example") }
+        try time("list of a company") { _ = try store.threads(.company("c7.example")) }
         try time("list rare label") { _ = try store.threads(.named("Temat-40")) }
         try time("search, broad") { _ = try store.search("skrot") }
         try time("search, narrow") { _ = try store.search("49999") }

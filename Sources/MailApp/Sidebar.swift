@@ -10,6 +10,7 @@ final class SidebarView: NSView {
         var title: String
         var subtitle: String
         var mailboxes: [SidebarRow]
+        var companies: [SidebarRow]
         var tiles: [SidebarRow]
         var splits: [SidebarRow]
         var editors: [SidebarRow]
@@ -174,7 +175,7 @@ final class SidebarView: NSView {
 
     func update() {
         let next = Signature(rail: model.rail, title: model.sidebarTitle, subtitle: model.sidebarSubtitle,
-                             mailboxes: model.mailboxRows,
+                             mailboxes: model.mailboxRows, companies: model.companyRows,
                              tiles: model.splitTiles, splits: model.splitRows, editors: model.editorRows, sections: model.sidebarSections, notice: model.loginNotice,
                              language: model.language, settings: model.settings)
         guard next != signature else { return }
@@ -236,8 +237,15 @@ final class SidebarView: NSView {
         for (index, row) in (state.splits + state.mailboxes).enumerated() {
             column.add(dropView(row), gap: index == 0 ? (state.tiles.isEmpty ? 0 : pad) : gap)
         }
+        for (index, row) in state.companies.enumerated() {
+            if index == 0 {
+                column.add(heading(row.title, open: row.open) { [model] in model.toggleGroup(row) }, gap: pad)
+            } else {
+                column.add(view(row), gap: gap)
+            }
+        }
         for section in state.sections {
-            column.add(heading(section), gap: pad)
+            column.add(heading(section.title, open: section.open) { [model] in model.toggleSection(section.kind) }, gap: pad)
             for row in section.rows { column.add(dropView(row), gap: gap) }
         }
         scroller.relayout()
@@ -286,12 +294,12 @@ final class SidebarView: NSView {
         footViews.forEach(addSubview)
     }
 
-    private func heading(_ section: SidebarSection) -> Fixed {
-        Fixed.make(CGFloat(Grid.row), label: section.title, action: { [model] in model.toggleSection(section.kind) }) { bounds in
+    private func heading(_ title: String, open: Bool, toggle: @escaping () -> Void) -> Fixed {
+        Fixed.make(CGFloat(Grid.row), label: title, action: toggle) { bounds in
             let pad = CGFloat(Grid.padding)
-            Draw.text(section.title, in: NSRect(x: pad, y: 0, width: bounds.width - 40, height: bounds.height),
+            Draw.text(title, in: NSRect(x: pad, y: 0, width: bounds.width - 40, height: bounds.height),
                       font: Theme.font(12, .semibold), color: Theme.ink2)
-            Draw.symbol(section.open ? "chevron.down" : "chevron.right",
+            Draw.symbol(open ? "chevron.down" : "chevron.right",
                         in: NSRect(x: bounds.width - pad - 12, y: 0, width: 12, height: bounds.height), size: 9, color: Theme.ink2)
         }
     }
@@ -309,10 +317,10 @@ final class SidebarView: NSView {
                 NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: CGFloat(Grid.rowRadius),
                              yRadius: CGFloat(Grid.rowRadius)).stroke()
             }
-            let quiet = row.kind == .more
+            let quiet = row.kind == .more || row.kind == .moreCompanies
             var x = pad + (row.nested ? 16 + pad : 0)
             let icon = NSRect(x: x, y: (bounds.height - 16) / 2, width: 16, height: 16)
-            if row.nested {
+            if row.nested || row.kind == .company {
                 Draw.box(icon, radius: 5, fill: Theme.f1)
                 Draw.text(String(row.title.prefix(1)).uppercased(), in: icon, font: Theme.font(10, .bold),
                           color: Theme.ink, align: .center)
@@ -332,6 +340,7 @@ final class SidebarView: NSView {
             chevron.frame = NSRect(x: 0, y: 0, width: 32, height: CGFloat(Grid.row))
             view.addSubview(chevron)
         }
+        if row.kind == .company { view.onRightClick = { [model] in model.showMenu(sidebar: row) } }
         if case .named? = row.target {
             view.onRightClick = { [model] in model.showMenu(sidebar: row) }
         }
@@ -351,7 +360,8 @@ final class SidebarView: NSView {
         case .folder: "folder"
         case .label: "tag"
         case .group: row.open ? "chevron.down" : "chevron.right"
-        case .more: "ellipsis"
+        case .more, .moreCompanies: "ellipsis"
+        case .company: "building.2"
         case .split(let symbol): EditorView.symbol(symbol)
         case .rules: "slider.horizontal.3"
         case .review: "questionmark.circle"

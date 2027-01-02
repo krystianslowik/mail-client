@@ -177,6 +177,10 @@ public final class MailModel {
     /// Loose ends, by thread, and those the last action closed.
     var ends: [ThreadKey: LooseEnd] = [:]
     var lastClosed: [ClosedEnd] = []
+    var companies: [Company] = []
+    var companyChoice = CompanyChoice()
+    public internal(set) var companyPage: CompanyPage?
+    var showsAllCompanies = false
     /// What stands over a thread that begins a group of the list.
     public internal(set) var headings: [ThreadKey: String] = [:]
     /// The rule a dry run is waiting on the model for.
@@ -372,6 +376,7 @@ public final class MailModel {
             ends = Dictionary(try store.looseEnds(accountID: scope, now: now()).map { ($0.key, $0) },
                               uniquingKeysWith: { first, _ in first })
             headings = [:]
+            try loadCompanies()
             workerAddress = try store.workerAddress()
             let book = try store.snippetBook()
             (snippets, myName) = (book.snippets, book.myName)
@@ -385,6 +390,9 @@ public final class MailModel {
                     threads = try store.search(search, accountID: scope, limit: limit, allowBins: true)
                 }
                 try addRemoteHits(search)
+            } else if let company {
+                bundles = [:]
+                try listCompany(company)
             } else if mailbox == .looseEnds {
                 bundles = [:]
                 try listLooseEnds()
@@ -415,6 +423,9 @@ public final class MailModel {
             if let cursor, !threads.contains(where: { $0.key == cursor }), let header = bundleOf(cursor) {
                 // Folded into a bundle since: the cursor stays with it.
                 setCursor(header)
+            } else if cursor == nil && company != nil {
+                // The page of the company, until a thread is chosen.
+                try loadMessages()
             } else if !threads.contains(where: { $0.key == cursor }) {
                 setCursor(threads.isEmpty ? nil : threads[min(index, threads.count - 1)].key)
             } else {
@@ -574,7 +585,8 @@ public final class MailModel {
 
     public func move(_ delta: Int) {
         guard !threads.isEmpty else { return }
-        let index = threads.firstIndex { $0.key == cursor } ?? 0
+        // From the page of a company the first step is onto the first thread.
+        let index = threads.firstIndex { $0.key == cursor } ?? (showsCompany ? -1 : 0)
         let next = min(max(index + delta, 0), threads.count - 1)
         setCursor(threads[next].key)
         keptUnread.remove(threads[next].key)
@@ -659,6 +671,7 @@ public final class MailModel {
         switch row.kind {
         case .group: if let target = row.target { go(to: target) } else { toggleGroup(row) }
         case .more: toggleMore()
+        case .moreCompanies: toggleMoreCompanies()
         case .rules: showRules()
         case .splits: showSplits()
         case .review: go(to: .review)
@@ -725,6 +738,7 @@ public final class MailModel {
 
     public func back() {
         if composer?.inline == true { closeComposer() }
+        if company != nil { setCursor(nil) }
         threadInFront = false
         onChange()
     }
@@ -1313,6 +1327,12 @@ public final class MailModel {
                                                     (text.snoozedTitle, .snoozed), (text.scheduledTitle, .scheduled),
                                                     (text.followUpsTitle, .followUps)]
             + (names(.folder) + names(.label)).map { ($0, .named($0)) }
+        if let domain = targetCompany {
+            list.insert((OverlayRow(title: text.allFrom(Company.name(domain)), shortcut: "G"), { self.openCompany() }), at: 4)
+        }
+        for company in companies.prefix(30) {
+            list.append((OverlayRow(title: text.goTo(Company.name(company.domain))), { self.go(to: .company(company.domain)) }))
+        }
         for (title, box) in boxes {
             list.append((OverlayRow(title: text.goTo(title)), { self.go(to: box) }))
         }
@@ -1552,6 +1572,7 @@ public final class MailModel {
         case .character("l"): show(.labels)
         case .character("x"): toggleMark()
         case .character("b"): bundleSender()
+        case .character("g"): openCompany()
         case .character("o"): expandAll()
         case .character("z"): undo()
         case .character("/"): startSearch()
@@ -1576,7 +1597,7 @@ public final class MailModel {
         else if settings != nil { closeSettings() }
         else if !marked.isEmpty { clearMarks() }
         else if search != nil { closeSearch() }
-        else if threadInFront { back() }
+        else if threadInFront || company != nil && cursor != nil { back() }
         else if toast != nil { dismissToast() }
     }
 

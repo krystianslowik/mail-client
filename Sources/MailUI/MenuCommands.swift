@@ -52,6 +52,7 @@ extension MailModel {
         case .scheduled: text.scheduledTitle
         case .followUps: text.followUpsTitle
         case .looseEnds: text.looseEndsTitle
+        case .company(let domain): Company.name(domain)
         case .named(let name): name
         case .split(let id): splitName(id)
         case .review: text.reviewTitle
@@ -159,7 +160,7 @@ extension MailModel {
     public var shortcutRows: [OverlayRow] {
         [(text.nextThread, "J  ↓"), (text.previousThread, "K  ↑"), (text.openThread, "↩"), (text.back, "Esc"),
          (text.expandThread, "O"), (text.mark, "X"),
-         (text.expandBundle, "␣  →  ←"), (text.bundleSender, "B"), (text.archive, "E"), (text.finish, "D"), (text.snooze, "H"),
+         (text.expandBundle, "␣  →  ←"), (text.bundleSender, "B"), (text.companyOfThread, "G"), (text.archive, "E"), (text.finish, "D"), (text.snooze, "H"),
          (text.remindMe, "W"),
          (text.moveToFolder, "V"), (text.labels, "L"),
          (text.trashAction, "#  ⌫"), (text.reportSpam, "!"), (text.star, "*"), (text.readToggle, "U"),
