@@ -3,7 +3,7 @@ import MailCore
 
 /// What the menu bar offers beyond the standard items. A new action is one case here.
 public enum MenuCommand: Equatable, Sendable {
-    case newMessage, reply, replyAll, forward, archive, snooze, labels, moveToFolder, followUp
+    case newMessage, reply, replyAll, forward, archive, finish, snooze, labels, moveToFolder, followUp
     case trash, spam, star, toggleRead
     case sidebar, search, shortcuts
     case reading(ReadingMode)
@@ -26,6 +26,7 @@ extension MailModel {
         case .replyAll: text.replyAll
         case .forward: text.forward
         case .archive: text.archive
+        case .finish: text.finish
         case .snooze: text.snooze + "…"
         case .followUp: text.remindMe
         case .labels: text.labels + "…"
@@ -50,6 +51,7 @@ extension MailModel {
         case .snoozed: text.snoozedTitle
         case .scheduled: text.scheduledTitle
         case .followUps: text.followUpsTitle
+        case .looseEnds: text.looseEndsTitle
         case .named(let name): name
         case .split(let id): splitName(id)
         case .review: text.reviewTitle
@@ -68,6 +70,7 @@ extension MailModel {
         case .replyAll: "A"
         case .forward: "F"
         case .archive: "E"
+        case .finish: "D"
         case .snooze: "H"
         case .followUp: "W"
         case .labels: "L"
@@ -91,6 +94,7 @@ extension MailModel {
         case .reply, .replyAll, .forward:
             mail && current != nil && marked.isEmpty && messages.contains { !$0.labelIDs.contains("DRAFT") }
         case .archive: mail && !targets.isEmpty && targetsCan(.archive)
+        case .finish: mail && canFinish
         case .labels, .moveToFolder: mail && !targets.isEmpty && bin == nil
         case .trash, .toggleRead: mail && !targets.isEmpty && !listsWriting
         case .spam: mail && !targets.isEmpty && !listsWriting && !onBundle && targetsBin != .trash && targetsCan(.spam)
@@ -124,6 +128,7 @@ extension MailModel {
         case .replyAll: replyAll()
         case .forward: forward()
         case .archive: archive()
+        case .finish: finish()
         case .snooze: showSnooze()
         case .followUp: showFollowUp()
         case .labels: show(.labels)
@@ -154,7 +159,7 @@ extension MailModel {
     public var shortcutRows: [OverlayRow] {
         [(text.nextThread, "J  ↓"), (text.previousThread, "K  ↑"), (text.openThread, "↩"), (text.back, "Esc"),
          (text.expandThread, "O"), (text.mark, "X"),
-         (text.expandBundle, "␣  →  ←"), (text.bundleSender, "B"), (text.archive, "E"), (text.snooze, "H"),
+         (text.expandBundle, "␣  →  ←"), (text.bundleSender, "B"), (text.archive, "E"), (text.finish, "D"), (text.snooze, "H"),
          (text.remindMe, "W"),
          (text.moveToFolder, "V"), (text.labels, "L"),
          (text.trashAction, "#  ⌫"), (text.reportSpam, "!"), (text.star, "*"), (text.readToggle, "U"),

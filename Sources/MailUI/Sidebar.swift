@@ -84,7 +84,7 @@ extension MailModel {
     }
 
     public var mailboxRows: [SidebarRow] {
-        let boxes = [(text.inbox, Mailbox.inbox, unreadInbox), (text.starredTitle, .starred, 0),
+        let boxes = [(text.inbox, Mailbox.inbox, unreadInbox), (text.looseEndsTitle, .looseEnds, looseEndCount), (text.starredTitle, .starred, 0),
                      (text.drafts, .drafts, 0), (text.sent, .sent, 0), (text.allMail, .allMail, 0),
                      (text.spamTitle, .spam, 0), (text.trashTitle, .trash, 0)]
         // Splits take the place of the one inbox.

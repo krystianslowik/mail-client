@@ -100,6 +100,36 @@ public enum DemoMail {
         return store
     }
 
+    /// Bills, a question left and a draft begun, for the list of loose ends.
+    @MainActor
+    public static func looseEnds(_ model: MailModel) {
+        let now = model.now(), calendar = Calendar.current
+        func day(_ ahead: Int) -> String {
+            let parts = calendar.dateComponents([.day, .month, .year], from: calendar.date(byAdding: .day, value: ahead, to: now)!)
+            return String(format: "%d.%02d.%d", parts.day!, parts.month!, parts.year!)
+        }
+        func add(_ id: String, _ account: String, daysAgo: Double, from: (String, String), to: String, _ subject: String,
+                 _ body: String, _ labels: Set<String> = ["INBOX"]) {
+            try? model.store.save(account, Message(
+                id: "le-\(id)", threadID: "le-\(id)", date: now.addingTimeInterval(-daysAgo * 86_400), subject: subject,
+                snippet: String(body.prefix(90)), labelIDs: labels,
+                participants: [.from: [Address(name: from.0, email: from.1)], .to: [Address(email: to)]], bodyText: body))
+        }
+        add("bill", "prywatne", daysAgo: 4, from: ("Energia Przykładowa", "noreply@energia.example"), to: "prywatne@example.com",
+            "Faktura za grudzień", "Kwota do zapłaty: 249,00 zł. Termin płatności: \(day(1)).")
+        add("late", "praca", daysAgo: 9, from: ("Biuro Rachunkowe", "biuro@rachunki.example"), to: "praca@example.com",
+            "Dokumenty za czwarty kwartał", "Prosimy o komplet dokumentów najpóźniej do \(day(0)).")
+        add("insurance", "prywatne", daysAgo: 6, from: ("Polisa Przykładowa", "noreply@polisa.example"), to: "prywatne@example.com",
+            "Odnowienie polisy", "Składka razem 1 120,00 zł, termin płatności \(day(24)).")
+        add("client", "projekt", daysAgo: 0.3, from: ("Ewa Nowicka", "ewa@borealis.example"), to: "projekt@example.com",
+            "Limit zapytań w sandboxie", "Cześć, dobijamy do limitu 100 zapytań na minutę. Da się go podnieść na czas testów?")
+        add("asked", "praca", daysAgo: 8, from: ("Alex Nowak", "praca@example.com"), to: "ewa@borealis.example",
+            "Dostęp do logów", "Cześć Ewa, czy możesz podesłać logi z wtorku?", ["SENT"])
+        add("draft", "praca", daysAgo: 12, from: ("Alex Nowak", "praca@example.com"), to: "jan@norwid.example",
+            "Plan na luty", "Hej Jan, zebrałem trzy warianty:", ["DRAFT"])
+        model.reload()
+    }
+
     /// Mail with formatting of its own but no background, so it takes the app's colours.
     static let writtenHTML = """
         <div>

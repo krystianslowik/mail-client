@@ -237,6 +237,19 @@ public protocol Strings: Sendable {
     var remindMe: String { get }
     var remindButton: String { get }
     var followUpsTitle: String { get }
+    var looseEndsTitle: String { get }
+    var nothingLoose: String { get }
+    var finish: String { get }
+    var dueSoon: String { get }
+    var yourTurn: String { get }
+    var noAnswer: String { get }
+    var dueLater: String { get }
+    var dueToday: String { get }
+    var dueTomorrow: String { get }
+    func dueOn(_ day: String) -> String
+    func overdue(_ day: String) -> String
+    func staysOpen(_ due: String) -> String
+    func finished(_ count: Int) -> String
     var noReplyYet: String { get }
     var stopWaiting: String { get }
     var stoppedWaiting: String { get }

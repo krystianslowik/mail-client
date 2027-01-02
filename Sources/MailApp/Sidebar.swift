@@ -342,6 +342,7 @@ final class SidebarView: NSView {
         switch row.kind {
         case .mailbox(.inbox): "tray"
         case .mailbox(.drafts): "pencil"
+        case .mailbox(.looseEnds): "circle.dashed"
         case .mailbox(.starred): "star"
         case .mailbox(.allMail): "tray.2"
         case .mailbox(.spam): "exclamationmark.octagon"

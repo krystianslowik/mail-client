@@ -210,6 +210,14 @@ enum Snapshot {
             model.reload()
             model.go(to: .followUps)
         }, language: .pl),
+        Scenario(name: "loose-ends") { model in
+            DemoMail.looseEnds(model)
+            model.go(to: .looseEnds)
+        },
+        Scenario(name: "pl-loose-ends-dark", dark: true, setup: { model in
+            DemoMail.looseEnds(model)
+            model.go(to: .looseEnds)
+        }, language: .pl),
         Scenario(name: "summary") { model in
             model.setKey(true)
             for var account in model.accounts {

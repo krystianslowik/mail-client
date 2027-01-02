@@ -422,6 +422,55 @@ enum Schema {
             CREATE INDEX follow_up_thread ON follow_up(account_id, thread_id);
             """)
         }
+        // "Loose ends": what is not finished. Derived from the mail, except what the owner closed.
+        migrator.registerMigration("v13") { db in
+            try db.execute(sql: """
+            CREATE TABLE loose_end (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              thread_id TEXT NOT NULL,
+              kind TEXT NOT NULL,
+              since REAL NOT NULL,
+              due REAL,
+              amount TEXT,
+              PRIMARY KEY (account_id, thread_id)
+            ) WITHOUT ROWID;
+            -- Closed until a message newer than `latest`. whole = 0: a day to keep stays open.
+            CREATE TABLE loose_end_closed (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              thread_id TEXT NOT NULL,
+              latest REAL NOT NULL,
+              whole INTEGER NOT NULL,
+              PRIMARY KEY (account_id, thread_id)
+            ) WITHOUT ROWID;
+            CREATE TABLE due_told (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              thread_id TEXT NOT NULL,
+              due REAL NOT NULL,
+              PRIMARY KEY (account_id, thread_id, due)
+            ) WITHOUT ROWID;
+            -- Addresses the owner has sent from: an account may have several.
+            CREATE TABLE own_address (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              email TEXT NOT NULL,
+              PRIMARY KEY (account_id, email)
+            ) WITHOUT ROWID;
+            CREATE INDEX own_address_email ON own_address(email);
+            INSERT OR IGNORE INTO own_address
+              SELECT l.account_id, p.email FROM message_label l CROSS JOIN participant p
+                ON p.account_id = l.account_id AND p.message_id = l.message_id AND p.role = 'from'
+              WHERE l.label_id = 'SENT' AND p.email <> '';
+            -- A body that comes later may say more than the first words did.
+            CREATE TRIGGER dirty_message_body AFTER UPDATE OF body_text, body_html ON message
+              WHEN old.body_text IS NOT new.body_text OR old.body_html IS NOT new.body_html BEGIN
+              INSERT INTO thread_dirty SELECT new.account_id, new.thread_id
+                WHERE NOT EXISTS (SELECT 1 FROM thread_dirty WHERE account_id = new.account_id AND thread_id = new.thread_id);
+            END;
+            INSERT INTO thread_dirty SELECT account_id, thread_id FROM thread t
+              WHERE latest > CAST(strftime('%s', 'now') AS REAL) - 120 * 86400
+                AND NOT EXISTS (SELECT 1 FROM thread_dirty d WHERE d.account_id = t.account_id AND d.thread_id = t.thread_id);
+            """)
+            try ThreadIndex.flush(db)
+        }
         return migrator
     }
 }

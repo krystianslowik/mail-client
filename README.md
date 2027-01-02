@@ -10,7 +10,7 @@ Interfejs jest po angielsku. Język i sposób otwierania maili zmienia się w �
 
 ## Skróty
 
-J/K lub strzałki, Enter, E archiwizuj, # lub ⌫ do kosza, ! spam, * gwiazdka, U przeczytane/nieprzeczytane, V folder, L etykiety, X zaznacz (też ⌘klik), ⌘A wszystkie na liście, O rozwiń wątek, Z cofnij, / szukaj, ⌘K polecenia, [ pasek boczny, ⌘R odśwież, ⌘, ustawienia, ? ściąga ze skrótami, Esc.
+J/K lub strzałki, Enter, E archiwizuj, D załatwione, # lub ⌫ do kosza, ! spam, * gwiazdka, U przeczytane/nieprzeczytane, V folder, L etykiety, X zaznacz (też ⌘klik), ⌘A wszystkie na liście, O rozwiń wątek, Z cofnij, / szukaj, ⌘K polecenia, [ pasek boczny, ⌘R odśwież, ⌘, ustawienia, ? ściąga ze skrótami, Esc.
 
 Zamknięcie okna nie kończy aplikacji: synchronizacja, odkładanie i wysyłka później działają dalej. Okno wraca po kliknięciu w Docku albo przez menu Okno (⌘0).
 
@@ -22,6 +22,10 @@ Adresy podpowiadają się z poczty na tym Macu (najpierw ci, do których pisałe
 
 Etykietę zmieniasz w folder prawym klikiem na pasku bocznym.
 H odłóż, ⌘⇧↩ wyślij później, S streść wątek, ⌘J napisz z AI.
+
+## Do załatwienia
+
+Lista tego, co wisi, niezależnie od folderu: terminy z maili (polski, niemiecki, angielski, z kwotą), Twój ruch, brak odpowiedzi po 3 dniach roboczych i szkice starsze niż dzień. Liczy się lokalnie, bez AI. E archiwizuje i zamyka sprawę, D tylko zamyka; wraca, gdy w wątku przyjdzie coś nowego. Archiwizacja w skrzynce zamyka pytanie, ale termin zostaje. Dzień przed terminem i w jego dniu przychodzi powiadomienie, po 9:00. Data jest odczytana z tekstu maila, więc może być zła: sprawdź ją w treści.
 
 ## Szukanie
 

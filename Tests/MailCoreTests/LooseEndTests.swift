@@ -1,0 +1,180 @@
+import Foundation
+import Testing
+@testable import MailCore
+
+struct DueDateTests {
+    private let calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Europe/Warsaw")!; return c }()
+    private func day(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0) -> Date { calendar.date(from: DateComponents(year: y, month: m, day: d, hour: h))! }
+
+    /// Sent on Saturday, 2 January 2027.
+    private func find(_ text: String, person: Bool = false) -> DueDate? {
+        DueDate.find(in: text, sent: day(2027, 1, 2, 12), person: person, calendar: calendar)
+    }
+
+    @Test(arguments: [
+        "Termin płatności: 14.01.2027", "Termin płatności\n14.01.2027", "Prosimy o wpłatę do 14 stycznia 2027 r.",
+        "Zapłać do 14.01", "płatne najpóźniej do dnia 2027-01-14", "Zahlungsziel: 14. Januar 2027",
+        "Der Betrag ist fällig am 14.01.2027.", "Bitte überweisen Sie den Betrag bis zum 14.01.2027",
+        "Payment due date: January 14, 2027", "This invoice is due on 14 Jan 2027", "Due: 01/14/2027",
+        "termin płatności upływa 14.01.27", "Informujemy, że dnia 14.01.2027 upłynie termin zapłaty należności",
+        "Termin płatności 12 dni", "zahlbar innerhalb von 12 Tagen", "payment within 12 days",
+        "kwota faktury: 97,40 zł termin płatności 14.01.2027 r. Zobacz",
+    ])
+    func aDeadlineIsReadInThreeLanguages(_ text: String) { #expect(find(text)?.day == day(2027, 1, 14)) }
+
+    @Test func aPersonMaySayItShorter() {
+        #expect(find("Potrzebuję odpowiedzi do piątku.", person: true)?.day == day(2027, 1, 8))
+        #expect(find("Can you send it by tomorrow?", person: true)?.day == day(2027, 1, 3))
+        #expect(find("Bis Freitag bitte", person: true)?.day == day(2027, 1, 8))
+        #expect(find("Potrzebuję odpowiedzi do piątku.") == nil)
+    }
+
+    @Test func whatIsNoDeadlineIsLeftAlone() {
+        for text in ["Promocja do -50%", "Rabat do 14.50 zł", "Faktura z 02.01.2027", "Version 1.2 by 3.4 people",
+                     "due to 10 changes", "Due: 05/04/2027", "Termin płatności 31.02.2027", "deadline 12.05.1990",
+                     "Oferta ważna do 14 stycznia"] {
+            #expect(find(text) == nil, "\(text)")
+        }
+    }
+
+    @Test func aReminderOfAnOldBillGivesItsDay() {
+        #expect(find("Termin płatności 20.12 minął")?.day == day(2026, 12, 20))
+    }
+
+    @Test func theAmountComesAlong() {
+        #expect(find("Kwota do zapłaty: 1 249,00 zł\nTermin płatności: 14.01.2027")?.amount == "1 249,00 zł")
+        #expect(find("Amount due: $49.00. Due date: January 14, 2027")?.amount == "$49.00")
+        #expect(find("Rechnungsbetrag 99,90 EUR, fällig am 14.01.2027")?.amount == "99,90 €")
+        #expect(find("Termin płatności: 14.01.2027")?.amount == nil)
+    }
+}
+
+struct LooseEndTests {
+    private let now = Date()
+    private let store: MailStore
+
+    init() throws {
+        store = try MailStore()
+        try store.addAccount(id: "a", email: "ja@firma.example")
+    }
+
+    private func add(_ thread: String, _ id: String, days: Double, from: String = "ola@klient.example", to: [String] = ["ja@firma.example"],
+                     cc: [String] = [], _ body: String?, labels: Set<String> = ["INBOX"], unsubscribe: String = "") throws {
+        try store.save("a", Message(id: id, threadID: thread, date: now.addingTimeInterval(-days * 86_400), subject: "Temat",
+                                    snippet: body ?? "", labelIDs: labels,
+                                    participants: [.from: [Address(email: from)], .to: to.map { Address(email: $0) },
+                                                   .cc: cc.map { Address(email: $0) }],
+                                    listUnsubscribe: unsubscribe, bodyText: body))
+    }
+
+    private func open(_ at: Date? = nil) throws -> [LooseEnd] { try store.looseEnds(now: at ?? now) }
+
+    @Test func aQuestionWaitsUntilItIsAnswered() throws {
+        try add("t", "1", days: 2, "Czy pasuje?")
+        #expect(try open().map(\.kind) == [.turn])
+        try add("t", "2", days: 1, from: "ja@firma.example", to: ["ola@klient.example"], "Tak, pasuje.", labels: ["SENT"])
+        #expect(try open().isEmpty)
+    }
+
+    @Test func thanksCloseAThreadAndOtherWordsDoNot() throws {
+        try add("t", "1", days: 3, from: "ja@firma.example", to: ["ola@klient.example"], "Wysyłam.", labels: ["SENT"])
+        try add("t", "2", days: 2, "Dziękuję!")
+        #expect(try open().isEmpty)
+        try add("t", "3", days: 1, "W załączeniu projekt umowy z naszymi zmianami do punktu drugiego.")
+        #expect(try open().map(\.kind) == [.turn])
+    }
+
+    @Test func machinesAndCopiesAskNothing() throws {
+        try add("a", "1", days: 1, from: "noreply@sklep.example", "Masz pytania?")
+        try add("b", "2", days: 1, "Wielka wyprzedaż! Gotowi?", unsubscribe: "<https://x.example>")
+        try add("c", "3", days: 1, to: ["jan@firma.example"], cc: ["ja@firma.example"], "Janie, zrobisz to?")
+        #expect(try open().isEmpty)
+    }
+
+    @Test func aBillOfAMachineKeepsItsDay() throws {
+        let day = Calendar.current.date(byAdding: .day, value: 20, to: Calendar.current.startOfDay(for: now))!
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: day)
+        try add("t", "1", days: 1, from: "noreply@prad.example", "Kwota do zapłaty: 120,00 zł. Termin płatności: \(parts.day!).\(parts.month! < 10 ? "0" : "")\(parts.month!).\(parts.year!)")
+        let end = try #require(try open().first)
+        #expect(end.kind == .due && end.due == DueDate(day: day, amount: "120,00 zł") && end.group(now: now) == .later)
+        #expect(try open(day.addingTimeInterval(-3 * 86_400)).first?.group(now: day.addingTimeInterval(-3 * 86_400)) == .soon)
+        // Archiving is not paying.
+        try store.closeLooseEnds([end.key], keepingDays: true)
+        #expect(try open().count == 1)
+        let closed = try store.closeLooseEnds([end.key])
+        #expect(try open().isEmpty)
+        try store.reopenLooseEnds(closed)
+        #expect(try open().count == 1)
+        // Announced the day before, once.
+        let eve = Calendar.current.date(bySettingHour: 10, minute: 0, second: 0, of: day.addingTimeInterval(-43_200))!
+        #expect(try store.takeDueReminders(now: eve).count == 1)
+        #expect(try store.takeDueReminders(now: eve).isEmpty)
+    }
+
+    @Test func aDemandForMoneyIsSeenEvenAmongPromotions() throws {
+        func bill(_ id: String, _ subject: String, _ body: String) throws {
+            try store.save("a", Message(id: id, threadID: id, date: now.addingTimeInterval(-86_400), subject: subject,
+                                        labelIDs: ["INBOX", "CATEGORY_PROMOTIONS"],
+                                        participants: [.from: [Address(email: "kontakt@szkola.example")], .to: [Address(email: "ja@firma.example")]],
+                                        bodyText: body))
+        }
+        try bill("1", "Ostateczne wezwanie do zapłaty", "Zaległość razem 310,00 zł")
+        try bill("2", "Ostatni dzwonek", "Deadline: jutro. Gotowi?")
+        #expect(try open().map(\.key.threadID) == ["1"])
+        #expect(try open().first?.due?.amount == "310,00 zł")
+    }
+
+    @Test func aMachineThatAsksForSomethingByADayIsHeard() throws {
+        let day = Calendar.current.date(byAdding: .day, value: 30, to: Calendar.current.startOfDay(for: now))!
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: day)
+        let month = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][parts.month! - 1]
+        try store.save("a", Message(id: "1", threadID: "1", date: now.addingTimeInterval(-60),
+                                    subject: "Action required: move to the new API by \(month) \(parts.day!), \(parts.year!)", labelIDs: ["INBOX"],
+                                    participants: [.from: [Address(email: "noreply@api.example")], .to: [Address(email: "ja@firma.example")]], bodyText: "Dear developer"))
+        #expect(try open().first?.due?.day == day)
+    }
+
+    @Test func silenceShowsAfterAFewWorkingDays() throws {
+        try add("t", "1", days: 0, from: "ja@firma.example", to: ["ola@klient.example"], "Czy możemy przesunąć termin?", labels: ["SENT"])
+        #expect(try open().isEmpty)
+        #expect(try open(now.addingTimeInterval(8 * 86_400)).map(\.kind) == [.wait])
+        try store.setFollowUp(ThreadKey("a", "t"), .workingDays(5), now: now)
+        #expect(try open(now.addingTimeInterval(8 * 86_400)).isEmpty)
+    }
+
+    @Test func closedStaysClosedUntilSomethingNewComes() throws {
+        try add("t", "1", days: 3, "Czy pasuje?")
+        try store.closeLooseEnds([ThreadKey("a", "t")])
+        #expect(try open().isEmpty)
+        try add("t", "2", days: 1, "Halo, jest tam kto?")
+        #expect(try open().count == 1)
+    }
+
+    @Test func snoozeHidesAndTrashEnds() throws {
+        try add("t", "1", days: 1, "Czy pasuje?")
+        _ = try store.snooze([ThreadKey("a", "t")], until: now.addingTimeInterval(86_400))
+        #expect(try open().isEmpty)
+        try store.unsnooze([ThreadKey("a", "t")])
+        #expect(try open().count == 1)
+        _ = try MailActions(store: store).trash([ThreadKey("a", "t")])
+        #expect(try open().isEmpty)
+    }
+
+    @Test func aSecondAddressOfTheOwnerIsTheOwner() throws {
+        try add("x", "0", days: 9, from: "ja@alias.example", to: ["ktos@klient.example"], "Hej", labels: ["SENT"])
+        try add("t", "1", days: 1, from: "ja@alias.example", "Zapisać to?")
+        #expect(try open().filter { $0.key.threadID == "t" }.isEmpty)
+    }
+
+    @Test func aBodyThatComesLaterIsRead() throws {
+        try add("t", "1", days: 1, nil)
+        #expect(try open().isEmpty)
+        try add("t", "1", days: 1, "Czy pasuje?")
+        #expect(try open().count == 1)
+    }
+
+    @Test func aDraftLeftForADayIsOpen() throws {
+        try add("d", "1", days: 3, from: "ja@firma.example", to: ["ola@klient.example"], "Hej Ola", labels: ["DRAFT"])
+        #expect(try open().map(\.kind) == [.draft])
+    }
+}

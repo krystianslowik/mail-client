@@ -1,5 +1,4 @@
 import Foundation
-import MailCore
 
 /// Finds the history quoted under a mail, for showing only. Only a quote with nothing after it is
 /// cut: answers written between or under quoted lines stay. Nil means there is nothing to hide.

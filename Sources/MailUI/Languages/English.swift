@@ -237,6 +237,19 @@ struct English: Strings {
     let remindMe = "Remind if no reply"
     let remindButton = "Remind me"
     let followUpsTitle = "Waiting"
+    let looseEndsTitle = "Loose ends"
+    let nothingLoose = "Nothing left open."
+    let finish = "Done with it"
+    let dueSoon = "Due soon"
+    let yourTurn = "Your turn"
+    let noAnswer = "No answer"
+    let dueLater = "Later"
+    let dueToday = "Due today"
+    let dueTomorrow = "Due tomorrow"
+    func dueOn(_ day: String) -> String { "Due \(day)" }
+    func overdue(_ day: String) -> String { "Overdue since \(day)" }
+    func staysOpen(_ due: String) -> String { "Still open: \(due)" }
+    func finished(_ count: Int) -> String { count == 1 ? "Done" : "\(count) done" }
     let noReplyYet = "No reply yet"
     let stopWaiting = "Stop waiting"
     let stoppedWaiting = "No longer waiting"

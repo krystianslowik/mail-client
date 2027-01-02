@@ -245,6 +245,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
 
     private enum Row: Equatable {
         case status(String)
+        case heading(String)
         case thread(ThreadSummary, time: String, face: Avatar, mark: String?)
         case empty(String)
         case more
@@ -292,7 +293,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
             return "\(name), \(thread.subject)"
         }
         let star = thread.labelIDs.contains("STARRED") ? ", \(model.text.starredTitle)" : ""
-        let waits = model.followUpMark(thread.key).map { ", \($0)" } ?? ""
+        let waits = model.rowMark(thread.key).map { ", \($0)" } ?? ""
         return "\(model.sender(thread)), \(thread.subject)\(star)\(waits)"
     }
 
@@ -319,12 +320,13 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     private func updateRows() {
         var next: [Row] = []
         if let status = model.syncStatus { next.append(.status(status)) }
-        next += model.threads.map { thread -> Row in
+        for thread in model.threads {
+            if let heading = model.headings[thread.key] { next.append(.heading(heading)) }
             // A changed meeting says what changed where the mail's first words would be.
             var shown = thread
             if let line = model.calendarLine(thread.key) { shown.snippet = line }
-            return .thread(shown, time: model.time(thread.date), face: model.avatar(thread),
-                           mark: model.followUpMark(thread.key))
+            next.append(.thread(shown, time: model.time(thread.date), face: model.avatar(thread),
+                                mark: model.rowMark(thread.key)))
         }
         if model.threads.isEmpty {
             next.append(.empty(model.emptyText))
@@ -358,8 +360,9 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
             lastCursor = model.cursor
             if let index = rows.firstIndex(where: { if case .thread(let t, _, _, _) = $0 { t.key == model.cursor } else { false } }) {
                 table.scrollRowToVisible(index)
-                // The first row keeps the space above it.
-                if index == 0 { scroller.contentView.scroll(to: NSPoint(x: 0, y: -10)) }
+                // The first row keeps the space above it, and its heading.
+                if case .heading? = rows.first, index == 1 { table.scrollRowToVisible(0) }
+                if index == 0 || index == 1 && rows.first.map({ if case .heading = $0 { true } else { false } }) == true { scroller.contentView.scroll(to: NSPoint(x: 0, y: -10)) }
             }
         }
         if changed { animate(from: old, origin: oldOrigin, was: was, move: fresh ? move : nil, unfolds: toggled) }
@@ -514,6 +517,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         case .thread: 84
         case .more, .gmail: 40
         case .status, .empty: 36
+        case .heading: 32
         }
     }
 
@@ -541,6 +545,13 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         case .status(let text), .empty(let text):
             view.painter = { bounds in
                 Draw.text(text, in: bounds.insetBy(dx: 20, dy: 0), font: Theme.font(12), color: Theme.ink2)
+            }
+            view.setAccessibilityRole(.staticText)
+            view.setAccessibilityLabel(text)
+        case .heading(let text):
+            view.painter = { bounds in
+                Draw.text(text, in: NSRect(x: 20, y: 6, width: bounds.width - 40, height: 22),
+                          font: Theme.font(11, .semibold), color: Theme.ink2)
             }
             view.setAccessibilityRole(.staticText)
             view.setAccessibilityLabel(text)
@@ -604,7 +615,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
             if NSEvent.modifierFlags.contains(.command) { model.toggleMark(thread.key) } else { model.open(thread.key) }
         case .more: model.showMore()
         case .gmail: model.searchGmail()
-        case .status, .empty: break
+        case .status, .empty, .heading: break
         }
     }
 
@@ -627,7 +638,8 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     /// `state` fixes the highlight for a copy; a row in the table reads it when it draws.
     private func painter(_ thread: ThreadSummary, time: String,
                          as state: (current: Bool, marked: Bool)? = nil) -> (NSRect) -> Void {
-        let who = model.sender(thread), face = model.avatar(thread), mark = model.followUpMark(thread.key)
+        let who = model.sender(thread), face = model.avatar(thread), mark = model.rowMark(thread.key)
+        let pressing = mark != nil && model.followUpMark(thread.key) == nil && model.isPressing(thread.key)
         // A bundle points right when closed; its threads sit a step in.
         let chevron = thread.key.isBundle
             ? (model.isBundleOpen(thread.key) ? "chevron.down" : "chevron.right") : nil
@@ -702,7 +714,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
                       font: Theme.font(13, strong ? .bold : .regular), color: quiet ? Theme.ink2 : Theme.ink)
             // A wait for an answer takes the place of the first words.
             Draw.text(mark ?? thread.snippet, in: NSRect(x: x, y: 51, width: right - x, height: 17),
-                      font: Theme.font(12, mark == nil ? .regular : .semibold), color: mark == nil ? Theme.ink2 : Theme.ink)
+                      font: Theme.font(12, mark == nil ? .regular : .semibold), color: mark == nil ? Theme.ink2 : pressing ? Theme.danger : Theme.ink)
         }
     }
 }

@@ -1,0 +1,251 @@
+import Foundation
+import GRDB
+
+/// A thread that is not finished, and why.
+public struct LooseEnd: Sendable, Equatable {
+    public enum Kind: String, Sendable {
+        /// A person wrote last and waits for the owner.
+        case turn
+        /// The owner asked and nobody answered.
+        case wait
+        /// Only a day to keep.
+        case due
+        /// A message begun and left.
+        case draft
+    }
+
+    /// The order of the list.
+    public enum Group: Int, Sendable, CaseIterable { case soon, turn, wait, later, drafts }
+
+    public var key: ThreadKey
+    public var kind: Kind
+    /// When the message that made it came.
+    public var since: Date
+    public var due: DueDate?
+
+    /// A day this near goes before everything else.
+    static let soon = 7
+
+    public func group(now: Date, calendar: Calendar = .current) -> Group {
+        if let due {
+            let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: due.day).day ?? 0
+            if days <= Self.soon { return .soon }
+            if kind == .due { return .later }
+        }
+        switch kind {
+        case .turn: return .turn
+        case .wait: return .wait
+        case .due: return .later
+        case .draft: return .drafts
+        }
+    }
+}
+
+/// What was closed by hand, for undo: the row as it was before, if any.
+public struct ClosedEnd: Sendable, Equatable {
+    public var key: ThreadKey
+    var before: (latest: Double, whole: Bool)?
+
+    public static func == (a: ClosedEnd, b: ClosedEnd) -> Bool {
+        a.key == b.key && a.before?.latest == b.before?.latest && a.before?.whole == b.before?.whole
+    }
+}
+
+/// Works out, for each thread a write touched, whether it is open. Runs inside that write with the
+/// thread index, so the list costs one indexed read however large the mailbox is.
+enum LooseEndIndex {
+    /// Older threads are history.
+    static let reach: TimeInterval = 120 * 86_400
+
+    static func isReady(_ db: Database) throws -> Bool { try db.tableExists("loose_end") }
+
+    /// Counted from the newest mail of the account, or from now when that is earlier.
+    static func start(_ db: Database, _ accountID: String, now: Date) throws -> Date {
+        let newest = try Double.fetchOne(db.cachedStatement(sql: "SELECT MAX(latest) FROM thread WHERE account_id = ?"),
+                                         arguments: [accountID]) ?? 0
+        return Date(timeIntervalSince1970: min(newest, now.timeIntervalSince1970) - reach)
+    }
+
+    static func update(_ db: Database, _ key: ThreadKey, since start: Date) throws {
+        try db.cachedStatement(sql: "DELETE FROM loose_end WHERE account_id = ? AND thread_id = ?")
+            .execute(arguments: [key.accountID, key.threadID])
+        // The newest message that counts, and only when it is recent.
+        guard let id = try String.fetchOne(db.cachedStatement(sql: """
+            SELECT m.id FROM message m WHERE m.account_id = ?1 AND m.thread_id = ?2 AND \(ThreadIndex.liveSQL)
+              AND NOT EXISTS (SELECT 1 FROM message_label d WHERE d.account_id = m.account_id
+                AND d.message_id = m.id AND d.label_id = 'DRAFT')
+            ORDER BY m.date DESC, m.id DESC LIMIT 1
+            """), arguments: [key.accountID, key.threadID]),
+              let header = try MailStore.message(db, key.accountID, id, bodies: false),
+              header.date > start,
+              let message = try MailStore.message(db, key.accountID, id),
+              let end = try judge(db, key, message) else { return }
+        try db.cachedStatement(sql: """
+            INSERT INTO loose_end (account_id, thread_id, kind, since, due, amount) VALUES (?, ?, ?, ?, ?, ?)
+            """).execute(arguments: [key.accountID, key.threadID, end.kind.rawValue, end.since.timeIntervalSince1970,
+                                     end.due?.day.timeIntervalSince1970, end.due?.amount])
+    }
+
+    private static func judge(_ db: Database, _ key: ThreadKey, _ message: Message) throws -> LooseEnd? {
+        func isOwn(_ address: Address) throws -> Bool {
+            try Int.fetchOne(db.cachedStatement(sql: """
+                SELECT 1 WHERE EXISTS (SELECT 1 FROM own_address WHERE email = ?1)
+                  OR EXISTS (SELECT 1 FROM account WHERE lower(email) = ?1)
+                """), arguments: [address.email.lowercased()]) != nil
+        }
+        func row(_ sql: String) throws -> Bool {
+            try Int.fetchOne(db.cachedStatement(sql: sql), arguments: [key.accountID, key.threadID]) != nil
+        }
+        guard let from = message.participants[.from]?.first else { return nil }
+        let text = message.bodyText.flatMap { $0.contains { !$0.isWhitespace } ? $0 : nil }
+            ?? message.bodyHTML.map(HTMLText.plain) ?? message.snippet
+        let own = Asking.own(text)
+        let to = (message.participants[.to] ?? []) + (message.participants[.cc] ?? []) + (message.participants[.bcc] ?? [])
+
+        if try message.labelIDs.contains("SENT") || isOwn(from) {
+            // Mail to oneself and mail to a machine get no answer.
+            let others = try to.filter { try !isOwn($0) && !Bundling.isMachine(from: $0.email) }
+            let first = try !row("SELECT 1 FROM thread WHERE account_id = ? AND thread_id = ? AND total > 1")
+            guard !others.isEmpty, Asking.asks(own) || first else { return nil }
+            return LooseEnd(key: key, kind: .wait, since: message.date)
+        }
+
+        let involved = try row("SELECT 1 FROM thread_label WHERE account_id = ? AND thread_id = ? AND label_id = 'SENT'")
+        let machine = message.isAutomaticReply || !message.listID.isEmpty || Bundling.isMachine(
+            from: from.email, listUnsubscribe: message.listUnsubscribe, autoSubmitted: message.autoSubmitted,
+            precedence: message.precedence)
+        // Gmail files a bill among promotions now and then, so those need an amount or a demand.
+        let promotion = message.labelIDs.contains("CATEGORY_PROMOTIONS")
+        let person = !promotion && (!machine || involved && !message.isAutomaticReply)
+        var due = DueDate.find(in: message.subject + "\n" + own, sent: message.date,
+                               person: person || !promotion && Bundling.asksForYou(message.subject))
+        if promotion && due?.amount == nil { due = nil }
+        due = due ?? DueDate.demand(subject: message.subject, text: own, sent: message.date)
+        var turn = false
+        if person && !Asking.closes(own) {
+            let direct = try (message.participants[.to] ?? []).contains(where: isOwn)
+            let copied = try (message.participants[.cc] ?? []).contains(where: isOwn)
+            turn = involved || Asking.asks(own) && (direct || !copied)
+        }
+        guard turn || due != nil else { return nil }
+        return LooseEnd(key: key, kind: turn ? .turn : .due, since: message.date, due: due)
+    }
+}
+
+extension Bundling {
+    static func isMachine(from: String) -> Bool {
+        isMachine(from: from, listUnsubscribe: "", autoSubmitted: "", precedence: "")
+    }
+}
+
+extension MailStore {
+    /// How long silence is normal.
+    static let patience = 3
+
+    /// What is open now, in the order of its groups.
+    public func looseEnds(accountID: String? = nil, now: Date, calendar: Calendar = .current) throws -> [LooseEnd] {
+        let today = calendar.startOfDay(for: now)
+        func ago(_ days: Int) -> Double { today.addingTimeInterval(-Double(days) * 86_400).timeIntervalSince1970 }
+        var found = try db.read { db -> [LooseEnd] in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT e.*, d.whole AS closed, s.wake_at AS wake_at, f.id AS awaited FROM loose_end e
+                  CROSS JOIN thread t ON t.account_id = e.account_id AND t.thread_id = e.thread_id
+                  LEFT JOIN loose_end_closed d ON d.account_id = e.account_id AND d.thread_id = e.thread_id AND d.latest >= e.since
+                  LEFT JOIN snooze s ON s.account_id = e.account_id AND s.thread_id = e.thread_id
+                  LEFT JOIN follow_up f ON f.account_id = e.account_id AND f.thread_id = e.thread_id
+                WHERE (?1 IS NULL OR e.account_id = ?1) AND (e.due >= ?2 OR e.since >= ?3)
+                GROUP BY e.account_id, e.thread_id
+                """, arguments: [accountID, ago(14), ago(60)])
+            return rows.compactMap { row in
+                let closed: Bool? = row["closed"]
+                if closed == true { return nil }
+                var kind = LooseEnd.Kind(rawValue: row["kind"]) ?? .due
+                let since = Date(timeIntervalSince1970: row["since"])
+                var due = (row["due"] as Double?).map { DueDate(day: Date(timeIntervalSince1970: $0), amount: row["amount"]) }
+                if let day = due?.day, day.timeIntervalSince1970 < ago(14) { due = nil }
+                // Put away by hand: only the day is left of it.
+                if closed == false || since.timeIntervalSince1970 < ago(60) { kind = .due }
+                if kind == .due && due == nil { return nil }
+                // A snooze hides it, unless the day would pass meanwhile.
+                if let wake: Double = row["wake_at"], due.map({ $0.day.timeIntervalSince1970 > wake }) ?? true { return nil }
+                if kind == .wait {
+                    // The owner's own reminder on it has its own place.
+                    let silent = FollowUpDelay.workingDays(Self.patience).due(from: since, calendar: calendar) <= now
+                    guard silent, (row["awaited"] as String?) == nil, since.timeIntervalSince1970 >= ago(45) else { return nil }
+                }
+                return LooseEnd(key: ThreadKey(row["account_id"], row["thread_id"]), kind: kind, since: since, due: due)
+            }
+        }
+        let open = Set(found.map(\.key))
+        found += try db.read { db in
+            try Row.fetchAll(db, sql: """
+                SELECT l.account_id, l.thread_id, l.latest FROM thread_label l
+                  LEFT JOIN loose_end_closed d ON d.account_id = l.account_id AND d.thread_id = l.thread_id AND d.latest >= l.latest
+                WHERE l.label_id = 'DRAFT' AND (?1 IS NULL OR l.account_id = ?1) AND l.latest BETWEEN ?2 AND ?3
+                  AND d.latest IS NULL
+                """, arguments: [accountID, ago(60), now.timeIntervalSince1970 - 86_400])
+                .map { LooseEnd(key: ThreadKey($0["account_id"], $0["thread_id"]), kind: .draft,
+                                since: Date(timeIntervalSince1970: $0["latest"])) }
+                .filter { !open.contains($0.key) }
+        }
+        return found.sorted { a, b in
+            let left = a.group(now: now, calendar: calendar), right = b.group(now: now, calendar: calendar)
+            if left != right { return left.rawValue < right.rawValue }
+            if left == .soon || left == .later, a.due?.day != b.due?.day { return a.due!.day < b.due!.day }
+            return a.since != b.since ? a.since > b.since : a.key.threadID < b.key.threadID
+        }
+    }
+
+    public func summaries(_ keys: [ThreadKey]) throws -> [ThreadSummary] {
+        try db.read { db in try Self.summaries(db, keys) }
+    }
+
+    /// Takes threads off the list until something new comes in them. `keepingDays`: a day to keep
+    /// stays. Returns what undo needs.
+    @discardableResult
+    public func closeLooseEnds(_ keys: [ThreadKey], keepingDays: Bool = false) throws -> [ClosedEnd] {
+        try write { db in
+            try keys.compactMap { key in
+                guard let latest = try Double.fetchOne(db, sql: "SELECT latest FROM thread WHERE account_id = ? AND thread_id = ?",
+                                                       arguments: [key.accountID, key.threadID]) else { return nil }
+                let old = try Row.fetchOne(db, sql: "SELECT latest, whole FROM loose_end_closed WHERE account_id = ? AND thread_id = ?",
+                                           arguments: [key.accountID, key.threadID])
+                let before = old.map { (latest: $0["latest"] as Double, whole: $0["whole"] as Bool) }
+                if keepingDays, let before, before.whole, before.latest >= latest { return nil }
+                try db.execute(sql: "INSERT OR REPLACE INTO loose_end_closed (account_id, thread_id, latest, whole) VALUES (?, ?, ?, ?)",
+                               arguments: [key.accountID, key.threadID, latest, !keepingDays])
+                return ClosedEnd(key: key, before: before)
+            }
+        }
+    }
+
+    public func reopenLooseEnds(_ closed: [ClosedEnd]) throws {
+        try write { db in
+            for end in closed {
+                try db.execute(sql: "DELETE FROM loose_end_closed WHERE account_id = ? AND thread_id = ?",
+                               arguments: [end.key.accountID, end.key.threadID])
+                guard let before = end.before else { continue }
+                try db.execute(sql: "INSERT INTO loose_end_closed (account_id, thread_id, latest, whole) VALUES (?, ?, ?, ?)",
+                               arguments: [end.key.accountID, end.key.threadID, before.latest, before.whole])
+            }
+        }
+    }
+
+    /// Days that are here or come tomorrow and have not been announced. Each is given once.
+    public func takeDueReminders(now: Date, calendar: Calendar = .current) throws -> [LooseEnd] {
+        guard calendar.component(.hour, from: now) >= 9 else { return [] }
+        let today = calendar.startOfDay(for: now)
+        let ends = try looseEnds(now: now, calendar: calendar).filter {
+            guard let day = $0.due?.day else { return false }
+            return day >= today && day <= calendar.date(byAdding: .day, value: 1, to: today)!
+        }
+        guard !ends.isEmpty else { return [] }
+        return try write { db in
+            try ends.filter { end in
+                try db.execute(sql: "INSERT OR IGNORE INTO due_told (account_id, thread_id, due) VALUES (?, ?, ?)",
+                               arguments: [end.key.accountID, end.key.threadID, end.due!.day.timeIntervalSince1970])
+                return db.changesCount > 0
+            }
+        }
+    }
+}

@@ -91,6 +91,7 @@ extension MailModel {
         b.menu.groups.append(command(.reply, "arrowshape.turn.up.left", &b)
             + command(.replyAll, "arrowshape.turn.up.left.2", &b) + command(.forward, "arrowshape.turn.up.right", &b))
         var middle = archives ? command(.archive, "archivebox", &b) : []
+        middle += command(.finish, "checkmark.circle", &b)
         middle += command(.snooze, "clock", &b)
         middle += command(.followUp, "bell", &b)
         middle += command(.moveToFolder, "folder", &b)

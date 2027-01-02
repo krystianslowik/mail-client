@@ -174,6 +174,11 @@ public final class MailModel {
     var followUpOnly = ""
     /// Waits the last action ended, so that undo brings them back.
     var lastFollowUps: [FollowUp] = []
+    /// Loose ends, by thread, and those the last action closed.
+    var ends: [ThreadKey: LooseEnd] = [:]
+    var lastClosed: [ClosedEnd] = []
+    /// What stands over a thread that begins a group of the list.
+    public internal(set) var headings: [ThreadKey: String] = [:]
     /// The rule a dry run is waiting on the model for.
     var asking: Rule?
     /// Runs slow store work. The app moves it off the main thread.
@@ -364,6 +369,9 @@ public final class MailModel {
             snoozes = try store.snoozes(accountID: scope)
             followUps = Dictionary(try store.followUps(accountID: scope).map { ($0.key, $0) },
                                    uniquingKeysWith: { first, _ in first })
+            ends = Dictionary(try store.looseEnds(accountID: scope, now: now()).map { ($0.key, $0) },
+                              uniquingKeysWith: { first, _ in first })
+            headings = [:]
             workerAddress = try store.workerAddress()
             let book = try store.snippetBook()
             (snippets, myName) = (book.snippets, book.myName)
@@ -377,6 +385,9 @@ public final class MailModel {
                     threads = try store.search(search, accountID: scope, limit: limit, allowBins: true)
                 }
                 try addRemoteHits(search)
+            } else if mailbox == .looseEnds {
+                bundles = [:]
+                try listLooseEnds()
             } else if let bundled = try bundledThreads() {
                 threads = bundled
             } else {
@@ -555,7 +566,7 @@ public final class MailModel {
             return editDraft(draft.id)
         }
         // A draft written elsewhere is fetched before it can be edited.
-        if byUser, mailbox == .drafts, let message = messages.last(where: { $0.labelIDs.contains("DRAFT") }) {
+        if byUser, mailbox == .drafts || mailbox == .looseEnds && ends[key]?.kind == .draft, let message = messages.last(where: { $0.labelIDs.contains("DRAFT") }) {
             onEffect(.importDraft(accountID: key.accountID, messageID: message.id))
         }
         onChange()
@@ -883,6 +894,7 @@ public final class MailModel {
             lastChanges = changes
             lastSnoozes = [:]
             lastFollowUps = []
+            lastClosed = []
             revealed = nil
             pendingSend = nil
             cursorBeforeAction = cursor
@@ -897,7 +909,7 @@ public final class MailModel {
     }
 
     /// After an action that takes the thread out of the list, go where the setting says.
-    private func leaving(_ action: () -> Bool) {
+    func leaving(_ action: () -> Bool) {
         let index = threads.firstIndex { $0.key == cursor } ?? 0
         let single = marked.isEmpty
         // The next thread is already under the cursor; the other choices move from there.
@@ -924,13 +936,29 @@ public final class MailModel {
             }
             return reload()
         }
+        if mailbox == .looseEnds && search == nil { return finish(archiving: true) }
         // A binned row among others is left alone, with whatever else its thread holds.
         guard targetsCan(.archive) else { return }
         let live = targets { $0 == nil }
+        // Archived by hand, a mail is answered enough. A day to keep is not: it stays.
+        let open = live.filter { ends[$0] != nil }
+        let kept = open.compactMap { ends[$0]?.due }.min { $0.day < $1.day }
+        var closed: [ClosedEnd] = []
         leaving {
-            puttingAway(live, saying: { self.text.archived($0) }) {
-                perform({ self.text.archived($0) }, way: .right, on: live) { try actions.archive($0) }
+            let done = puttingAway(live, saying: { self.text.archived($0) }) {
+                perform({ self.text.archived($0) }, way: .right, on: live) {
+                    let changes = try actions.archive($0)
+                    if !changes.isEmpty { closed = try store.closeLooseEnds(open, keepingDays: true) }
+                    return changes
+                }
             }
+            guard done else { return false }
+            lastClosed = closed
+            if let kept, let shown = toast?.text {
+                toast?.text = "\(shown). \(text.staysOpen(dueText(kept)))"
+                onChange()
+            }
+            return true
         }
     }
 
@@ -1035,10 +1063,11 @@ public final class MailModel {
 
     public func undo() {
         if undoSend() { return }
-        guard !lastChanges.isEmpty || !lastFollowUps.isEmpty else { return }
+        guard !lastChanges.isEmpty || !lastFollowUps.isEmpty || !lastClosed.isEmpty else { return }
         attempt {
             try store.revert(lastChanges)
             try store.restoreFollowUps(lastFollowUps)
+            try store.reopenLooseEnds(lastClosed)
             for (key, date) in lastSnoozes { _ = try store.snooze([key], until: date) }
         }
         lastMove.noteReturn()
@@ -1046,6 +1075,7 @@ public final class MailModel {
         lastChanges = []
         lastSnoozes = [:]
         lastFollowUps = []
+        lastClosed = []
         toast = nil
         cursor = cursorBeforeAction
         onEffect(.sync)
@@ -1057,6 +1087,7 @@ public final class MailModel {
         lastChanges = changes
         lastSnoozes = [:]
         lastFollowUps = []
+        lastClosed = []
         revealed = nil
         pendingSend = nil
         cursorBeforeAction = cursor
@@ -1276,7 +1307,7 @@ public final class MailModel {
         }
         let inboxes: [(String, Mailbox)] = splits.isEmpty ? [(text.inbox, .inbox)]
             : (splits.map(\.id) + [Split.rest]).map { (splitName($0), .split($0)) }
-        let boxes: [(String, Mailbox)] = inboxes + [(text.starredTitle, .starred), (text.drafts, .drafts),
+        let boxes: [(String, Mailbox)] = inboxes + [(text.looseEndsTitle, .looseEnds), (text.starredTitle, .starred), (text.drafts, .drafts),
                                                     (text.sent, .sent), (text.allMail, .allMail),
                                                     (text.spamTitle, .spam), (text.trashTitle, .trash),
                                                     (text.snoozedTitle, .snoozed), (text.scheduledTitle, .scheduled),
@@ -1318,6 +1349,7 @@ public final class MailModel {
             (OverlayRow(title: text.moveToFolder + "…", shortcut: "V"), { self.show(.folders) }),
             (OverlayRow(title: text.labels + "…", shortcut: "L"), { self.show(.labels) }),
         ]
+        if canFinish { list.insert((OverlayRow(title: text.finish, shortcut: "D"), { self.finish() }), at: 1) }
         if !listsWriting { list.append((OverlayRow(title: text.remindMe, shortcut: "W"), { self.showFollowUp() })) }
         if !listsWriting {
             list += [
@@ -1508,6 +1540,7 @@ public final class MailModel {
         case .character("a"): replyAll()
         case .character("f"): forward()
         case .character("e"): archive()
+        case .character("d"): finish()
         case .character("#"), .character("\u{7F}"): trash()
         case .character("!"): reportSpam()
         case .character("*"): toggleStar()

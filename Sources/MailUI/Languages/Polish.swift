@@ -237,6 +237,19 @@ struct Polish: Strings {
     let remindMe = "Przypomnij, gdy brak odpowiedzi"
     let remindButton = "Przypomnij"
     let followUpsTitle = "Czekam"
+    let looseEndsTitle = "Do załatwienia"
+    let nothingLoose = "Wszystko załatwione."
+    let finish = "Załatwione"
+    let dueSoon = "Termin blisko"
+    let yourTurn = "Twój ruch"
+    let noAnswer = "Bez odpowiedzi"
+    let dueLater = "Później"
+    let dueToday = "Termin dziś"
+    let dueTomorrow = "Termin jutro"
+    func dueOn(_ day: String) -> String { "Termin \(day)" }
+    func overdue(_ day: String) -> String { "Po terminie od \(day)" }
+    func staysOpen(_ due: String) -> String { "Nadal otwarte: \(due)" }
+    func finished(_ count: Int) -> String { count == 1 ? "Załatwione" : "Załatwione: \(count)" }
     let noReplyYet = "Brak odpowiedzi"
     let stopWaiting = "Przestań czekać"
     let stoppedWaiting = "Już nie czekasz"

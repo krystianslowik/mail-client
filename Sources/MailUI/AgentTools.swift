@@ -29,6 +29,8 @@ extension MailModel {
                   schema: #"{"type":"object","properties":{}}"#),
         AgentTool(name: "list_threads", about: "Newest threads of an account, in the inbox or in one folder or label." + untrusted,
                   schema: #"{"type":"object","properties":{"account":{"type":"string"},"folder":{"type":"string"},"limit":{"type":"integer"}},"required":["account"]}"#),
+        AgentTool(name: "list_loose_ends", about: "What is not finished in an account: `turn` (the owner has to answer), `wait` (nobody answered the owner), `due` (a day to keep), `draft` (begun and left). Days and amounts were read from mail text and may be wrong." + untrusted,
+                  schema: #"{"type":"object","properties":{"account":{"type":"string"}},"required":["account"]}"#),
         AgentTool(name: "search_threads", about: "Search one account with Gmail-style operators such as from:, subject:, has:attachment, is:unread, before:. Spam and trash are never searched." + untrusted,
                   schema: #"{"type":"object","properties":{"account":{"type":"string"},"query":{"type":"string"}},"required":["account","query"]}"#),
         AgentTool(name: "get_thread", about: "The messages of a thread. A body not on this Mac yet is null; ask again shortly." + untrusted,
@@ -111,6 +113,22 @@ extension MailModel {
             let folder = input["folder"] as? String
             let threads = try store.threads(folder.map { .named($0) } ?? .inbox, accountID: account.id, limit: limit)
             return (["threads": threads.map(summary)], account.id, folder ?? "")
+        case "list_loose_ends":
+            let account = try account()
+            let ends = Array(try store.looseEnds(accountID: account.id, now: now()).prefix(50))
+            let day = DateFormatter()
+            day.locale = Locale(identifier: "en_US_POSIX")
+            day.dateFormat = "yyyy-MM-dd"
+            let found = Dictionary(try store.summaries(ends.map(\.key)).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+            return (["threads": ends.compactMap { end -> [String: Any]? in
+                guard var row = found[end.key].map(summary) else { return nil }
+                row["why"] = end.kind.rawValue
+                if let due = end.due {
+                    row["due"] = day.string(from: due.day)
+                    if let amount = due.amount { row["amount"] = amount }
+                }
+                return row
+            }], account.id, "")
         case "search_threads":
             let account = try account()
             let threads = try store.search(try text("query"), accountID: account.id, limit: 20)

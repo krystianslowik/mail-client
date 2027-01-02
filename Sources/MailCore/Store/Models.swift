@@ -200,6 +200,8 @@ public enum Mailbox: Hashable, Sendable {
     case snoozed
     /// Threads waiting for an answer.
     case followUps
+    /// What is not finished; the model lists it in groups.
+    case looseEnds
     /// Messages waiting for their time to be sent.
     case scheduled
     case starred

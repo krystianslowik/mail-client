@@ -3,6 +3,17 @@ import MailCore
 import MailUI
 
 extension ThreadPaneView {
+    /// The day a mail gives, over the mail itself: it is read by the app, so it can be checked below.
+    func dueCard(_ due: DueDate, key: ThreadKey) -> any Sizing {
+        let model = model, title = model.dueText(due)
+        let color = model.isPressing(key) ? Theme.danger : Theme.ink
+        let column = Column()
+        column.insets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
+        column.add(Paragraph.make(title, size: 13, weight: .semibold, color: color))
+        column.add(Flow([Buttons.make(model.text.finish, kind: .quiet) { model.finish() }]), gap: 10)
+        return Boxed(column)
+    }
+
     /// A message waiting for its time: what it says, and what can still be done about it.
     func scheduledCard(_ draft: Draft) -> any Sizing {
         let model = model

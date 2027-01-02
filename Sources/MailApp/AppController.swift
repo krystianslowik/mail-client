@@ -132,6 +132,7 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
                 self?.perform(.sync)
+                self?.remindOfDays()
             }
         }
     }
@@ -754,6 +755,13 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
                 if let self { model.reportProblem(model.text.bodyFailed) }
             }
         }
+    }
+
+    /// What is due today or tomorrow, once, after nine. Also with the window in front: it is no news in the list.
+    private func remindOfDays() {
+        guard model.notifications else { return }
+        let notices = model.dueNotices()
+        if !notices.isEmpty { notifier.post(notices) }
     }
 
     private func announce(_ messages: [Message], _ accountID: String) {

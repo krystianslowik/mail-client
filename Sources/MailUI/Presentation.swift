@@ -23,6 +23,7 @@ extension MailModel {
         case .snoozed: return text.snoozedTitle
         case .scheduled: return text.scheduledTitle
         case .followUps: return text.followUpsTitle
+        case .looseEnds: return text.looseEndsTitle
         case .starred: return text.starredTitle
         case .allMail: return text.allMail
         case .spam: return text.spamTitle
@@ -38,6 +39,7 @@ extension MailModel {
         if let search {
             return search.trimmingCharacters(in: .whitespaces).isEmpty ? text.searchHint : text.noResults
         }
+        if mailbox == .looseEnds && syncStatus == nil { return text.nothingLoose }
         return syncStatus == nil ? text.nothingIn(title) : text.downloading
     }
 

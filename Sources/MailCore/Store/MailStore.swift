@@ -382,6 +382,9 @@ public final class MailStore: Sendable {
             }
         }
         try setLabels(db, accountID, m.id, m.labelIDs)
+        if m.labelIDs.contains("SENT"), let from = m.participants[.from]?.first?.email.lowercased(), !from.isEmpty {
+            try db.execute(sql: "INSERT OR IGNORE INTO own_address (account_id, email) VALUES (?, ?)", arguments: [accountID, from])
+        }
 
         let body = try String.fetchOne(db, sql: "SELECT body_text FROM message WHERE rowid = ?",
                                        arguments: [rowID]) ?? m.snippet
@@ -574,7 +577,7 @@ public final class MailStore: Sendable {
                     """, arguments: [accountID, limit]).map { ThreadKey($0["account_id"], $0["thread_id"]) }
                 return try Self.summaries(db, keys)
             // The model lists these from its drafts.
-            case .scheduled:
+            case .scheduled, .looseEnds:
                 return []
             case .review:
                 let keys = try Row.fetchAll(db, sql: """
