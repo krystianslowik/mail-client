@@ -91,9 +91,10 @@ extension MailStore {
         return try db.read { db in
             let own = try Self.ownDomains(db)
             var waiting: [String: Int] = [:]
-            let domains = try db.cachedStatement(sql: "SELECT domain FROM thread_company WHERE account_id = ? AND thread_id = ? AND person = 1")
+            let domains = try db.cachedStatement(sql: "SELECT domain FROM thread_company WHERE account_id = ? AND thread_id = ? AND (person = 1 OR ? AND sent = 1)")
+            // A promise may stand in a thread where nobody there has written yet.
             for end in open where end.kind == .turn || end.kind == .promise || end.group(now: now) == .soon {
-                for domain in try String.fetchAll(domains, arguments: [end.key.accountID, end.key.threadID]) { waiting[domain, default: 0] += 1 }
+                for domain in try String.fetchAll(domains, arguments: [end.key.accountID, end.key.threadID, end.kind == .promise]) { waiting[domain, default: 0] += 1 }
             }
             // Only what is recent is read, not the whole mailbox: this runs at every refresh.
             var latest: [String: Double] = [:]

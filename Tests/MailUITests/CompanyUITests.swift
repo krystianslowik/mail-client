@@ -14,7 +14,7 @@ struct CompanyUITests {
     @Test func theSidebarListsCompaniesAndOpensThePage() throws {
         let h = try harness()
         let row = try #require(h.model.companyRows.first { $0.title == "Borealis" })
-        #expect(row.count == 1)
+        #expect(row.count == 2)
         h.model.activate(row)
         #expect(h.model.showsCompany && h.model.cursor == nil && h.model.messages.isEmpty)
         #expect(h.rows.first == "le-client" && Set(h.rows) == ["le-client", "le-promise", "le-asked", "le-old0", "le-old1"])
