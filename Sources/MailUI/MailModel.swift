@@ -177,6 +177,8 @@ public final class MailModel {
     /// Loose ends, by thread, and those the last action closed.
     var ends: [ThreadKey: LooseEnd] = [:]
     var lastClosed: [ClosedEnd] = []
+    /// Other addresses the accounts send from.
+    var aliases: [String: [String]] = [:]
     var companies: [Company] = []
     var companyChoice = CompanyChoice()
     public internal(set) var companyPage: CompanyPage?
@@ -377,6 +379,7 @@ public final class MailModel {
                               uniquingKeysWith: { first, _ in first })
             headings = [:]
             try loadCompanies()
+            aliases = try store.aliases()
             workerAddress = try store.workerAddress()
             let book = try store.snippetBook()
             (snippets, myName) = (book.snippets, book.myName)

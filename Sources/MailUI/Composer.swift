@@ -146,6 +146,8 @@ extension MailModel {
                     .filter { !own($0) && seen.insert($0.email.lowercased()).inserted }
             }
         }
+        let came = (from.first.map(own) == true ? from : original + (message.participants[.cc] ?? [])).map { $0.email.lowercased() }
+        let sender = came.first { $0 == accounts.first { $0.id == account }?.email.lowercased() || aliases[account]?.contains($0) == true }
         let prefix = kind == .forward ? "Fwd: " : "Re: "
         let subject = message.subject.lowercased().hasPrefix(prefix.lowercased()) ? message.subject : prefix + message.subject
         let text = message.bodyText ?? HTMLText.plain(message.bodyHTML ?? "")
@@ -154,6 +156,7 @@ extension MailModel {
                                       Calendar.current.component(.month, from: message.date),
                                       Calendar.current.component(.year, from: message.date))
         var draft = Draft(accountID: account, to: to, cc: cc, subject: subject, body: signature(account))
+        if let sender, aliases[account]?.contains(sender) == true { draft.sender = sender }
         if kind == .forward {
             let author = from.first?.written ?? ""
             let recipients = original.map(\.written).joined(separator: ", ")
@@ -275,9 +278,20 @@ extension MailModel {
         if repaint { onChange() }
     }
 
-    public func setSender(_ accountID: String) {
-        guard var next = composer, next.draft.inReplyTo.isEmpty else { return }
+    /// What the message can leave from: for a reply the addresses of its account, else every account as well.
+    public var senderChoices: [(title: String, accountID: String, address: String)] {
+        guard let draft = composer?.draft else { return [] }
+        let others = (aliases[draft.accountID] ?? []).map { (title: $0, accountID: draft.accountID, address: $0) }
+        let own = accounts.first { $0.id == draft.accountID }?.email ?? draft.accountID
+        if !draft.inReplyTo.isEmpty { return others.isEmpty ? [] : [(own, draft.accountID, "")] + others }
+        let all = accounts.map { (title: displayName($0), accountID: $0.id, address: "") } + others
+        return all.count > 1 ? all : []
+    }
+
+    public func setSender(_ accountID: String, address: String = "") {
+        guard var next = composer, next.draft.inReplyTo.isEmpty || next.draft.accountID == accountID else { return }
         next.draft.accountID = accountID
+        next.draft.sender = address
         // An untouched signature follows the sender.
         if next.body == next.seed {
             next.seed = signature(accountID)

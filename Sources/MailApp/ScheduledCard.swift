@@ -5,18 +5,26 @@ import MailUI
 extension ThreadPaneView {
     /// What the mail asks for and by when, over the mail itself, where it can be checked.
     func endCard(_ end: LooseEnd) -> any Sizing {
-        let model = model, due = end.due.map(model.dueText)
-        let pressing = model.isPressing(end.key) ? Theme.danger : Theme.ink
-        let column = Column()
-        column.insets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
-        if end.action.isEmpty {
-            column.add(Paragraph.make(due ?? "", size: 13, weight: .semibold, color: pressing))
-        } else {
-            column.add(Paragraph.make(end.action, size: 13, weight: .semibold))
-            if let due { column.add(Paragraph.make(due, size: 12, color: model.isPressing(end.key) ? Theme.danger : Theme.ink2), gap: 4) }
+        let due = end.due.map(model.dueText), pressing = model.isPressing(end.key)
+        let title = end.action.isEmpty ? due ?? "" : end.action, detail = end.action.isEmpty ? nil : due
+        let button = Buttons.make(model.text.finish, key: "D") { [model] in model.finish() }
+        let card = Fixed.drawing(detail == nil ? 48 : 60) { bounds in
+            Draw.box(bounds, radius: 12, fill: Theme.line)
+            Draw.box(bounds.insetBy(dx: 1, dy: 1), radius: 11, fill: Theme.page)
+            let width = bounds.width - button.frame.width - 42
+            Draw.text(title, in: NSRect(x: 16, y: detail == nil ? 15 : 11, width: width, height: 18), font: Theme.font(13, .semibold),
+                      color: pressing && detail == nil ? Theme.danger : Theme.ink)
+            if let detail {
+                Draw.text(detail, in: NSRect(x: 16, y: 31, width: width, height: 17), font: Theme.font(12),
+                          color: pressing ? Theme.danger : Theme.ink2)
+            }
         }
-        column.add(Flow([Buttons.make(model.text.finish, kind: .quiet) { model.finish() }]), gap: 10)
-        return Boxed(column)
+        card.toolTip = title
+        card.addSubview(button)
+        card.onLayout = { bounds in
+            button.frame.origin = NSPoint(x: bounds.width - button.frame.width - 10, y: (bounds.height - button.frame.height) / 2)
+        }
+        return card
     }
 
     /// A message waiting for its time: what it says, and what can still be done about it.

@@ -23,7 +23,7 @@ extension MailModel {
 
     /// What is open first, then everything, newest first.
     func listCompany(_ domain: String) throws {
-        let all = try store.threads(.company(domain), accountID: scope, limit: limit)
+        let all = try addressed(store.threads(.company(domain), accountID: scope, limit: limit))
         let open = all.filter { ends[$0.key].map { $0.kind != .draft } ?? false }
         let rest = all.filter { thread in !open.contains { $0.key == thread.key } }
         threads = open + rest

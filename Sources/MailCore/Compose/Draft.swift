@@ -20,6 +20,8 @@ public struct Draft: Sendable, Equatable, Identifiable {
 
     public var id: String
     public var accountID: String
+    /// One of the account's other addresses; empty for its own.
+    public var sender = ""
     public var threadID: String?
     public var to: [Address]
     public var cc: [Address]

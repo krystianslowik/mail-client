@@ -48,7 +48,7 @@ struct Outbox {
         let files = try draft.files.map {
             OutgoingMIME.File(filename: $0.filename, mimeType: $0.mimeType, data: try store.fileData($0.id))
         }
-        let from = Address(name: try store.ownName(accountID), email: account?.email ?? accountID)
+        let from = Address(name: try store.ownName(accountID), email: draft.sender.isEmpty ? account?.email ?? accountID : draft.sender)
         return OutgoingMessage(draft: draft, from: from, files: files)
     }
 

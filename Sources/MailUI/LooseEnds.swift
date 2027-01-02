@@ -51,10 +51,22 @@ extension MailModel {
         return end.group(now: now()) == .soon ? end.due.map(dueText) : nil
     }
 
+    /// A message of the owner's own says whom it went to, where "Me" would say nothing.
+    func addressed(_ threads: [ThreadSummary]) throws -> [ThreadSummary] {
+        try threads.map { thread in
+            guard ends[thread.key]?.kind == .wait, thread.peerName == nil,
+                  let first = try store.followUpCandidates(thread.key).first else { return thread }
+            var shown = thread
+            let name = first.name.isEmpty ? first.email : first.name
+            (shown.from, shown.participants, shown.peerName, shown.peerEmail) = (text.to(name), [text.to(name)], name, first.email)
+            return shown
+        }
+    }
+
     /// The list, with a heading over the first thread of each group.
     func listLooseEnds() throws {
         let order = try store.looseEnds(accountID: scope, now: now())
-        threads = try store.summaries(order.prefix(limit).map(\.key))
+        threads = try addressed(store.summaries(order.prefix(limit).map(\.key)))
         headings = [:]
         var last: LooseEnd.Group?
         for thread in threads {

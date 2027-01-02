@@ -28,6 +28,11 @@ struct LooseEndUITests {
         #expect(h.model.mailboxRows.first { $0.target == .looseEnds }?.count == h.model.looseEndCount)
     }
 
+    @Test func aWaitSaysForWhom() throws {
+        let h = try list()
+        #expect(h.model.sender(try #require(h.model.threads.first { $0.threadID == "le-asked" })) == "do ewa@borealis.example")
+    }
+
     @Test func archivingHereEndsItAndUndoBringsItBack() throws {
         let h = try list()
         try put(h, on: "le-bill")

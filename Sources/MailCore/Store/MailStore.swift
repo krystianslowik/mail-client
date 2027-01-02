@@ -69,6 +69,28 @@ public final class MailStore: Sendable {
         }
     }
 
+    /// By account: its address and those the owner has sent from in it.
+    static func ownAddresses(_ db: Database) throws -> [String: Set<String>] {
+        var own: [String: Set<String>] = [:]
+        for row in try Row.fetchAll(db, sql: "SELECT id, lower(email) FROM account UNION SELECT account_id, email FROM own_address") {
+            own[row[0], default: []].insert(row[1])
+        }
+        return own
+    }
+
+    /// Other addresses a Gmail account sends from. Having sent from one shows that Gmail allows it:
+    /// From an address it does not know it would put its own there.
+    public func aliases() throws -> [String: [String]] {
+        try db.read { db in
+            var found: [String: [String]] = [:]
+            for row in try Row.fetchAll(db, sql: """
+                SELECT o.account_id, o.email FROM own_address o JOIN account a ON a.id = o.account_id
+                WHERE a.kind = 'gmail' AND o.email <> lower(a.email) ORDER BY o.email
+                """) { found[row[0], default: []].append(row[1]) }
+            return found
+        }
+    }
+
     /// The name the owner last sent under; empty when unknown. Only sent mail counts: anyone can
     /// write our address into a From header.
     public func ownName(_ accountID: String) throws -> String {
@@ -681,8 +703,7 @@ public final class MailStore: Sendable {
         let labelIDs = try db.cachedStatement(sql: """
             SELECT label_id FROM thread_label WHERE account_id = ? AND thread_id = ?
             """)
-        var own: [String: String] = [:]
-        for row in try Row.fetchAll(db, sql: "SELECT id, lower(email) FROM account") { own[row[0]] = row[1] }
+        let own = try ownAddresses(db)
 
         return try keys.compactMap { key in
             let thread: StatementArguments = [key.accountID, key.threadID]
@@ -697,8 +718,8 @@ public final class MailStore: Sendable {
             let whole = try Int.fetchOne(count, arguments: thread) == row["total"] as Int
             for p in try Row.fetchAll(whole ? all : live, arguments: thread) {
                 let name: String = p["name"], email: String = p["email"]
-                if peer == nil && email != own[key.accountID] { peer = (name.isEmpty ? email : name, email) }
-                let short = email == own[key.accountID] ? ThreadSummary.me
+                if peer == nil && own[key.accountID]?.contains(email) != true { peer = (name.isEmpty ? email : name, email) }
+                let short = own[key.accountID]?.contains(email) == true ? ThreadSummary.me
                     : String((name.isEmpty ? email : name).split(separator: " ").first ?? "")
                 if !participants.contains(short) { participants.append(short) }
             }
@@ -734,8 +755,7 @@ public final class MailStore: Sendable {
 
     /// Rows made of the messages of the bin only.
     static func binSummaries(_ db: Database, _ keys: [ThreadKey], _ label: String) throws -> [ThreadSummary] {
-        var own: [String: String] = [:]
-        for row in try Row.fetchAll(db, sql: "SELECT id, lower(email) FROM account") { own[row[0]] = row[1] }
+        let own = try ownAddresses(db)
         return try keys.compactMap { key in
             // From the thread's messages: starting at the label would walk the whole bin for each row.
             let ids = try String.fetchAll(db, sql: """
@@ -752,7 +772,7 @@ public final class MailStore: Sendable {
             var peer: Address?
             for from in all.compactMap({ $0.participants[.from]?.first }) {
                 let name = from.name.isEmpty ? from.email : from.name
-                let mine = from.email == own[key.accountID]
+                let mine = own[key.accountID]?.contains(from.email) == true
                 if peer == nil && !mine { peer = Address(name: name, email: from.email) }
                 let short = mine ? ThreadSummary.me : String(name.split(separator: " ").first ?? "")
                 if !participants.contains(short) { participants.append(short) }

@@ -42,6 +42,7 @@ extension MailStore {
         draft.awaiting = row["awaiting"]
         draft.followUp = FollowUpDelay(code: row["follow_up"])
         draft.followUpFrom = row["follow_up_from"]
+        draft.sender = row["sender"]
         draft.files = try Row.fetchAll(db, sql: """
             SELECT id, filename, mime_type, length(data) AS size FROM draft_attachment WHERE draft_id = ? ORDER BY id
             """, arguments: [draft.id]).map {
@@ -75,18 +76,18 @@ extension MailStore {
                 try db.execute(sql: """
                     INSERT INTO draft (id, account_id, thread_id, recipients, subject, body, quote, in_reply_to,
                       reference_ids, rfc_message_id, gmail_draft_id, gmail_message_id, synced_version, updated,
-                      follow_up, follow_up_from)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                      follow_up, follow_up_from, sender)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, arguments: [draft.id, draft.accountID, draft.threadID, recipients, draft.subject, draft.body,
                                      draft.quote, draft.inReplyTo, draft.references, draft.rfcMessageID,
                                      draft.gmailDraftID, draft.gmailMessageID, draft.syncedVersion,
-                                     Date().timeIntervalSince1970, draft.followUp?.code ?? "", draft.followUpFrom])
+                                     Date().timeIntervalSince1970, draft.followUp?.code ?? "", draft.followUpFrom, draft.sender])
                 return
             }
             let old = try Self.draft(db, row)
             if let expected, expected != old.version { throw DraftError.stale(current: old.version) }
             guard old.state == .editing || old.state == .failed else { throw DraftError.notEditable }
-            guard old.accountID != draft.accountID || old.to != draft.to || old.cc != draft.cc || old.bcc != draft.bcc
+            guard old.accountID != draft.accountID || old.sender != draft.sender || old.to != draft.to || old.cc != draft.cc || old.bcc != draft.bcc
                     || old.subject != draft.subject || old.body != draft.body || old.quote != draft.quote else { return }
             // Another sender means another mailbox: the copy in the old one is removed.
             if old.accountID != draft.accountID {
@@ -95,9 +96,9 @@ extension MailStore {
                                arguments: [draft.id])
             }
             try db.execute(sql: """
-                UPDATE draft SET account_id = ?, recipients = ?, subject = ?, body = ?, quote = ?, version = version + 1,
+                UPDATE draft SET account_id = ?, sender = ?, recipients = ?, subject = ?, body = ?, quote = ?, version = version + 1,
                   state = 'editing', error = NULL, updated = ? WHERE id = ?
-                """, arguments: [draft.accountID, recipients, draft.subject, draft.body, draft.quote,
+                """, arguments: [draft.accountID, draft.sender, recipients, draft.subject, draft.body, draft.quote,
                                  Date().timeIntervalSince1970, draft.id])
         }
         guard let saved = try self.draft(draft.id) else { throw DraftError.missing }

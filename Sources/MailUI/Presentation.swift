@@ -45,7 +45,8 @@ extension MailModel {
     }
 
     public func isOwn(_ address: Address, _ accountID: String) -> Bool {
-        accounts.first { $0.id == accountID }?.email.lowercased() == address.email.lowercased()
+        let email = address.email.lowercased()
+        return accounts.first { $0.id == accountID }?.email.lowercased() == email || aliases[accountID]?.contains(email) == true
     }
 
     public func senderName(_ message: Message, accountID: String) -> String {

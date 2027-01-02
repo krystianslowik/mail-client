@@ -506,6 +506,10 @@ enum Schema {
                 try CompanyIndex.update(db, ThreadKey(row["account_id"], row["thread_id"]))
             }
         }
+        // A reply leaves from the address the mail came to. Empty: the account's own.
+        migrator.registerMigration("v15") { db in
+            try db.execute(sql: "ALTER TABLE draft ADD COLUMN sender TEXT NOT NULL DEFAULT ''")
+        }
         return migrator
     }
 }

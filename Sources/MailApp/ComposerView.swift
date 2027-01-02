@@ -221,11 +221,11 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         textView.setAccessibilityLabel(text.newMessage)
 
         // A reply stays in its thread's account; a new message can leave from any.
-        if composer.draft.inReplyTo.isEmpty && !inline && model.accounts.count > 1 {
-            let ids = model.accounts.map(\.id)
-            let picker = Segmented.make(model.accounts.map(model.displayName),
-                                        selected: ids.firstIndex(of: composer.draft.accountID) ?? 0) { [model] index in
-                model.setSender(ids[index])
+        let senders = model.senderChoices
+        if !senders.isEmpty {
+            let chosen = senders.firstIndex { $0.accountID == composer.draft.accountID && $0.address == composer.draft.sender }
+            let picker = Segmented.make(senders.map(\.title), selected: chosen ?? 0) { [model] index in
+                model.setSender(senders[index].accountID, address: senders[index].address)
             }
             add(picker, name: "from")
         }
