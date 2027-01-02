@@ -327,6 +327,7 @@ extension MailModel {
             let who = switch entry.source {
             case .user: text.byYou
             case .gmail: text.inGmail
+            case .tidy: text.tidyTitle
             case .rule: text.ruleLine(entry.ruleName ?? "")
             }
             return WhyLine(title: "\(when) · \(who): \(parts.joined(separator: ", "))",

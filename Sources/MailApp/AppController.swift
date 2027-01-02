@@ -507,6 +507,10 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             write(task, thread: thread, accountID: accountID, language: language) { [weak self] text, problem in
                 self?.model.wrote(draftID, text, problem: problem)
             }
+        case .tidy(let keys):
+            tidy(keys)
+        case .untidy(let changes):
+            untidy(changes)
         case .copyAgentSetup:
             guard let token = agentToken() else { return }
             NSPasteboard.general.clearContents()
@@ -759,6 +763,54 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
                 if let self { model.reportProblem(model.text.bodyFailed) }
             }
         }
+    }
+
+    /// In parts off the main thread: each holds the store for a moment only.
+    private func tidy(_ keys: [ThreadKey]) {
+        let store = model.store, batch = UUID().uuidString
+        Task { [weak self] in
+            var changes: [LabelChange] = [], done = 0, problem: String?
+            do {
+                for start in stride(from: 0, to: keys.count, by: 500) {
+                    let part = Array(keys[start..<min(start + 500, keys.count)])
+                    changes += try await Self.tidy(part, in: store, batch: batch)
+                    done += part.count
+                    self?.model.tidyProgress(done)
+                }
+            } catch { problem = "\(error)" }
+            self?.model.tidied(changes, threads: done)
+            if let problem { self?.model.reportProblem(problem) }
+            self?.perform(.sync)
+        }
+    }
+
+    private func untidy(_ changes: [LabelChange]) {
+        let store = model.store
+        Task { [weak self] in
+            var problem: String?
+            do { try await Self.untidy(changes, in: store) } catch { problem = "\(error)" }
+            self?.model.untidied()
+            if let problem { self?.model.reportProblem(problem) }
+            self?.perform(.sync)
+        }
+    }
+
+    private nonisolated static func tidy(_ keys: [ThreadKey], in store: MailStore, batch: String) async throws -> [LabelChange] {
+        try await Task.detached {
+            var changes: [LabelChange] = []
+            for start in stride(from: 0, to: keys.count, by: 50) {
+                changes += try store.tidy(Array(keys[start..<min(start + 50, keys.count)]), batch: batch)
+            }
+            return changes
+        }.value
+    }
+
+    private nonisolated static func untidy(_ changes: [LabelChange], in store: MailStore) async throws {
+        try await Task.detached {
+            for start in stride(from: 0, to: changes.count, by: 50) {
+                try store.untidy(Array(changes[start..<min(start + 50, changes.count)]))
+            }
+        }.value
     }
 
     /// What is due today or tomorrow, once, after nine. Also with the window in front: it is no news in the list.

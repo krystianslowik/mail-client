@@ -27,10 +27,18 @@ extension GmailClient: WorkerMailProvider {
 
     public func changes(since cursor: String) async throws -> ChangeSet {
         var result = ChangeSet(cursor: cursor)
+        var partial: Set<String> = []
         var token: String?
         repeat {
             let page = try await history(since: cursor, pageToken: token)
             for record in page.history ?? [] {
+                for (changes, present) in [(record.labelsAdded, true), (record.labelsRemoved, false)] {
+                    for change in changes ?? [] {
+                        // Without the labels it is only known that something changed.
+                        guard let labels = change.labelIds else { partial.insert(change.message.id); continue }
+                        for label in labels { result.effects[change.message.id, default: [:]][label] = present }
+                    }
+                }
                 result.added.formUnion((record.messagesAdded ?? []).map(\.message.id))
                 result.deleted.formUnion((record.messagesDeleted ?? []).map(\.message.id))
                 result.changed.formUnion(((record.labelsAdded ?? []) + (record.labelsRemoved ?? [])).map(\.message.id))
@@ -38,6 +46,7 @@ extension GmailClient: WorkerMailProvider {
             result.cursor = page.historyId
             token = page.nextPageToken
         } while token != nil
+        for id in partial { result.effects[id] = nil }
         return result
     }
 
@@ -59,6 +68,12 @@ extension GmailClient: WorkerMailProvider {
             if add.isEmpty && remove.isEmpty { return labels }
         }
         return try await modify(change.messageID, add: add, remove: remove)
+    }
+
+    public func applyToAll(_ messageIDs: [String], add: [String], remove: [String]) async throws -> Bool {
+        guard !add.contains("TRASH"), !remove.contains("TRASH") else { return false }
+        try await modifyAll(messageIDs, add: add, remove: remove)
+        return true
     }
 
     public func header(_ name: String, of messageID: String) async throws -> String {

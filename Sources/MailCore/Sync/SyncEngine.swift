@@ -133,6 +133,7 @@ public actor SyncEngine {
             // Only now: an answer may have come while the Mac slept.
             try store.checkFollowUps(accountID, now: now())
             try await applyRules(then: fresh)
+            if try store.tidyByAge(accountID, now: now()) { try await push() }
             // After the new mail is announced: a large or failing listing must not hold that up.
             try await listBins()
             try store.setNeedsLogin(accountID, false)
@@ -174,6 +175,8 @@ public actor SyncEngine {
     /// Uploads queued label changes. Local labels stay here.
     private func push() async throws {
         let local = try store.localLabelIDs(accountID)
+        // What is left after this goes one by one.
+        try await pushInBulk(store.pendingChanges(accountID), local: local)
         for change in try store.pendingChanges(accountID) {
             do {
                 var remote = change
@@ -194,6 +197,31 @@ public actor SyncEngine {
                 try store.reject(accountID, change, reason: reason)
             }
             // Other errors stop the sync and keep the queue for the next run.
+        }
+    }
+
+    /// Fewer equal changes than this are not worth a call of their own.
+    private static let bulk = 20
+
+    private func pushInBulk(_ changes: [PendingChange], local: Set<String>) async throws {
+        guard changes.count >= Self.bulk else { return }
+        var groups: [[Set<String>]: [PendingChange]] = [:]
+        for change in changes where local.isDisjoint(with: change.add + change.remove) {
+            groups[[Set(change.add), Set(change.remove)], default: []].append(change)
+        }
+        for (labels, group) in groups where group.count >= Self.bulk {
+            for start in stride(from: 0, to: group.count, by: 1000) {
+                let part = group[start..<min(start + 1000, group.count)]
+                do {
+                    guard try await client.applyToAll(part.map(\.messageID), add: labels[0].sorted(), remove: labels[1].sorted()) else { return }
+                } catch ProviderError.badRequest, ProviderError.notFound {
+                    // One bad id refuses them all: each is asked about alone.
+                    continue
+                }
+                for change in part {
+                    try store.acknowledge(accountID, change, serverLabels: store.expected(accountID, change))
+                }
+            }
         }
     }
 
@@ -281,6 +309,9 @@ public actor SyncEngine {
         known.subtract(try store.headersOnly(accountID, among: Array(known.intersection(added))))
         let new = try await fetch(Array(changed.subtracting(known)), includeBody: true)
         // Current labels are read from the server, so record order does not matter and replays are harmless.
+        // Our own changes come back as news. Asking about each would take as long as sending them one by one.
+        let told = delta.effects.filter { known.contains($0.key) && !added.contains($0.key) }
+        known.subtract(Set(told.keys).subtracting(try store.news(accountID, told)))
         let labels = known.isEmpty ? [:] : try await client.currentLabels(Array(known))
         let gone = known.subtracting(labels.keys)
         try store.applyChanges(accountID, upserts: new, labels: labels, deleted: deleted.union(gone),

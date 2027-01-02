@@ -55,6 +55,10 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
         mail[id]!.labels = labels
         record("labelsAdded", id)
     }
+    /// Sizes of the calls that changed many messages, and the labels those told of in the history.
+    var batches: [Int] = []
+    private var told: [Int: [String]] = [:]
+
     private func record(_ kind: String, _ id: String) {
         historyID += 1
         history.append((historyID, kind, id))
@@ -158,10 +162,25 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
             let start = Int(query["pageToken"] ?? "0") ?? 0
             var result: [String: Any] = [
                 "historyId": String(historyID),
-                "history": records.dropFirst(start).prefix(pageSize).map { [$0.1: [["message": ["id": $0.2]]]] },
+                "history": records.dropFirst(start).prefix(pageSize).map { entry in
+                    var change: [String: Any] = ["message": ["id": entry.2]]
+                    if let labels = told[entry.0] { change["labelIds"] = labels }
+                    return [entry.1: [change]]
+                },
             ]
             if start + pageSize < records.count { result["nextPageToken"] = String(start + pageSize) }
             return json(result)
+        case "/messages/batchModify":
+            struct Batch: Decodable { var ids: [String]; var addLabelIds: [String]; var removeLabelIds: [String] }
+            let batch = try! JSONDecoder().decode(Batch.self, from: request.body!)
+            batches.append(batch.ids.count)
+            for id in batch.ids {
+                mail[id]?.labels.formUnion(batch.addLabelIds)
+                mail[id]?.labels.subtract(batch.removeLabelIds)
+                record("labelsRemoved", id)
+                told[historyID] = batch.removeLabelIds
+            }
+            return HTTPResponse(status: 204, body: Data())
         case _ where path.hasPrefix("/threads/"):
             let thread = String(path.dropFirst("/threads/".count))
             let messages = mail.values.filter { $0.thread == thread }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }

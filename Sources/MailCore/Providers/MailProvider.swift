@@ -42,6 +42,8 @@ public struct ChangeSet: Sendable, Equatable {
     public var added: Set<String>
     /// Labels may have changed, moves included.
     public var changed: Set<String>
+    /// What the server says became of the labels, for changes it tells in full: message, label, present.
+    public var effects: [String: [String: Bool]] = [:]
     /// Gone from the account altogether, not merely moved.
     public var deleted: Set<String>
     /// Opaque. Stored once everything above is, so a quit in between asks again.
@@ -135,6 +137,8 @@ public protocol MailProvider: Sendable {
     /// Archive, trash, spam, star, read, move and labels, all as labels added and removed. Returns
     /// the server labels the message then has. Local labels never reach this.
     func apply(_ change: PendingChange) async throws -> Set<String>
+    /// The same change for many messages in one call. False when the server has none such.
+    func applyToAll(_ messageIDs: [String], add: [String], remove: [String]) async throws -> Bool
 
     /// One header that is not stored.
     func header(_ name: String, of messageID: String) async throws -> String
@@ -155,6 +159,10 @@ public protocol MailProvider: Sendable {
     func search(_ query: SearchQuery, limit: Int) async throws -> [String]
     /// The signature set on the server, as HTML. Asked for only with `.serverSignature`.
     func signature(_ email: String) async throws -> String
+}
+
+extension MailProvider {
+    public func applyToAll(_ messageIDs: [String], add: [String], remove: [String]) async throws -> Bool { false }
 }
 
 /// What the worker needs besides. Gmail only.

@@ -34,7 +34,7 @@ public struct GmailClient: Sendable {
             var labelsAdded: [Change]?
             var labelsRemoved: [Change]?
         }
-        struct Change: Decodable { var message: Ref }
+        struct Change: Decodable { var message: Ref; var labelIds: [String]? }
     }
 
     public func profile() async throws -> Profile { try await get("/profile") }
@@ -78,6 +78,12 @@ public struct GmailClient: Sendable {
         let payload = try JSONEncoder().encode(["addLabelIds": add, "removeLabelIds": remove])
         let result: GmailMessage = try await request("POST", "/messages/\(id)/modify", [], payload)
         return Set(result.labelIds ?? [])
+    }
+
+    /// At most 1000 messages. The answer is empty.
+    func modifyAll(_ ids: [String], add: [String], remove: [String]) async throws {
+        let payload = try JSONEncoder().encode(["ids": ids, "addLabelIds": add, "removeLabelIds": remove])
+        _ = try await perform("POST", base + "/messages/batchModify", payload)
     }
 
     /// The trash has calls of its own: Gmail does not promise that `modify` takes the TRASH label.

@@ -238,6 +238,20 @@ struct Polish: Strings {
     let remindButton = "Przypomnij"
     let followUpsTitle = "Czekam"
     let looseEndsTitle = "Do załatwienia"
+    let tidyTitle = "Sprzątanie"
+    let tidyKeeps = "Zostają: z gwiazdką, szkice, sprawy do załatwienia i te, na które czekasz. Nic nie jest usuwane."
+    let olderThan = "Starsze niż"
+    let tidyOnce = "Zabierz je z odebranych"
+    let tidyByItself = "Archiwizuj automaty po"
+    let tidyByItselfHint = "Newslettery, powiadomienia, paragony. Maile od ludzi zostają."
+    let whoFills = "Kto zapycha skrzynkę"
+    let always = "Zawsze"
+    let alwaysHint = "Archiwizuj teraz i odtąd"
+    let nothingToTidy = "Nie ma czego sprzątać"
+    func days(_ count: Int) -> String { count == 7 ? "tydzień" : count == 30 ? "miesiąc" : count == 90 ? "3 miesiące" : "\(count) dni" }
+    func archiveCount(_ count: String) -> String { "Archiwizuj \(count)" }
+    func inboxHolds(_ shown: String, _ count: Int) -> String { "W odebranych: \(shown)" }
+    func tidyRunning(_ done: String, _ total: String) -> String { "Archiwizuję: \(done) z \(total)" }
     let readsMail = "Czytaj nowe maile do listy spraw"
     let readsMailHint = "Wysyła każdy nowy mail poza newsletterami"
     let companies = "Firmy"

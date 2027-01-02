@@ -238,6 +238,20 @@ public protocol Strings: Sendable {
     var remindButton: String { get }
     var followUpsTitle: String { get }
     var looseEndsTitle: String { get }
+    var tidyTitle: String { get }
+    var tidyKeeps: String { get }
+    var olderThan: String { get }
+    var tidyOnce: String { get }
+    var tidyByItself: String { get }
+    var tidyByItselfHint: String { get }
+    var whoFills: String { get }
+    var always: String { get }
+    var alwaysHint: String { get }
+    var nothingToTidy: String { get }
+    func days(_ count: Int) -> String
+    func archiveCount(_ count: String) -> String
+    func inboxHolds(_ shown: String, _ count: Int) -> String
+    func tidyRunning(_ done: String, _ total: String) -> String
     var readsMail: String { get }
     var readsMailHint: String { get }
     var companies: String { get }

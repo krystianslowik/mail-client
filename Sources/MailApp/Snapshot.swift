@@ -223,6 +223,10 @@ enum Snapshot {
             model.go(to: .looseEnds)
             model.open(ThreadKey("projekt", "le-client"), byUser: false)
         },
+        Scenario(name: "settings-tidy") { model in
+            DemoMail.looseEnds(model)
+            model.showSettings(.tidy)
+        },
         Scenario(name: "company") { model in
             DemoMail.looseEnds(model)
             model.go(to: .company("borealis.example"))

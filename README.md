@@ -31,6 +31,12 @@ Lista tego, co wisi, niezależnie od folderu: terminy z maili (polski, niemiecki
 
 Pasek pokazuje firmy, z którymi piszesz, od najnowszej. Strona firmy zbiera ludzi, pliki i wszystkie wątki ze wszystkich folderów. G otwiera firmę bieżącego wątku, prawy przycisk przypina ją albo ukrywa.
 
+## Sprzątanie
+
+Zabiera z odebranych wszystko starsze niż tydzień, miesiąc albo trzy, w tle i z cofaniem. Zostają maile z gwiazdką, szkice, sprawy do załatwienia i te, na które czekasz. Niżej lista nadawców, którzy zapychają skrzynkę: jednorazowo albo zawsze (reguła). Automaty mogą też znikać same po wybranej liczbie dni. Nic nie jest usuwane.
+
+Odpowiedź wychodzi z adresu, na który mail przyszedł, jeśli z tego adresu już kiedyś wysyłałeś przez to konto Gmail.
+
 ## Szukanie
 
 Operatory jak w Gmailu: `from:` `to:` `cc:` `subject:` `label:` `has:attachment` `filename:` `is:unread|read|starred` `in:inbox|sent|trash|spam|anywhere` `before:` `after:` `older_than:` `newer_than:`, cudzysłowy i `-` do wykluczania. Treść maili starszych niż 90 dni nie jest na tym Macu: wiersz na końcu wyników (albo drugi Enter) pyta Gmaila. Agent nie przeszukuje spamu ani kosza.

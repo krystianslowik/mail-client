@@ -70,6 +70,8 @@ public struct Split: Codable, Sendable, Equatable, Identifiable {
 /// Where a change to a thread came from.
 public enum ChangeSource: String, Codable, Sendable {
     case user, gmail, rule
+    /// Cleaning up, by hand or by age: it says nothing about where a sender belongs.
+    case tidy
 }
 
 /// One line of "why is this here".

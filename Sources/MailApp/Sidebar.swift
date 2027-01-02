@@ -366,6 +366,7 @@ final class SidebarView: NSView {
         case .rules: "slider.horizontal.3"
         case .review: "questionmark.circle"
         case .splits: "rectangle.split.3x1"
+        case .tidy: "sparkles"
         }
     }
 

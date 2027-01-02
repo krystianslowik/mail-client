@@ -238,6 +238,20 @@ struct English: Strings {
     let remindButton = "Remind me"
     let followUpsTitle = "Waiting"
     let looseEndsTitle = "Loose ends"
+    let tidyTitle = "Clean up"
+    let tidyKeeps = "Starred mail, drafts, loose ends and mail you wait on stay. Nothing is deleted."
+    let olderThan = "Older than"
+    let tidyOnce = "Move them out of the inbox"
+    let tidyByItself = "Archive automated mail after"
+    let tidyByItselfHint = "Newsletters, notifications, receipts. Mail from people stays."
+    let whoFills = "Who fills the inbox"
+    let always = "Always"
+    let alwaysHint = "Archive now and from now on"
+    let nothingToTidy = "Nothing to clean up"
+    func days(_ count: Int) -> String { count == 7 ? "1 week" : count == 30 ? "1 month" : count == 90 ? "3 months" : "\(count) days" }
+    func archiveCount(_ count: String) -> String { "Archive \(count)" }
+    func inboxHolds(_ shown: String, _ count: Int) -> String { "\(shown) \(count == 1 ? "thread" : "threads") in the inbox" }
+    func tidyRunning(_ done: String, _ total: String) -> String { "Archiving: \(done) of \(total)" }
     let readsMail = "Read new mail for loose ends"
     let readsMailHint = "Every new mail except newsletters is sent"
     let companies = "Companies"

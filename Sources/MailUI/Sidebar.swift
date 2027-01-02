@@ -21,7 +21,7 @@ public struct SidebarRow: Equatable, Sendable {
         case more
         /// A split of the inbox; its symbol number.
         case split(Int)
-        case rules, splits, review
+        case rules, splits, review, tidy
         case company
         /// Shows the companies that were left out.
         case moreCompanies
@@ -127,7 +127,8 @@ extension MailModel {
             .map { SidebarRow(kind: .mailbox($0.1), title: $0.0, target: $0.1, count: $0.2,
                               selected: editor == nil && isSelected($0.1)) }
         return later + review + [SidebarRow(kind: .rules, title: text.rulesTitle, selected: editor?.isRules == true),
-         SidebarRow(kind: .splits, title: text.splitsTitle, selected: editor?.isRules == false)]
+         SidebarRow(kind: .splits, title: text.splitsTitle, selected: editor?.isRules == false),
+         SidebarRow(kind: .tidy, title: text.tidyTitle, selected: settings == .tidy)]
     }
 
     public var sidebarSections: [SidebarSection] {

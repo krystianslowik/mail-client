@@ -64,6 +64,7 @@ final class SettingsView: NSView, FormHost {
         case .ai: text.aiSection
         case .worker: text.workerTitle
         case .data: text.dataTitle
+        case .tidy: text.tidyTitle
         }
     }
 
@@ -183,6 +184,7 @@ final class SettingsView: NSView, FormHost {
         case .snippets: snippetsPage(column)
         case .worker: workerPage(column)
         case .data: dataPage(column)
+        case .tidy: tidyPage(column)
         case .ai: aiPage(column)
         }
         scroller.relayout()

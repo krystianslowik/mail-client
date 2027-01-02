@@ -8,7 +8,7 @@ public enum Key: Equatable, Sendable {
 
 /// Sections that have something working in them; the others arrive with their features.
 public enum SettingsSection: CaseIterable, Sendable {
-    case general, accounts, labels, reading, writing, snippets, ai, worker, data, shortcuts
+    case general, accounts, tidy, labels, reading, writing, snippets, ai, worker, data, shortcuts
 }
 
 /// Signing in, as far as the window shows it.
@@ -72,6 +72,10 @@ public enum Effect: Equatable, Sendable {
     /// Ask the user for the model provider's key.
     case askKey
     case copyAgentSetup
+    /// Archive these in the background, in parts, then call `tidied`.
+    case tidy([ThreadKey])
+    /// Put them back, then call `untidied`.
+    case untidy([LabelChange])
     case newAgentToken
     case summarize(ThreadKey, language: String)
     case askWorkerSecret
@@ -179,6 +183,10 @@ public final class MailModel {
     var lastClosed: [ClosedEnd] = []
     /// Other addresses the accounts send from.
     var aliases: [String: [String]] = [:]
+    public internal(set) var tidyPage = TidyPage()
+    public internal(set) var tidyAge = 30
+    public internal(set) var tidying: TidyProgress?
+    var lastTidy: [LabelChange] = []
     var companies: [Company] = []
     var companyChoice = CompanyChoice()
     public internal(set) var companyPage: CompanyPage?
@@ -677,6 +685,7 @@ public final class MailModel {
         case .moreCompanies: toggleMoreCompanies()
         case .rules: showRules()
         case .splits: showSplits()
+        case .tidy: showSettings(.tidy)
         case .review: go(to: .review)
         default: if let target = row.target { go(to: target) }
         }
@@ -786,6 +795,7 @@ public final class MailModel {
     // MARK: Settings
 
     public func showSettings(_ section: SettingsSection = .general) {
+        if section == .tidy { loadTidy() }
         closeComposer()
         editor = nil
         settings = section
@@ -912,6 +922,7 @@ public final class MailModel {
             lastSnoozes = [:]
             lastFollowUps = []
             lastClosed = []
+            lastTidy = []
             revealed = nil
             pendingSend = nil
             cursorBeforeAction = cursor
@@ -1080,6 +1091,14 @@ public final class MailModel {
 
     public func undo() {
         if undoSend() { return }
+        if !lastTidy.isEmpty {
+            let changes = lastTidy
+            lastTidy = []
+            toast = nil
+            tidying = TidyProgress(done: 0, total: 0)
+            onChange()
+            return onEffect(.untidy(changes))
+        }
         guard !lastChanges.isEmpty || !lastFollowUps.isEmpty || !lastClosed.isEmpty else { return }
         attempt {
             try store.revert(lastChanges)
@@ -1105,6 +1124,7 @@ public final class MailModel {
         lastSnoozes = [:]
         lastFollowUps = []
         lastClosed = []
+        lastTidy = []
         revealed = nil
         pendingSend = nil
         cursorBeforeAction = cursor
@@ -1308,6 +1328,7 @@ public final class MailModel {
             (OverlayRow(title: text.settings, shortcut: "⌘,"), { self.showSettings() }),
             (OverlayRow(title: text.rulesTitle), { self.showRules() }),
             (OverlayRow(title: text.splitsTitle), { self.showSplits() }),
+            (OverlayRow(title: text.tidyTitle), { self.showSettings(.tidy) }),
             (OverlayRow(title: text.snippetsTitle), { self.showSettings(.snippets) }),
             (OverlayRow(title: text.keyboardShortcuts, shortcut: "?"), { self.show(.shortcuts) }),
         ]
