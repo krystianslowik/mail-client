@@ -56,7 +56,11 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
         subjectField.cell?.isScrollable = true
         subjectField.delegate = self
         for (field, which) in [(toField, Composer.Field.to), (ccField, .cc), (bccField, .bcc)] {
-            field.changed = { [model] value in model.edit(which, value) }
+            // A field that loses the keyboard to another message says its value once more: not into that one.
+            field.changed = { [weak self, model] value in
+                guard let self, self.shown == model.composer?.draft.id else { return }
+                model.edit(which, value)
+            }
             field.resized = { [weak self] in self?.needsLayout = true }
             field.completing = { [weak self, model] query, taken in
                 model.complete(which, query, taken: taken)
@@ -227,10 +231,11 @@ final class ComposerView: NSView, NSTextFieldDelegate, NSTextViewDelegate {
             let chosen = senders.firstIndex { $0.accountID == composer.draft.accountID && $0.address == composer.draft.sender }
             let titles = senders.map(\.title), width = titles.reduce(0) { $0 + Draw.width($1, Theme.font(13, .semibold)) + 26 }
             // Side by side while they are few; else the one chosen, and a list to search.
-            let picker = senders.count <= MailModel.accountsInRow && width < 420
+            let room = bounds.width > 0 ? bounds.width - 2 * Self.side - 64 : 420
+            let picker = senders.count <= MailModel.accountsInRow && width < min(420, room)
                 ? Segmented.make(titles, selected: chosen ?? 0) { [model] index in
                     model.setSender(senders[index].accountID, address: senders[index].address)
-                } : Buttons.choice(model.senderTitle, label: text.pickSender) { [model] in model.pickSender() }
+                } : Buttons.choice(model.senderTitle, label: text.pickSender, room: room) { [model] in model.pickSender() }
             add(picker, name: "from")
         }
         for file in composer.draft.files { add(chip(file), name: "file") }

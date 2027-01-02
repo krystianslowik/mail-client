@@ -127,11 +127,11 @@ public actor IMAPProvider: MailProvider {
         var known = try stored()
         var chosen: [MailboxRole: String] = [:]
         for box in known.values where box.role != .other { chosen[box.role] = box.id }
-        let roles = IMAPFolders.roles(folders, chosen: chosen)
+        let roles = IMAPFolders.roles(folders, chosen: chosen), prefix = await session.prefix()
         var boxes: [ServerMailbox] = []
         for folder in folders {
             var box = known.removeValue(forKey: folder.wire) ?? ServerMailbox(id: folder.wire, name: "")
-            box.name = IMAPFolders.name(folder)
+            box.name = IMAPFolders.name(folder, under: prefix)
             box.role = roles[folder.wire] ?? .other
             box.delimiter = folder.delimiter
             try store.saveMailbox(accountID, box)
@@ -202,7 +202,7 @@ public actor IMAPProvider: MailProvider {
         guard kind == .folder else { return .local(name, kind: kind) }
         return try await locked { session in
             let delimiter = try await folders(session).first { !$0.delimiter.isEmpty }?.delimiter ?? "/"
-            let wire = ModifiedUTF7.encode(name.replacingOccurrences(of: "/", with: delimiter))
+            let wire = await session.prefix() + ModifiedUTF7.encode(name.replacingOccurrences(of: "/", with: delimiter))
             do {
                 try await session.create(wire)
             } catch let refusal as IMAPRefusal {
@@ -238,7 +238,8 @@ public actor IMAPProvider: MailProvider {
     }
 
     /// Notes where these UIDs of the selected mailbox are, and which messages they are.
-    private func listing(_ session: IMAPSession, _ selected: IMAPSelected, _ uids: [Int64]) async throws -> [Seen] {
+    private func listing(_ session: IMAPSession, _ selected: IMAPSelected, _ uids: [Int64],
+                         gone: Set<Int64> = []) async throws -> [Seen] {
         var seen: [Seen] = []
         for batch in stride(from: 0, to: uids.count, by: 500).map({ Array(uids[$0..<min($0 + 500, uids.count)]) }) {
             let fetched = try await session.fetch(UIDSet(batch), "UID FLAGS INTERNALDATE RFC822.SIZE \(Self.headerFields)").messages
@@ -248,7 +249,7 @@ public actor IMAPProvider: MailProvider {
                 let key = Self.headerKey(IMAPMIME.headers(item.sections["HEADER"] ?? []), size: item.size)
                 let location = ServerLocation(mailboxID: selected.mailbox, uidValidity: selected.uidValidity,
                                               uid: item.uid, flags: Self.flagText(flags))
-                seen.append(Seen(id: try store.localID(accountID, at: location, messageID: key), uid: item.uid,
+                seen.append(Seen(id: try store.localID(accountID, at: location, messageID: key, gone: gone), uid: item.uid,
                                  date: item.internalDate ?? .distantPast))
             }
         }
@@ -434,15 +435,12 @@ public actor IMAPProvider: MailProvider {
                 if modseq && selected.highestModSeq == was.m && selected.uidNext == was.n
                     && selected.exists == known.count { continue }
 
-                var new: [Seen] = []
+                var new: [Int64] = []
                 if selected.uidNext > was.n {
-                    let uids = try await present(session, [.raw("UID \(was.n):*")])
+                    new = try await present(session, [.raw("UID \(was.n):*")])
                         .filter { $0 >= was.n && $0 < selected.uidNext }
-                    new = try await listing(session, selected, uids)
-                    changed.formUnion(new.map(\.id))
-                    arrived(new, from: was.n)
                 }
-                let fresh = Set(new.map(\.uid))
+                let fresh = Set(new)
                 var gone: Set<Int64> = []
                 var unknown: [Int64] = []
                 if modseq {
@@ -485,12 +483,17 @@ public actor IMAPProvider: MailProvider {
                     }
                     gone = Set(known.keys.filter { !current.contains($0) })
                 }
+                // After what is gone is known: mail that left the folder and came back is not new.
+                let seen = try await listing(session, selected, new, gone: gone)
+                let back = Set(gone.compactMap { ids[box.id]?[$0] })
+                changed.formUnion(seen.map(\.id))
+                arrived(seen.filter { !back.contains($0.id) }, from: was.n)
                 for uid in gone {
                     guard let location = known[uid] else { continue }
                     stale.append(location)
                     if let id = ids[box.id]?[uid] { changed.insert(id) }
                 }
-                changed.formUnion(try await listing(session, selected, unknown).map(\.id))
+                changed.formUnion(try await listing(session, selected, unknown, gone: gone).map(\.id))
             }
             for gone in vanishedFolders {
                 stale += before[gone] ?? []
@@ -620,7 +623,7 @@ public actor IMAPProvider: MailProvider {
         for (mailbox, group) in Dictionary(grouping: ids.filter { found[$0] != nil }, by: { found[$0]![0].box.id }) {
             try await session.select(mailbox)
             let uids = group.map { found[$0]![0].location.uid }
-            let items = try await session.fetch(UIDSet(uids), "UID INTERNALDATE BODYSTRUCTURE BODY.PEEK[HEADER]").messages
+            let items = try await whole(session, uids)
             let byUID = Dictionary(items.map { ($0.uid, $0) }, uniquingKeysWith: { a, _ in a })
             for id in group {
                 guard let item = byUID[found[id]![0].location.uid] else { continue }
@@ -628,6 +631,23 @@ public actor IMAPProvider: MailProvider {
             }
         }
         return ids.compactMap { byID[$0] }
+    }
+
+    /// One damaged message must not stop the account: when the server refuses them together, each is asked
+    /// for alone, then only its headers, and one refused even then is left out.
+    private func whole(_ session: IMAPSession, _ uids: [Int64]) async throws -> [IMAPFetch] {
+        func refused(_ refusal: IMAPRefusal) -> Bool { refusal.code == "SERVERBUG" || !Self.passing.contains(refusal.code) }
+        do {
+            return try await session.fetch(UIDSet(uids), "UID INTERNALDATE BODYSTRUCTURE BODY.PEEK[HEADER]").messages
+        } catch let refusal as IMAPRefusal where refused(refusal) {
+            if uids.count > 1 {
+                var items: [IMAPFetch] = []
+                for uid in uids { items += try await whole(session, [uid]) }
+                return items
+            }
+            do { return try await session.fetch(UIDSet(uids), "UID INTERNALDATE BODY.PEEK[HEADER]").messages }
+            catch let refusal as IMAPRefusal where refused(refusal) { return [] }
+        }
     }
 
     private func message(_ session: IMAPSession, _ id: String, _ item: IMAPFetch, _ found: [Found],
@@ -761,7 +781,8 @@ public actor IMAPProvider: MailProvider {
             target = try role(.sent)
         } else if remove.contains("TRASH") || remove.contains("SPAM") {
             let mine = try store.message(accountID, change.messageID)?.participants[.from]?.first?.email == accountID
-            target = try mine ? role(.sent) : role(.inbox)
+            let from = try store.origin(accountID, change.messageID)
+            target = try boxes.first { $0.id == from } ?? (mine ? role(.sent) : role(.inbox))
         } else if remove.contains("INBOX") || change.remove.contains(where: { $0.hasPrefix(Self.labelPrefix) }) {
             guard places.contains(where: { removed.contains($0.box.id) }) else { return }
             target = try role(.archive)
@@ -769,10 +790,16 @@ public actor IMAPProvider: MailProvider {
             return
         }
         let everything = add.contains("TRASH") || add.contains("SPAM")
-        var moving = places.filter { $0.box.id != target.id && (everything || removed.contains($0.box.id)) }
+        // A thread is filed or comes back whole, but the owner's own mail stays in Sent and a draft in Drafts.
+        let movable = everything ? places : places.filter { $0.box.role != .sent && $0.box.role != .drafts }
+        guard !movable.isEmpty else { return }
+        if everything, !places.contains(where: { $0.box.role == .trash || $0.box.role == .spam }), let from = places.first {
+            try store.setOrigin(accountID, change.messageID, from.box.id)
+        }
+        var moving = movable.filter { $0.box.id != target.id && (everything || removed.contains($0.box.id)) }
         // Adding a folder alone moves the message there.
         if moving.isEmpty && !everything && !places.contains(where: { $0.box.id == target.id }),
-           let first = places.first { moving = [first] }
+           let first = movable.first { moving = [first] }
         for place in moving {
             let moved = try await move(session, change.messageID, place, to: target)
             places.removeAll { $0.location == place.location }

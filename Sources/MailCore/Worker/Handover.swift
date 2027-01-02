@@ -28,7 +28,7 @@ public struct Handover: Sendable {
         for draft in try store.drafts(accountID: accountID) where draft.state == .queued {
             if let job = draft.workerJob {
                 try await follow(draft, job, enabled: enabled)
-            } else if enabled, let due = draft.sendAt, due > now().addingTimeInterval(Self.soon),
+            } else if enabled, !store.held.contains(draft.id), let due = draft.sendAt, due > now().addingTimeInterval(Self.soon),
                       draft.gmailDraftID != nil, draft.syncedVersion >= draft.version {
                 let job = UUID().uuidString
                 // Written down before the request: if the answer is lost, neither side guesses.

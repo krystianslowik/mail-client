@@ -122,6 +122,25 @@ final class HTMLView: NSView, Sizing, WKNavigationDelegate {
         return .cancel
     }
 
+    /// The end of loading waits for every picture, and one server may never answer. What is there is
+    /// measured before that.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        Task { [weak self, weak webView] in
+            for pause in [250, 1000, 3000] {
+                try? await Task.sleep(for: .milliseconds(pause))
+                guard let self, let webView, webView === self.web, !self.loaded else { return }
+                self.fit()
+            }
+        }
+    }
+
+    /// The system may end the process that draws it. A new one is made.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard webView === web else { return }
+        setNearScreen(false)
+        setNearScreen(true)
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         // Page scripts are off; the measuring is the app asking.
         loaded = true

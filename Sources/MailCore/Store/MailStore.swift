@@ -2,6 +2,7 @@ import Foundation
 import GRDB
 
 public final class MailStore: Sendable {
+    public let held = HeldDrafts()
     let db: any DatabaseWriter
 
     public init(path: String) throws {
@@ -53,6 +54,17 @@ public final class MailStore: Sendable {
                 """, arguments: [id, email, slot, kind.rawValue, server.json])
             try db.execute(sql: "INSERT OR IGNORE INTO sync_state (account_id) VALUES (?)", arguments: [id])
         }
+    }
+
+    /// What the server turned out to lack, or to have by now.
+    func setMissing(_ id: String, _ capability: ProviderCapabilities, _ missing: Bool) throws {
+        guard var server = try accounts().first(where: { $0.id == id })?.server else { return }
+        var lacking = ProviderCapabilities(rawValue: server.missing ?? 0)
+        guard lacking.contains(capability) != missing else { return }
+        if missing { lacking.insert(capability) } else { lacking.remove(capability) }
+        server.missing = lacking.isEmpty ? nil : lacking.rawValue
+        let json = server.json
+        try write { db in try db.execute(sql: "UPDATE account SET settings = ? WHERE id = ?", arguments: [json, id]) }
     }
 
     public func removeAccount(_ id: String) throws {
@@ -320,6 +332,13 @@ public final class MailStore: Sendable {
         }
     }
 
+    func ids(_ accountID: String, since: Date, generation: Int) throws -> [String] {
+        try db.read { db in
+            try String.fetchAll(db, sql: "SELECT id FROM message WHERE account_id = ? AND date >= ? AND generation = ?",
+                                arguments: [accountID, since.timeIntervalSince1970, generation])
+        }
+    }
+
     public func message(_ accountID: String, _ id: String) throws -> Message? {
         try db.read { db in try Self.message(db, accountID, id) }
     }
@@ -359,7 +378,7 @@ public final class MailStore: Sendable {
                        subject: row["subject"], snippet: row["snippet"], labelIDs: labels,
                        participants: participants, messageIDHeader: row["message_id_header"],
                        references: row["reference_ids"], listID: row["list_id"],
-                       listUnsubscribe: row["list_unsubscribe"], bodyText: bodies ? row["body_text"] : nil,
+                       listUnsubscribe: row["list_unsubscribe"], bodyText: bodies ? (row["body_text"] as String?)?.unixLines : nil,
                        bodyHTML: bodies ? row["body_html"] : nil, attachments: attachments)
         message.autoSubmitted = row["auto_submitted"]
         message.precedence = row["precedence"]
@@ -399,7 +418,7 @@ public final class MailStore: Sendable {
                 THEN calendar_method ELSE excluded.calendar_method END
             RETURNING rowid
             """, arguments: [accountID, m.id, threadID, m.date.timeIntervalSince1970, m.subject, m.snippet,
-                             m.messageIDHeader, m.references, m.listID, m.listUnsubscribe, m.bodyText,
+                             m.messageIDHeader, m.references, m.listID, m.listUnsubscribe, m.bodyText?.unixLines,
                              m.bodyHTML, generation, m.autoSubmitted, m.precedence,
                              m.partsComplete, m.calendarMethod])!
         try db.execute(sql: "DELETE FROM participant WHERE account_id = ? AND message_id = ?",
@@ -423,11 +442,23 @@ public final class MailStore: Sendable {
             try db.execute(sql: "INSERT OR IGNORE INTO own_address (account_id, email) VALUES (?, ?)", arguments: [accountID, from])
         }
 
-        let body = try String.fetchOne(db, sql: "SELECT body_text FROM message WHERE rowid = ?",
-                                       arguments: [rowID]) ?? m.snippet
-        let people = m.participants.values.flatMap { $0 }.map { "\($0.name) \($0.email)" }
-        let content = Folding.fold(([m.subject, body] + people + m.attachments.map(\.filename))
-            .joined(separator: "\n"))
+        try index(db, rowID)
+    }
+
+    /// Writes what searching finds the message by, from what is stored: a refetch of the headers alone
+    /// keeps the body and the files that are here.
+    static func index(_ db: Database, _ rowID: Int64) throws {
+        guard let row = try Row.fetchOne(db.cachedStatement(sql: """
+            SELECT account_id, id, subject, COALESCE(body_text, snippet) AS body FROM message WHERE rowid = ?
+            """), arguments: [rowID]) else { return }
+        let key: StatementArguments = [row["account_id"] as String, row["id"] as String]
+        let people = try String.fetchAll(db.cachedStatement(sql: """
+            SELECT name || ' ' || email FROM participant WHERE account_id = ? AND message_id = ?
+            """), arguments: key)
+        let files = try String.fetchAll(db.cachedStatement(sql: """
+            SELECT filename FROM attachment WHERE account_id = ? AND message_id = ?
+            """), arguments: key)
+        let content = Folding.fold(([row["subject"], row["body"]] + people + files).joined(separator: "\n"))
         try db.execute(sql: "DELETE FROM message_fts WHERE rowid = ?", arguments: [rowID])
         try db.execute(sql: "INSERT INTO message_fts (rowid, content) VALUES (?, ?)", arguments: [rowID, content])
     }

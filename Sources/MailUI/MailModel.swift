@@ -36,7 +36,8 @@ public enum Effect: Equatable, Sendable {
     case saveLanguage(Language)
     case saveReading(ReadingMode)
     /// Create the label in Gmail for these accounts, then call `apply(name:)`.
-    case createLabel(name: String, kind: LabelKind, accountIDs: [String], apply: Bool = true)
+    /// `keys`: the threads it is meant for, whatever is open when the server has answered.
+    case createLabel(name: String, kind: LabelKind, accountIDs: [String], keys: [ThreadKey] = [], apply: Bool = true)
     case removeAccount(String)
     /// Ask for the directory permission, then call `setPhotos`.
     case enablePhotos(accountID: String)
@@ -126,6 +127,12 @@ public struct Toast: Equatable, Sendable {
     public var text: String
     public var canUndo: Bool
     public var seconds: Double = 6
+    /// Two archives say the same, and each has its own time on screen.
+    private let id = UUID()
+
+    public init(text: String, canUndo: Bool, seconds: Double = 6) {
+        (self.text, self.canUndo, self.seconds) = (text, canUndo, seconds)
+    }
 }
 
 /// All state and keyboard behaviour of the window. No AppKit, so it is tested on Linux.
@@ -173,7 +180,7 @@ public final class MailModel {
     public var hasWorkerSecret = false
     public internal(set) var workerStatus = WorkerState.unknown
     /// The waiting message the picker gives another time.
-    var rescheduling: String?
+    var rescheduling: String? { didSet { store.held.setTimed(rescheduling) } }
     /// The picker of a time is asking for a typed one.
     public internal(set) var customTime = false
     /// When each snoozed thread returns.
@@ -216,7 +223,7 @@ public final class MailModel {
             done(error)
         }
     }
-    public internal(set) var composer: Composer?
+    public internal(set) var composer: Composer? { didSet { store.held.setOpen(composer?.draft.id) } }
     public internal(set) var snippets: [Snippet] = []
     /// What `{my_name}` stands for; until one is typed, the Mac's user, set by the app.
     public internal(set) var myName = ""
@@ -270,7 +277,7 @@ public final class MailModel {
     /// Messages sent off from the composer.
     public internal(set) var sends = 0
     var sendDue = Date.distantPast
-    private var reportedFailures: Set<String> = []
+    var reportedFailures: Set<String> = []
     public let now: () -> Date
     public var onChange: () -> Void = {}
     public var onEffect: (Effect) -> Void = { _ in }
@@ -282,6 +289,7 @@ public final class MailModel {
     public private(set) var cursor: ThreadKey?
     /// Opened from a notification but not among the listed; it stays while it is being looked at.
     private var revealed: ThreadKey?
+    private var overlayTargets: [ThreadKey] = []
     public internal(set) var marked: Set<ThreadKey> = []
     public internal(set) var messages: [Message] = []
     private var expanded: [String: Bool] = [:]
@@ -335,7 +343,7 @@ public final class MailModel {
     public private(set) var limit = 50
     private var lastChanges: [LabelChange] = []
     /// Snoozes the last action dropped, so that undo brings them back.
-    private var lastSnoozes: [ThreadKey: Date] = [:]
+    var lastSnoozes: [ThreadKey: Date] = [:]
     /// Marked unread while open: the pending mark as read must not take that back.
     private var keptUnread: Set<ThreadKey> = []
     /// The open thread that is about to be marked as read. For the reader it already is.
@@ -733,7 +741,7 @@ public final class MailModel {
     /// `count` is nil when the account's sync ends.
     public func setSyncProgress(_ accountID: String, _ count: Int?) {
         syncing[accountID] = count
-        reload()
+        refresh()
     }
 
     public var sidebarState: SidebarState {
@@ -854,8 +862,23 @@ public final class MailModel {
         if threads.contains(where: { $0.key == key }) { open(key) }
     }
 
+    /// Re-reads the store for news from outside. The thread being read stays on screen and under the keys,
+    /// also when it was moved elsewhere or pushed out of the rows loaded.
+    public func refresh() {
+        if let cursor, !cursor.isBundle, search == nil, !listsWriting { revealed = cursor }
+        reload()
+    }
+
+    /// Puts the cursor on a thread, listed here or not.
+    func bringUp(_ key: ThreadKey) {
+        guard key != cursor else { return }
+        revealed = key
+        attempt { try keepRevealed() }
+        if threads.contains(where: { $0.key == key }) { setCursor(key) }
+    }
+
     private func keepRevealed() throws {
-        guard let key = revealed, search == nil, !threads.contains(where: { $0.key == key }),
+        guard let key = revealed, search == nil, bundleOf(key) == nil, !threads.contains(where: { $0.key == key }),
               let thread = try store.summary(key) else { return }
         threads.insert(thread, at: threads.firstIndex { $0.date < thread.date } ?? threads.count)
     }
@@ -1112,6 +1135,8 @@ public final class MailModel {
             return onEffect(.untidy(changes))
         }
         guard !lastChanges.isEmpty || !lastFollowUps.isEmpty || !lastClosed.isEmpty else { return }
+        // A reply belongs to the thread it was begun in, and the cursor goes elsewhere. It is saved.
+        if composer?.inline == true { closeComposer() }
         attempt {
             try store.revert(lastChanges)
             try store.restoreFollowUps(lastFollowUps)
@@ -1238,8 +1263,8 @@ public final class MailModel {
         reload()
     }
 
-    private func targetAccounts(missing name: String) -> [String] {
-        Set(targets.map(\.accountID)).filter { id in !(labels[id] ?? []).contains { MailLabel.sameName($0.name, name) } }.sorted()
+    private func targetAccounts(missing name: String, among keys: [ThreadKey]) -> [String] {
+        Set(keys.map(\.accountID)).filter { id in !(labels[id] ?? []).contains { MailLabel.sameName($0.name, name) } }.sorted()
     }
 
     private func isOnAllTargets(_ name: String) -> Bool {
@@ -1248,20 +1273,22 @@ public final class MailModel {
     }
 
     /// Moves to the folder, or toggles the label, chosen in the picker. Creates it first where missing.
-    public func apply(name: String, as kind: LabelKind) {
+    public func apply(name: String, as kind: LabelKind, on chosen: [ThreadKey]? = nil) {
         labelsChanged() // the label may have just been created
-        let missing = targetAccounts(missing: name)
+        let keys = chosen ?? targets
+        let missing = targetAccounts(missing: name, among: keys)
         if !missing.isEmpty {
-            onEffect(.createLabel(name: name, kind: kind, accountIDs: missing))
+            onEffect(.createLabel(name: name, kind: kind, accountIDs: missing, keys: keys))
             return
         }
         if kind == .folder {
-            puttingAway(targets, saying: { self.text.moved(to: name, $0) }) {
-                perform({ self.text.moved(to: name, $0) }, way: .left) { try actions.move($0, toFolder: name) }
+            puttingAway(keys, saying: { self.text.moved(to: name, $0) }) {
+                perform({ self.text.moved(to: name, $0) }, way: .left, on: keys) { try actions.move($0, toFolder: name) }
             }
         } else {
-            let on = !isOnAllTargets(name)
-            perform({ on ? self.text.added(name, $0) : self.text.removed(name, $0) }) {
+            // One made for these threads goes on them; it cannot be on all of them already.
+            let on = chosen != nil || !isOnAllTargets(name)
+            perform({ on ? self.text.added(name, $0) : self.text.removed(name, $0) }, on: keys) {
                 try actions.setLabel($0, name: name, on: on)
             }
         }
@@ -1277,8 +1304,9 @@ public final class MailModel {
     public func show(_ kind: Overlay, query: String = "") {
         if ![.commands, .sendLater, .followUp, .aiDraft, .shortcuts, .snippetName, .sendCheck, .renameLabel, .deleteLabel, .sender, .account].contains(kind) && targets.isEmpty { return }
         // Trash and spam only give back or keep.
-        if bin != nil && [.folders, .labels, .snooze].contains(kind) { return }
+        if bin != nil && [.folders, .labels, .snooze].contains(kind) || kind == .snooze && !targetsCan(.archive) { return }
         overlay = kind
+        overlayTargets = targets
         overlayQuery = query
         overlayIndex = 0
         onChange()
@@ -1428,7 +1456,7 @@ public final class MailModel {
         }
         // What the account cannot do is not offered.
         var hidden: Set<String> = []
-        if !targetsCan(.archive) { hidden.insert(text.archive) }
+        if !targetsCan(.archive) { hidden.formUnion([text.archive, text.snooze + "…"]) }
         if !targetsCan(.spam) { hidden.insert(text.reportSpam) }
         if !targetsCan(.star) { hidden.formUnion([text.star, text.unstar]) }
         if onBundle { hidden.formUnion([text.reportSpam, text.star, text.unstar]) }
@@ -1489,6 +1517,10 @@ public final class MailModel {
         guard entries.indices.contains(index) else { return }
         // The sheet only informs: whatever is under it stays.
         if overlay == .shortcuts { return closeOverlay() }
+        // A sync may have taken the thread away under the list: then nothing is done to its neighbour.
+        if composer == nil, [.folders, .labels, .snooze, .followUp, .commands].contains(overlay), targets != overlayTargets {
+            return closeOverlay()
+        }
         overlay = nil
         // A command acts on the mail, so the mail comes back into view.
         settings = nil
@@ -1594,7 +1626,7 @@ public final class MailModel {
         // Mail keys must not act on a list that is not on screen.
         if settings != nil || editor != nil {
             if settings == .snippets && !typing && snippetKey(key) { return true }
-            guard key == .character("[") else { return false }
+            guard !typing, key == .character("[") else { return false }
             toggleSidebar()
             return true
         }

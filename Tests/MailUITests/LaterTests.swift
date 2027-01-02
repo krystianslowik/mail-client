@@ -58,7 +58,7 @@ struct LaterTests {
         #expect(try !model.store.wakeSnoozed(thread.accountID, now: Date()))
         #expect(try model.store.wakeSnoozed(thread.accountID, now: Date().addingTimeInterval(40 * 3600)))
         let back = try model.store.thread(thread.key)
-        #expect(back.allSatisfy { $0.labelIDs.contains("INBOX") } && back.last?.labelIDs.contains("UNREAD") == true)
+        #expect(back.allSatisfy { $0.labelIDs.contains("INBOX") != $0.labelIDs.contains("SENT") } && back.last?.labelIDs.contains("UNREAD") == true)
         model.reload()
         #expect(model.threads.isEmpty && model.snoozes.isEmpty)
     }

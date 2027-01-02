@@ -23,7 +23,11 @@ enum IMAPFolders {
     }
 
     /// The name to show: decoded, with "/" between levels.
-    static func name(_ folder: IMAPFolder) -> String {
+    static func name(_ folder: IMAPFolder, under prefix: String = "") -> String {
+        // Where every folder is under "INBOX.", saying so each time tells nobody anything.
+        if !prefix.isEmpty, folder.wire.hasPrefix(prefix), folder.wire.count > prefix.count {
+            return name(IMAPFolder(wire: String(folder.wire.dropFirst(prefix.count)), delimiter: folder.delimiter, attributes: folder.attributes))
+        }
         let decoded = ModifiedUTF7.decode(folder.wire)
         return folder.delimiter.isEmpty || folder.delimiter == "/" ? decoded
             : decoded.replacingOccurrences(of: folder.delimiter, with: "/")

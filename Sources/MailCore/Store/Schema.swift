@@ -533,6 +533,22 @@ enum Schema {
             ) WITHOUT ROWID;
             """)
         }
+        // A full listing had dropped the names of files from the search text.
+        migrator.registerMigration("v18") { db in
+            try db.execute(sql: """
+            CREATE TABLE binned_from (
+              account_id TEXT NOT NULL,
+              message_id TEXT NOT NULL,
+              mailbox_id TEXT NOT NULL,
+              PRIMARY KEY (account_id, message_id),
+              FOREIGN KEY (account_id, message_id) REFERENCES message(account_id, id) ON DELETE CASCADE
+            ) WITHOUT ROWID;
+            """)
+            for row in try Int64.fetchAll(db, sql: """
+                SELECT DISTINCT m.rowid FROM attachment a CROSS JOIN message m ON m.account_id = a.account_id AND m.id = a.message_id
+                WHERE a.filename <> ''
+                """) { try MailStore.index(db, row) }
+        }
         return migrator
     }
 }

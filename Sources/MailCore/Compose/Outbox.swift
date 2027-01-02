@@ -18,6 +18,7 @@ struct Outbox {
         for id in try store.unresolvedSends(accountID, before: now().addingTimeInterval(-Self.patience)) {
             try await resolve(id)
         }
+        var unsent: ProviderError?
         for draft in try store.drafts(accountID: accountID) where draft.state == .queued && draft.workerJob == nil {
             // A message days past its time is no longer what was meant: the owner decides again.
             if let due = draft.sendAt, due < now().addingTimeInterval(-Self.stale) {
@@ -32,13 +33,18 @@ struct Outbox {
                 }
                 continue
             }
-            try await send(draft.id)
+            // One that cannot go now must not hold up the others.
+            do { try await send(draft.id) } catch let error as ProviderError {
+                guard case .notSent = error else { throw error }
+                unsent = unsent ?? error
+            }
         }
         for draft in try store.dirtyDrafts(accountID) where serverDrafts {
             do { try await upload(draft) } catch ProviderError.badRequest(let reason) {
                 try store.setSendState(draft.id, .failed, error: reason)
             }
         }
+        if let unsent { throw unsent }
     }
 
     private var serverDrafts: Bool { client.capabilities.contains(.serverDrafts) }
@@ -52,12 +58,12 @@ struct Outbox {
         return OutgoingMessage(draft: draft, from: from, files: files)
     }
 
-    private func upload(_ draft: Draft) async throws {
+    private func upload(_ draft: Draft, orNew: Bool = true) async throws {
         let outgoing = try message(draft)
         let saved: RemoteDraft
         do {
             saved = try await client.saveDraft(id: draft.gmailDraftID, message: outgoing)
-        } catch ProviderError.notFound where draft.gmailDraftID != nil {
+        } catch ProviderError.notFound where orNew && draft.gmailDraftID != nil {
             // Removed elsewhere, but changed here since: keep what was written.
             saved = try await client.saveDraft(id: nil, message: outgoing)
         }
@@ -68,8 +74,15 @@ struct Outbox {
     private func send(_ id: String) async throws {
         guard try store.claimSend(id, now: now()), var draft = try store.draft(id) else { return }
         do {
-            if serverDrafts, draft.gmailDraftID == nil || draft.version > draft.syncedVersion {
-                try await upload(draft)
+            // Also when nothing changed here: the server sends its own copy, and that may have been
+            // edited or deleted elsewhere since. What goes out is what this app shows.
+            if serverDrafts {
+                if draft.gmailDraftID != nil, draft.version <= draft.syncedVersion {
+                    do { try await upload(draft, orNew: false) } catch ProviderError.notFound {
+                        // Deleted elsewhere, or sent from there: that is asked first.
+                        return try await settle(draft, draftID: nil)
+                    }
+                } else { try await upload(draft) }
                 guard let fresh = try store.draft(id) else { return }
                 draft = fresh
             }
@@ -108,7 +121,10 @@ struct Outbox {
         switch try await client.sendStatus(draftID: draftID, rfcMessageID: draft.rfcMessageID) {
         case .sent: try store.sent(draft.id, at: min(now(), draft.sendAt ?? now()))
         case .notSent: try store.setSendState(draft.id, .queued)
-        case .unknown: try store.setSendState(draft.id, .failed, error: "unconfirmed")
+        case .unknown:
+            try store.setSendState(draft.id, .failed, error: "unconfirmed")
+            // The server has no copy: when the owner says to send it all the same, a new one is made.
+            try store.forgetRemoteDraft(draft.id)
         }
     }
 }

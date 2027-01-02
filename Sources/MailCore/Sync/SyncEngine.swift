@@ -95,8 +95,12 @@ public actor SyncEngine {
         var draft = Draft(accountID: accountID, threadID: message.threadID,
                           to: message.participants[.to] ?? [], cc: message.participants[.cc] ?? [],
                           bcc: message.participants[.bcc] ?? [], subject: message.subject,
-                          body: message.bodyText ?? "", references: message.references)
+                          body: (message.bodyText ?? "").unixLines, references: message.references)
         draft.inReplyTo = message.references.split(separator: " ").last.map(String.init) ?? ""
+        // Begun from another address of the account, it goes on from that one.
+        if let from = message.participants[.from]?.first?.email.lowercased(), try store.aliases()[accountID]?.contains(from) == true {
+            draft.sender = from
+        }
         draft.gmailDraftID = remote
         draft.gmailMessageID = messageID
         draft.syncedVersion = 1
@@ -121,19 +125,21 @@ public actor SyncEngine {
         do {
             try store.saveLabels(accountID, try await client.labels())
             try await push()
-            // Mail that cannot go out (the SMTP server is away) must not hold up what comes in.
-            var unsent: ProviderError?
-            do { try await Outbox(accountID: accountID, store: store, client: client, now: now).run() }
-            catch let error as ProviderError {
-                guard case .notSent = error else { throw error }
-                unsent = error
-            }
+            var unsent = try await sendOut()
             await handOver()
             let fresh = try await pull()
+            // A thread that an answer brought back is not snoozed any more, before anybody archives it.
+            try store.wakeSnoozed(accountID, now: now())
             // Only now: an answer may have come while the Mac slept.
             try store.checkFollowUps(accountID, now: now())
             try await applyRules(then: fresh)
             if try store.tidyByAge(accountID, now: now()) { try await push() }
+            // The rest of a long queue, a part at a time: what the owner writes meanwhile goes out, and new mail comes in.
+            while try !store.pendingChanges(accountID).isEmpty {
+                try await push()
+                unsent = try await sendOut() ?? unsent
+                try await applyRules(then: try await pull())
+            }
             // After the new mail is announced: a large or failing listing must not hold that up.
             try await listBins()
             try store.setNeedsLogin(accountID, false)
@@ -142,6 +148,16 @@ public actor SyncEngine {
             try store.setNeedsLogin(accountID, true)
             throw AuthError.reauthorizationRequired
         }
+    }
+
+    /// Mail that cannot go out (the SMTP server is away) must not hold up what comes in.
+    private func sendOut() async throws -> ProviderError? {
+        do { try await Outbox(accountID: accountID, store: store, client: client, now: now).run() }
+        catch let error as ProviderError {
+            guard case .notSent = error else { throw error }
+            return error
+        }
+        return nil
     }
 
     /// The worker being away must not stop the mail; what it holds simply stays held.
@@ -172,12 +188,15 @@ public actor SyncEngine {
         if !still.isEmpty { arrived(still) }
     }
 
+    /// So many changes go one by one before anything else gets its turn.
+    private static let singles = 100
+
     /// Uploads queued label changes. Local labels stay here.
     private func push() async throws {
         let local = try store.localLabelIDs(accountID)
         // What is left after this goes one by one.
         try await pushInBulk(store.pendingChanges(accountID), local: local)
-        for change in try store.pendingChanges(accountID) {
+        for change in try store.pendingChanges(accountID).prefix(Self.singles) {
             do {
                 var remote = change
                 remote.add.removeAll { local.contains($0) }
@@ -278,6 +297,16 @@ public actor SyncEngine {
             try store.savePage(accountID, messages: messages, generation: sync.generation,
                                nextPhase: phase, nextPageToken: token)
             if finished { break }
+        }
+        if let window = client.rechecked {
+            // Two weeks more: a listing may have been interrupted for days.
+            let recent = try store.ids(accountID, since: now().addingTimeInterval(-window - 14 * 86_400), generation: sync.generation)
+            for start in stride(from: 0, to: recent.count, by: 500) {
+                let part = Array(recent[start..<min(start + 500, recent.count)])
+                let labels = try await client.currentLabels(part)
+                try store.applyChanges(accountID, upserts: [], labels: labels, deleted: Set(part).subtracting(labels.keys),
+                                       historyID: sync.startHistoryID)
+            }
         }
         try store.finishFullSync(accountID, sync: sync)
     }

@@ -239,6 +239,7 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         root.update()
         let focus = window.firstResponder as? NSView
         let inSettings = focus?.isDescendant(of: root.settings) == true || focus?.isDescendant(of: root.editor) == true
+            || root.pane.note.map { focus?.isDescendant(of: $0.editor) == true } == true
         if model.overlay == nil && model.composer == nil && !inSettings {
             if model.search != nil, model.settings == nil, model.cursor == nil || model.search == "" {
                 if window.firstResponder !== root.list.searchField.currentEditor() {
@@ -354,8 +355,8 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             onLanguage()
         case .saveReading(let mode):
             if !demo { UserDefaults.standard.set(mode.rawValue, forKey: "reading") }
-        case .createLabel(let name, let kind, let accountIDs, let apply):
-            createLabel(name: name, kind: kind, accountIDs: accountIDs, apply: apply)
+        case .createLabel(let name, let kind, let accountIDs, let keys, let apply):
+            createLabel(name: name, kind: kind, accountIDs: accountIDs, keys: keys, apply: apply)
         case .enablePhotos(let accountID):
             enablePhotos(accountID)
         case .disablePhotos(let accountID):
@@ -727,17 +728,17 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             defer { self?.asking.remove(accountID) }
             do {
                 let changed = try await runner.run(accountID)
-                self?.model.reload()
+                self?.model.refresh()
                 if changed { try await self?.engine(accountID).sync() }
                 // Last: rules and their labels never wait for it.
                 guard let language = self?.model.language.name else { return }
-                if try await runner.readNew(accountID, language: language) { self?.model.reload() }
-                if try await runner.proposeReplies(accountID, language: language) { self?.model.reload() }
+                if try await runner.readNew(accountID, language: language) { self?.model.refresh() }
+                if try await runner.proposeReplies(accountID, language: language) { self?.model.refresh() }
             } catch AIError.busy {
                 // Tried again after the next sync.
             } catch {
                 if let self {
-                    model.reload()
+                    model.refresh()
                     model.reportProblem(explain(error))
                 }
             }
@@ -936,11 +937,11 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
                     self?.refreshPhotos(account.id)
                 } catch AuthError.reauthorizationRequired {
                     self?.model.setSyncProgress(account.id, nil)
-                    self?.model.reload()
+                    self?.model.refresh()
                 } catch {
                     self?.model.setSyncProgress(account.id, nil)
                     // What came back from a snooze came back without the network.
-                    self?.model.reload()
+                    self?.model.refresh()
                     if let self { model.reportProblem(model.text.syncFailed(account.email, error.localizedDescription)) }
                 }
             }
@@ -963,7 +964,7 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         }
     }
 
-    private func createLabel(name: String, kind: LabelKind, accountIDs: [String], apply: Bool) {
+    private func createLabel(name: String, kind: LabelKind, accountIDs: [String], keys: [ThreadKey], apply: Bool) {
         Task { [weak self] in
             guard let self else { return }
             do {
@@ -974,7 +975,7 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
                     label.kind = kind
                     try model.store.addLabel(accountID, label)
                 }
-                if apply { model.apply(name: name, as: kind) } else { model.reload() }
+                if apply { model.apply(name: name, as: kind, on: keys) } else { model.reload() }
             } catch {
                 model.reportProblem(model.text.labelFailed(name, error.localizedDescription))
             }

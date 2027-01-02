@@ -89,7 +89,8 @@ extension MailStore {
     /// The local id of what the server has at `location`, noting the place. A message seen before
     /// under the same Message-ID, and not already in this mailbox (under this UIDVALIDITY), is the same one: that is how a
     /// move or a new UIDVALIDITY keeps its id. Otherwise a new id is made.
-    public func localID(_ accountID: String, at location: ServerLocation, messageID header: String) throws -> String {
+    public func localID(_ accountID: String, at location: ServerLocation, messageID header: String,
+                        gone: Set<Int64> = []) throws -> String {
         try write { db in
             let key: StatementArguments = [accountID, location.mailboxID, location.uidValidity, location.uid,
                                            location.remoteID]
@@ -98,6 +99,8 @@ extension MailStore {
                   AND uid = ? AND remote_id = ?
                 """, arguments: key)
             if id == nil && !header.isEmpty {
+                // A place the mailbox no longer holds does not count: it left and came back.
+                let left = gone.isEmpty ? "" : " AND l.uid NOT IN (\(gone.map(String.init).joined(separator: ",")))"
                 id = try String.fetchOne(db, sql: """
                     SELECT c.id FROM (
                       SELECT message_id AS id FROM message_location
@@ -105,7 +108,7 @@ extension MailStore {
                       UNION SELECT id FROM message
                         WHERE account_id = ?1 AND message_id_header = ?2 AND message_id_header <> ''
                     ) c WHERE NOT EXISTS (SELECT 1 FROM message_location l
-                      WHERE l.account_id = ?1 AND l.message_id = c.id AND l.mailbox_id = ?3 AND l.uid_validity = ?4) LIMIT 1
+                      WHERE l.account_id = ?1 AND l.message_id = c.id AND l.mailbox_id = ?3 AND l.uid_validity = ?4\(left)) LIMIT 1
                     """, arguments: [accountID, header, location.mailboxID, location.uidValidity])
             }
             let found = id ?? UUID().uuidString
@@ -138,6 +141,23 @@ extension MailStore {
             try Row.fetchAll(db, sql: """
                 SELECT * FROM message_location WHERE account_id = ? AND message_id = ? ORDER BY mailbox_id, uid
                 """, arguments: [accountID, messageID]).map(Self.location)
+        }
+    }
+
+    /// The folder a message was thrown away from, which undoing it needs, also after a restart.
+    func setOrigin(_ accountID: String, _ messageID: String, _ mailbox: String) throws {
+        try write { db in
+            try db.execute(sql: """
+                INSERT OR REPLACE INTO binned_from (account_id, message_id, mailbox_id)
+                SELECT account_id, id, ?3 FROM message WHERE account_id = ?1 AND id = ?2
+                """, arguments: [accountID, messageID, mailbox])
+        }
+    }
+
+    func origin(_ accountID: String, _ messageID: String) throws -> String? {
+        try db.read { db in
+            try String.fetchOne(db, sql: "SELECT mailbox_id FROM binned_from WHERE account_id = ? AND message_id = ?",
+                                arguments: [accountID, messageID])
         }
     }
 

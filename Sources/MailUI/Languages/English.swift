@@ -238,6 +238,8 @@ struct English: Strings {
     let remindButton = "Remind me"
     let followUpsTitle = "Waiting"
     let looseEndsTitle = "Loose ends"
+    let unreadState = "Unread"
+    let markedState = "Selected"
     let pickSender = "Send from"
     let pickAccount = "Switch account"
     let proposesReplies = "Write replies ahead"

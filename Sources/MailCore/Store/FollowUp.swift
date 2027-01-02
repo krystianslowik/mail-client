@@ -282,6 +282,12 @@ extension MailStore {
                     try Self.insert(db, wait)
                     changed = true
                 }
+                // Gmail puts an answer under a new subject into a thread of its own, and so goes what comes back.
+                if let moved: String = sent?["thread_id"], moved != wait.threadID {
+                    wait.threadID = moved
+                    try Self.insert(db, wait)
+                    changed = true
+                }
                 let messages = try Self.live(db, wait.key)
                 // The sent copy may not be here yet; anything older than the send is no answer.
                 let anchor = sent.map { Date(timeIntervalSince1970: $0["date"]) } ?? wait.since

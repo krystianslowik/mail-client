@@ -22,7 +22,8 @@ extension MailModel {
         if let thread = next.draft.threadID { attempt { try store.dropProposal(ThreadKey(next.draft.accountID, thread)) } }
         let own = String(rest.drop { $0 == "\n" })
         // Nothing of the owner's in it yet: then there is nothing to save.
-        if own == next.seed, (try? store.draft(next.draft.id)) == nil { composer?.body = own } else { edit(.body, own) }
+        func bare(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if bare(own) == bare(next.seed), (try? store.draft(next.draft.id)) == nil { composer?.body = next.seed } else { edit(.body, own) }
         reload()
     }
 

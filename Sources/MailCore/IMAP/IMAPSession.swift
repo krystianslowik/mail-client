@@ -53,6 +53,7 @@ final class IMAPSession: @unchecked Sendable {
     private let stream: any MailStream
     private var tag = 0
     private(set) var capabilities: Set<String> = []
+    private var known: String?
     private(set) var selected: IMAPSelected?
     private(set) var qresync = false
     /// False once anything went wrong in the middle of a command.
@@ -428,6 +429,19 @@ final class IMAPSession: @unchecked Sendable {
         guard has("UIDPLUS"), done.codeName == "APPENDUID", done.code.count > 2, let validity = done.code[1].number,
               let uid = done.code[2].number, UIDSet.valid(validity), UIDSet.valid(uid) else { return nil }
         return (validity, uid)
+    }
+
+    /// What the names of the user's own folders begin with, e.g. "INBOX.". Empty for most servers.
+    func prefix() async -> String {
+        if let known { return known }
+        var found = ""
+        if has("NAMESPACE"), let result = try? await command([.raw("NAMESPACE")]),
+           let line = result.data.first(where: { $0.values.first?.text?.uppercased() == "NAMESPACE" }), line.values.count > 1 {
+            found = line.values[1].list?.first?.list?.first?.text ?? ""
+            if found.uppercased().hasPrefix("INBOX") { found = "INBOX" + found.dropFirst(5) }
+        }
+        known = found
+        return found
     }
 
     func create(_ mailbox: String) async throws {

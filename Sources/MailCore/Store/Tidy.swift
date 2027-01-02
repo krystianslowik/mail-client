@@ -24,10 +24,15 @@ extension MailStore {
         AND NOT EXISTS (SELECT 1 FROM follow_up f WHERE f.account_id = t.account_id AND f.thread_id = t.thread_id)
         """
 
+    /// Accounts with somewhere to put what leaves the inbox.
+    private func archiving() throws -> Set<String> {
+        Set(try accounts().filter { $0.capabilities.contains(.archive) }.map(\.id))
+    }
+
     /// Inbox threads whose newest mail is older than `date`, or all from one sender, oldest first.
     public func tidyKeys(before date: Date? = nil, from sender: String? = nil, accountID: String? = nil, keeping open: [LooseEnd],
                          machines: Bool = false, limit: Int = .max) throws -> [ThreadKey] {
-        let kept = Set(open.map(\.key))
+        let kept = Set(open.map(\.key)), able = try archiving()
         return try db.read { db in
             let rows = try Row.fetchCursor(db, sql: """
                 SELECT t.account_id, t.thread_id, p.email, m.list_unsubscribe, m.auto_submitted, m.precedence
@@ -41,7 +46,7 @@ extension MailStore {
             var found: [ThreadKey] = []
             while found.count < limit, let row = try rows.next() {
                 let key = ThreadKey(row["account_id"], row["thread_id"])
-                if kept.contains(key) { continue }
+                if kept.contains(key) || !able.contains(key.accountID) { continue }
                 if machines, !Bundling.isMachine(from: row["email"] ?? "", listUnsubscribe: row["list_unsubscribe"],
                                                  autoSubmitted: row["auto_submitted"], precedence: row["precedence"]) { continue }
                 found.append(key)
@@ -61,7 +66,8 @@ extension MailStore {
 
     /// Who fills the inbox, the most first.
     public func inboxSenders(accountID: String? = nil, limit: Int = 40) throws -> [InboxSender] {
-        try db.read { db in
+        let able = try archiving()
+        return try db.read { db in
             try Row.fetchAll(db, sql: """
                 SELECT t.account_id, p.email, MAX(p.name) AS name, COUNT(*) AS threads, MAX(t.latest) AS latest
                 FROM thread_label l CROSS JOIN thread t ON t.account_id = l.account_id AND t.thread_id = l.thread_id
@@ -70,7 +76,7 @@ extension MailStore {
                   AND NOT EXISTS (SELECT 1 FROM own_address o WHERE o.email = p.email)
                   AND NOT EXISTS (SELECT 1 FROM account o WHERE lower(o.email) = p.email)
                 GROUP BY t.account_id, p.email HAVING COUNT(*) > 1 ORDER BY COUNT(*) DESC, latest DESC LIMIT ?2
-                """, arguments: [accountID, limit]).map {
+                """, arguments: [accountID, limit]).filter { able.contains($0["account_id"]) }.map {
                 InboxSender(accountID: $0["account_id"], address: Address(name: $0["name"], email: $0["email"]),
                             threads: $0["threads"], latest: Date(timeIntervalSince1970: $0["latest"]))
             }

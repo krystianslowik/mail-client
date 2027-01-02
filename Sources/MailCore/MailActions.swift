@@ -75,8 +75,8 @@ public struct MailActions: Sendable {
 
     public func toInbox(_ threads: [ThreadKey]) throws -> [LabelChange] {
         try edit(threads) { messages in
-            messages.filter { $0.labels.isDisjoint(with: Self.binLabels.union(["DRAFT"])) }
-                .map { ($0.id, ["INBOX"], []) }
+            MailStore.received(messages.filter { $0.labels.isDisjoint(with: Self.binLabels.union(["DRAFT"])) })
+                .map { ($0, ["INBOX"], []) }
         }
     }
 

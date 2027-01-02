@@ -181,6 +181,9 @@ extension MailStore {
             WHERE t.account_id = ? AND t.thread_id = ? AND l.is_system = 0
             """), arguments: [key.accountID, key.threadID])
         var facts = Facts(message: message, everyone: everyone, labels: labels, own: own)
+        // Earlier migrations sort threads too, before the table is there.
+        if try db.tableExists("own_address") { facts.aliases = try String.fetchSet(db.cachedStatement(sql: "SELECT email FROM own_address WHERE account_id = ?"),
+                                            arguments: [key.accountID]) }
         if needs?.contains(where: { $0.field == .ai }) ?? true {
             facts.answers = try answers(db, key.accountID, message.id)
         }

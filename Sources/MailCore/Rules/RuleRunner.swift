@@ -182,6 +182,8 @@ extension MailStore {
             let current = try String.fetchSet(db, sql: """
                 SELECT label_id FROM effective_label WHERE account_id = ? AND message_id = ?
                 """, arguments: [key.accountID, id])
+            // Where folders hold the mail, filing one of these would take it out of the trash or the drafts.
+            if !current.isDisjoint(with: ["TRASH", "SPAM", "DRAFT"]) { continue }
             let add = plan.add.subtracting(current), remove = plan.remove.intersection(current)
             if add.isEmpty && remove.isEmpty { continue }
             try queue(db, key.accountID, id, add: add, remove: remove)

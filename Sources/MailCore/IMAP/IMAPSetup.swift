@@ -114,7 +114,8 @@ public struct IMAPSetup: Sendable {
         let session = try await open()
         var folders = IMAPFolders.usable(try await session.list())
         var roles = IMAPFolders.roles(folders, chosen: chosen)
-        for (role, name) in [(MailboxRole.sent, "Sent"), (.trash, "Trash")] where !roles.values.contains(role) {
+        let prefix = await session.prefix()
+        for (role, name) in [(MailboxRole.sent, prefix + "Sent"), (.trash, prefix + "Trash")] where !roles.values.contains(role) {
             if !folders.contains(where: { $0.wire == name }) {
                 try await session.create(name)
                 folders = IMAPFolders.usable(try await session.list())

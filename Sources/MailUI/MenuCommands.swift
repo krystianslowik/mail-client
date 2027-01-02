@@ -100,7 +100,7 @@ extension MailModel {
         case .trash, .toggleRead: mail && !targets.isEmpty && !listsWriting
         case .spam: mail && !targets.isEmpty && !listsWriting && !onBundle && targetsBin != .trash && targetsCan(.spam)
         case .star: mail && !targets.isEmpty && !onBundle && !listsWriting && bin == nil && targetsCan(.star)
-        case .snooze: mail && bin == nil && targets.contains { !$0.threadID.hasPrefix("draft:") }
+        case .snooze: mail && bin == nil && targetsCan(.archive) && targets.contains { !$0.threadID.hasPrefix("draft:") }
         case .followUp: mail && bin == nil && !listsWriting && targets.contains { !$0.threadID.hasPrefix("draft:") }
         case .sidebar, .shortcuts, .reading: true
         }

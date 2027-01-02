@@ -153,7 +153,7 @@ final class ThreadPaneView: NSView {
         }
         needsLayout = true
         guard next != signature else { return }
-        let sameThread = next.thread?.key == signature?.thread?.key
+        let sameThread = next.thread?.key == signature?.thread?.key && next.company?.domain == signature?.company?.domain
         signature = next
         if !sameThread {
             showImages = []
@@ -330,6 +330,7 @@ final class ThreadPaneView: NSView {
             }
             if !state.writing && !state.items.isEmpty { column.add(answerRow(hasDraft: state.hasDraft), gap: 4) }
         } else if let page = state.company {
+            if let problem = state.problem { column.add(note(problem)) }
             add(page, to: column)
         } else if let bundle = state.bundle {
             column.add(Paragraph.make(model.sender(bundle), size: 20, weight: .semibold))
@@ -465,7 +466,7 @@ final class ThreadPaneView: NSView {
                     body.add(imagesRow(message.id), gap: 10)
                 }
             case .text(let text):
-                body.add(Paragraph.make(text.trimmingCharacters(in: .whitespacesAndNewlines), size: 15, lineSpacing: 5))
+                body.add(Paragraph.mail(text.trimmingCharacters(in: .whitespacesAndNewlines)) { [weak self] in self?.onLink($0) })
             case .loading:
                 body.add(Paragraph.make(model.text.loadingBody, size: 13, color: Theme.ink2))
             }

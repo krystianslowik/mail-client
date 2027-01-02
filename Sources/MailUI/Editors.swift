@@ -107,22 +107,19 @@ extension MailModel {
 
     public func newRule() {
         editorProblem = nil
-        editor = .rules(Rule(name: "", conditions: [Condition(.fromDomain)], actions: [RuleAction(.addLabel)]), trial: nil)
-        onChange()
+        open(.rules(Rule(name: "", conditions: [Condition(.fromDomain)], actions: [RuleAction(.addLabel)]), trial: nil))
     }
 
     /// A rule that files mail under this name; the owner says which mail.
     public func newRule(filing name: String, as kind: LabelKind) {
         editorProblem = nil
         let action = RuleAction(kind == .folder ? .moveToFolder : .addLabel, name)
-        editor = .rules(Rule(name: name, conditions: [Condition(.fromDomain)], actions: [action]), trial: nil)
-        onChange()
+        open(.rules(Rule(name: name, conditions: [Condition(.fromDomain)], actions: [action]), trial: nil))
     }
 
     public func newSplit() {
         editorProblem = nil
-        editor = .splits(Split(name: "", conditions: [Condition(.fromDomain)]))
-        onChange()
+        open(.splits(Split(name: "", conditions: [Condition(.fromDomain)])))
     }
 
     /// `quiet` for typing: the field already shows the text, so nothing is repainted.

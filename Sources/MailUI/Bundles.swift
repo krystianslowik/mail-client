@@ -65,7 +65,9 @@ extension MailModel {
     func bundledThreads() throws -> [ThreadSummary]? {
         bundles = [:]
         let writing = Set(drafts.compactMap { draft in draft.threadID.map { ThreadKey(draft.accountID, $0) } })
-        let found = try store.bundles(mailbox, accountID: scope, excluding: writing)
+        // Nor does one that came back because nobody answered.
+        let fired = Set(followUps.values.filter { $0.firedAt != nil }.map(\.key))
+        let found = try store.bundles(mailbox, accountID: scope, excluding: writing.union(fired))
         guard !found.isEmpty else { return nil }
         let members = Set(found.flatMap { $0.threads.map(\.key) })
         // As many more as are folded away, so the page stays full.
@@ -78,7 +80,8 @@ extension MailModel {
             bundles[row.key] = bundle
             headers.append(row)
         }
-        rows = (rows + headers).sorted { $0.date > $1.date }
+        // What nobody answered stays in front, as the store put it.
+        rows = rows.filter { fired.contains($0.key) } + (rows.filter { !fired.contains($0.key) } + headers).sorted { $0.date > $1.date }
         return rows.flatMap { row in
             openBundles.contains(row.key) ? [row] + (bundles[row.key]?.threads ?? []) : [row]
         }

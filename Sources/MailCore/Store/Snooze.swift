@@ -57,7 +57,7 @@ extension MailStore {
                 if !back && !live.isEmpty && due > now.timeIntervalSince1970 { continue }
                 if !back {
                     let batch = UUID().uuidString
-                    var changes = try Self.change(db, accountID, live.map(\.id), add: ["INBOX"], remove: [],
+                    var changes = try Self.change(db, accountID, Self.received(live), add: ["INBOX"], remove: [],
                                                   source: nil, batch: batch)
                     // The last one received: one's own answer is not news.
                     if let last = live.last(where: { !$0.labels.contains("SENT") }) ?? live.last {
@@ -71,6 +71,13 @@ extension MailStore {
             }
             return changed
         }
+    }
+
+    /// What may go to the inbox: not the owner's own messages, which some servers would take out of
+    /// Sent for it, unless there is nothing else.
+    static func received(_ messages: [(id: String, labels: Set<String>)]) -> [String] {
+        let others = messages.filter { !$0.labels.contains("SENT") }.map(\.id)
+        return others.isEmpty ? messages.suffix(1).map(\.id) : others
     }
 
     /// Messages that are neither thrown away nor being written, oldest first.

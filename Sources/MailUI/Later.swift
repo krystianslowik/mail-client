@@ -124,7 +124,8 @@ extension MailModel {
     public func snooze(until date: Date) {
         let index = threads.firstIndex { $0.key == cursor } ?? 0
         let single = marked.isEmpty
-        let keys = targets.filter { !$0.threadID.hasPrefix("draft:") }
+        // Without an archive the server has nowhere to keep it meanwhile.
+        let keys = targets.filter { !$0.threadID.hasPrefix("draft:") && can($0.accountID, .archive) }
         guard !keys.isEmpty else { return }
         var postponed: [FollowUp] = []
         attempt { postponed = try store.postponeFollowUps(keys, until: date) }
@@ -146,10 +147,13 @@ extension MailModel {
 
     /// Takes a thread out of the snoozed ones, back into the inbox.
     public func bringBack() {
-        perform({ self.text.movedToInbox($0) }, way: .right) { keys in
+        let due = snoozes.filter { targets.contains($0.key) }
+        let done = perform({ self.text.movedToInbox($0) }, way: .right) { keys in
             try store.unsnooze(keys)
             return try actions.toInbox(keys)
         }
+        // For undo: without its time it would be neither here nor in the inbox.
+        if done { lastSnoozes = due }
     }
 
     /// The message of the thread on screen that waits for its time.
@@ -214,7 +218,11 @@ extension MailModel {
     private func reschedule(_ id: String, to date: Date) {
         rescheduling = nil
         attempt {
-            guard try store.reschedule(id, at: date) else { return }
+            guard try store.reschedule(id, at: date) else {
+                // The worker has it meanwhile, with the old time.
+                toast = Toast(text: text.workerKeepsIt, canUndo: false)
+                return
+            }
             toast = Toast(text: text.scheduledFor(due(date)), canUndo: false)
             onEffect(.sendDue(date))
         }

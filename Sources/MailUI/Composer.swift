@@ -216,6 +216,13 @@ extension MailModel {
         drafts.first { $0.accountID == key.accountID && $0.threadID == key.threadID && $0.state != .sending }
     }
 
+    /// A new message has a thread too once the server holds it, but nothing else is in that.
+    private func isReply(_ draft: Draft) -> Bool {
+        guard let thread = draft.threadID else { return false }
+        return !draft.inReplyTo.isEmpty
+            || ((try? store.thread(ThreadKey(draft.accountID, thread))) ?? []).contains { !$0.labelIDs.contains("DRAFT") }
+    }
+
     public func editDraft(_ id: String) {
         attempt {
             guard var draft = try store.draft(id), draft.state != .sending else { return }
@@ -223,7 +230,7 @@ extension MailModel {
                 guard try store.cancelSend(id) else { return }
                 draft = try store.draft(id) ?? draft
             }
-            var next = Composer(draft, inline: !draft.inReplyTo.isEmpty && draft.threadID != nil)
+            var next = Composer(draft, inline: isReply(draft))
             next.problem = draft.error.map {
                 text.notSent($0 == "unconfirmed" ? text.checkSent : $0 == "missed" ? text.sendMissed : $0)
             }
@@ -307,7 +314,9 @@ extension MailModel {
         next.draft.sender = address
         // An untouched signature follows the sender.
         if next.body == next.seed {
-            next.seed = signature(accountID)
+            // What the model wrote ahead stays; only the signature under it changes.
+            let ahead = opensWithProposal ? proposed?.text ?? "" : ""
+            next.seed = ahead + signature(accountID)
             next.body = next.seed
         }
         if (try? store.draft(next.draft.id)) != nil, let stored = saved(next.content) { next.draft = stored }
@@ -417,6 +426,8 @@ extension MailModel {
         attempt {
             try store.saveDraft(content)
             try store.queueSend(content.id, at: due)
+            // Should it fail again, that is news again.
+            reportedFailures.remove(content.id)
             composer = nil
             sends += 1
             if date != nil {
@@ -449,6 +460,8 @@ extension MailModel {
             return true
         }
         reload()
+        // Back under the thread it answers, which may not be the one on screen any more.
+        if let draft = try? store.draft(id), isReply(draft), let thread = draft.threadID { bringUp(ThreadKey(draft.accountID, thread)) }
         editDraft(id)
         return true
     }

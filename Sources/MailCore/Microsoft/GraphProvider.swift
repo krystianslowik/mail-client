@@ -26,6 +26,8 @@ actor GraphProvider: MailProvider {
         ("junkemail", .spam), ("archive", .archive), ("outbox", .other),
     ]
     private static let recent: TimeInterval = 90 * 86_400
+    /// The first delta round of a folder is its full listing, and tells what changed since the recent mail was read.
+    nonisolated var rechecked: TimeInterval? { Self.recent }
     private static let stateFields = "id,parentFolderId,isRead,isDraft,flag,from"
     private static let fields = stateFields + ",hasAttachments,receivedDateTime,sentDateTime,subject,bodyPreview,"
         + "from,sender,toRecipients,ccRecipients,bccRecipients,replyTo,internetMessageId,internetMessageHeaders"
@@ -47,8 +49,6 @@ actor GraphProvider: MailProvider {
     private var folders: [String: Folder] = [:]
     /// Parents that are in no folder shown, as the recoverable items.
     private var unknown: Set<String> = []
-    /// Where a message was before it was binned, for undo.
-    private var origin: [String: String] = [:]
     /// The last page of a full listing, which already says what a header fetch would ask.
     private var page: [String: GraphMessage] = [:]
 
@@ -86,6 +86,8 @@ actor GraphProvider: MailProvider {
             roles[item!.id] = known
         }
         guard roles.values.contains(where: { $0.role == .inbox }) else { throw ProviderError.http(404, "no inbox") }
+
+        try store.setMissing(accountID, .archive, !roles.values.contains { $0.role == .archive })
 
         let select = GraphClient.query([("$top", "100"), ("$select", "id,displayName,childFolderCount")])
         var result: [String: Folder] = [:]
@@ -492,7 +494,7 @@ actor GraphProvider: MailProvider {
             let mine = isMine(raw)
             if add.contains("INBOX") && !mine {
                 destination = try await folder(.inbox).id
-            } else if let before = origin[change.messageID], folders[before] != nil {
+            } else if let before = try store.origin(accountID, change.messageID), folders[before] != nil {
                 destination = before
             } else {
                 destination = try await folder(mine ? .sent : .inbox).id
@@ -508,7 +510,7 @@ actor GraphProvider: MailProvider {
                     || (current?.listed == true && remove.contains(current!.id)) {
             destination = try await folder(.archive).id
         }
-        if let current, !binned, add.contains("TRASH") || add.contains("SPAM") { origin[change.messageID] = current.id }
+        if let current, !binned, add.contains("TRASH") || add.contains("SPAM") { try store.setOrigin(accountID, change.messageID, current.id) }
         if let destination, destination != raw.parentFolderId {
             do {
                 raw = try await graph.send("POST", "/me/messages/\(GraphClient.segment(change.messageID))/move",

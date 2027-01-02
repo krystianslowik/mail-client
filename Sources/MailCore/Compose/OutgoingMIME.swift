@@ -27,7 +27,7 @@ public enum OutgoingMIME {
         }
         head.append("MIME-Version: 1.0")
 
-        let text = draft.quote.isEmpty ? draft.body : draft.body + "\n\n" + draft.quote
+        let text = (draft.quote.isEmpty ? draft.body : draft.body + "\n\n" + draft.quote).unixLines
         let alternative = "alt-" + boundary
         var content = "Content-Type: multipart/alternative; boundary=\"\(alternative)\"\r\n\r\n"
         content += "--\(alternative)\r\n" + part("text/plain", text)

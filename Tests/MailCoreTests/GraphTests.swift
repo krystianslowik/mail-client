@@ -48,6 +48,22 @@ struct GraphTests {
         server.add(.init(id: "d", folder: "f-deleted", header: "<d@example.com>"))
     }
 
+    @Test func whatHappensDuringTheFirstListingIsSeen() async throws {
+        seed()
+        let server = server, flag = Log()
+        try await SyncEngine(accountID: me, store: store, client: provider, pageSize: 2, progress: { p in
+            guard p.phase == .recent, flag.arrived.isEmpty else { return }
+            flag.arrived = ["x"]
+            server.mails["a"]!.unread = false
+            server.move("a", to: "f-proj")
+            server.delete("c")
+        }, now: { Self.now }).sync()
+        try await sync()
+        try await sync()
+        #expect(try labels("a") == ["f-proj"])
+        #expect(try labels("c") == nil)
+    }
+
     @Test func aFullSyncMapsFoldersThreadsAndCursors() async throws {
         seed()
         try await sync()

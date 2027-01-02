@@ -253,7 +253,9 @@ extension MailStore {
 
     /// Drafts whose content Gmail does not have yet.
     func dirtyDrafts(_ accountID: String) throws -> [Draft] {
-        try drafts(accountID: accountID).filter { $0.state == .editing && $0.version > $0.syncedVersion && !$0.isBlank }
+        try drafts(accountID: accountID).filter { $0.state == .editing && $0.version > $0.syncedVersion && !$0.isBlank
+            // Without the files it waits for, the copy would replace one that has them.
+            && $0.awaiting == nil }
     }
 
     /// Records the copy. False when the draft was discarded meanwhile.
@@ -276,6 +278,12 @@ extension MailStore {
         }
     }
 
+    func forgetRemoteDraft(_ id: String) throws {
+        try write { db in
+            try db.execute(sql: "UPDATE draft SET gmail_draft_id = NULL, gmail_message_id = NULL, synced_version = 0 WHERE id = ?", arguments: [id])
+        }
+    }
+
     func draftDeletions(_ accountID: String) throws -> [String] {
         try db.read { db in
             try String.fetchAll(db, sql: "SELECT gmail_draft_id FROM draft_deletion WHERE account_id = ?", arguments: [accountID])
@@ -294,6 +302,13 @@ extension MailStore {
         guard !deletedMessages.isEmpty else { return }
         try write { db in
             for message in deletedMessages {
+                // One open in the window keeps its text and its files, and becomes a draft of its own.
+                if let id = try String.fetchOne(db, sql: "SELECT id FROM draft WHERE account_id = ? AND gmail_message_id = ?",
+                                                arguments: [accountID, message]), held.contains(id) {
+                    try db.execute(sql: "UPDATE draft SET gmail_draft_id = NULL, gmail_message_id = NULL, synced_version = 0 WHERE id = ?",
+                                   arguments: [id])
+                    continue
+                }
                 try db.execute(sql: """
                     DELETE FROM draft WHERE account_id = ? AND gmail_message_id = ? AND state = 'editing'
                       AND version = synced_version

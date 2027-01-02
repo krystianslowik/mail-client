@@ -119,6 +119,9 @@ public struct AttachmentContent: Sendable {
 /// `TRASH`, `UNREAD`, `STARRED` and the ids of `labels()`.
 public protocol MailProvider: Sendable {
     var capabilities: ProviderCapabilities { get }
+    /// How far back mail has to be asked about once more when a full listing ends, because what
+    /// happened to it meanwhile is never reported. Nil where the cursor is older than the listing.
+    var rechecked: TimeInterval? { get }
 
     /// The server's labels and folders. Local labels are not among them.
     func labels() async throws -> [MailLabel]
@@ -166,6 +169,7 @@ public protocol MailProvider: Sendable {
 }
 
 extension MailProvider {
+    public var rechecked: TimeInterval? { nil }
     public func applyToAll(_ messageIDs: [String], add: [String], remove: [String]) async throws -> Bool { false }
     public func renameLabel(_ id: String, to name: String) async throws { throw ProviderError.badRequest("labels cannot be renamed here") }
     public func deleteLabel(_ id: String) async throws { throw ProviderError.badRequest("labels cannot be deleted here") }

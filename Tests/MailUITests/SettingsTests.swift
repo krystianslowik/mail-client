@@ -47,7 +47,7 @@ struct SettingsTests {
         #expect(h.effects.contains(.createLabel(name: "Nowe", kind: .folder, accountIDs: h.model.accounts.map(\.id), apply: false)))
         #expect(h.rows == before)
         h.model.addName("umowy", .label)
-        #expect(!h.effects.contains { if case .createLabel("umowy", _, _, _) = $0 { true } else { false } })
+        #expect(!h.effects.contains { if case .createLabel("umowy", _, _, _, _) = $0 { true } else { false } })
     }
 
     @Test func rebuildKeepsMailUntilTheNewListingIsDone() throws {

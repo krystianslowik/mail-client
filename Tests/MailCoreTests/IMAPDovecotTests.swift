@@ -269,6 +269,80 @@ struct DovecotTests {
         }
     }
 
+    private func thread(_ a: Account_) async throws {
+        try await a.other.deliver("Pytanie", id: "<q@example.com>")
+        try await a.other.deliver("Odp", id: "<r@example.com>", to: "Sent", extra: "In-Reply-To: <q@example.com>\r\nReferences: <q@example.com>\r\n")
+    }
+
+    @Test func wakingASnoozeLeavesTheAnswerInSent() async throws {
+        let a = try await Account_()
+        try await thread(a)
+        let p = try a.provider()
+        try await a.sync(p)
+        let key = ThreadKey(a.user, try a.one("Pytanie").threadID)
+        #expect(try a.one("Odp").threadID == key.threadID)
+        _ = try a.store.snooze([key], until: Date().addingTimeInterval(1))
+        try await a.sync(p)
+        #expect(try await a.other.uids("Sent").count == 1)
+        try await Task.sleep(for: .seconds(1.5))
+        try await a.sync(p)
+        #expect(try await a.other.uids("Sent").count == 1)
+        #expect(try await a.other.uids("INBOX").count == 1)
+    }
+
+    @Test func filingAThreadLeavesSentAndDraftsAlone() async throws {
+        let a = try await Account_()
+        try await thread(a)
+        try await a.other.deliver("Szkic", id: "<dr@example.com>", to: "Drafts", extra: "In-Reply-To: <q@example.com>\r\n")
+        let p = try a.provider()
+        _ = try await p.createLabel("Projekt", kind: .folder)
+        try await a.sync(p)
+        let key = ThreadKey(a.user, try a.one("Pytanie").threadID)
+        let done = try MailActions(store: a.store).move([key], toFolder: "Projekt")
+        try await a.sync(p)
+        #expect(try await a.other.uids("Sent").count == 1)
+        #expect(try await a.other.uids("Drafts").count == 1)
+        try a.store.revert(done)
+        try await a.sync(p)
+        #expect(try await a.other.uids("Sent").count == 1)
+        #expect(try await a.other.uids("Archive").count == 0)
+    }
+
+    @Test func takingBackATrashReturnsToTheFolder() async throws {
+        let a = try await Account_()
+        try await a.other.session.create("Projekt")
+        try await a.other.deliver("W folderze", id: "<w@example.com>", to: "Projekt")
+        let p = try a.provider()
+        try await a.sync(p)
+        let key = ThreadKey(a.user, try a.one("W folderze").threadID)
+        let done = try MailActions(store: a.store).trash([key])
+        try await a.sync(p)
+        try a.store.revert(done)
+        try await a.sync(p)
+        #expect(try await a.other.uids("Projekt").count == 1)
+        #expect(try await a.other.uids("INBOX").count == 0)
+    }
+
+    @Test(arguments: variants) func mailThatLeftAndCameBackIsNotNew(_ ignoring: Set<String>) async throws {
+        let a = try await Account_(ignoring: ignoring)
+        try await a.other.deliver("Wraca", id: "<back@example.com>")
+        let p = try a.provider()
+        try await a.sync(p)
+        let m = try a.one("Wraca")
+        let label = MailLabel.local("Klient", kind: .label)
+        try a.store.addLabel(a.user, label)
+        try a.store.apply(a.user, messageIDs: [m.id], add: [label.id])
+        try await a.sync(p)
+        #expect(try a.one("Wraca").labelIDs.contains(label.id))
+        try await a.other.move(try await a.other.uids("INBOX")[0], from: "INBOX", to: "Archive")
+        try await a.other.move(try await a.other.uids("Archive")[0], from: "Archive", to: "INBOX")
+        let arrived = Count()
+        try await SyncEngine(accountID: a.user, store: a.store, client: p, arrived: { arrived.n += $0.count }).sync()
+        #expect(try a.one("Wraca").id == m.id)
+        #expect(try a.one("Wraca").labelIDs.contains(label.id))
+        #expect(arrived.n == 0)
+    }
+
     @Test func aMailNestedTooDeepDoesNotStopTheSync() async throws {
         let a = try await Account_()
         var raw = "Subject: Deep\r\nMessage-ID: <deep@example.com>\r\nMIME-Version: 1.0\r\n"
@@ -385,3 +459,5 @@ struct DovecotTests {
         return (json?["messages"] as? [Any])?.count ?? -1
     }
 }
+
+private final class Count: @unchecked Sendable { var n = 0 }

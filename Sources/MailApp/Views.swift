@@ -102,6 +102,30 @@ final class Paragraph: NSTextField, Sizing {
         return field
     }
 
+    /// Where a click on an address in the text goes.
+    private var onLink: ((URL) -> Void)?
+
+    /// The text of a mail: addresses in it can be clicked. What is shown is where it leads.
+    static func mail(_ text: String, onLink: @escaping (URL) -> Void) -> Paragraph {
+        let field = make(text, size: 15, lineSpacing: 5)
+        let result = NSMutableAttributedString(attributedString: field.attributedStringValue)
+        let whole = NSRange(location: 0, length: result.length)
+        let found = (try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue))?.matches(in: result.string, range: whole) ?? []
+        for match in found {
+            guard let url = match.url, ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") else { continue }
+            result.addAttributes([.link: url, .underlineStyle: NSUnderlineStyle.single.rawValue, .cursor: NSCursor.pointingHand], range: match.range)
+        }
+        if !found.isEmpty { field.attributedStringValue = result }
+        field.onLink = onLink
+        return field
+    }
+
+    @objc func textView(_ textView: NSTextView, clickedOnLink link: Any, at index: Int) -> Bool {
+        guard let onLink, let url = link as? URL else { return false }
+        onLink(url)
+        return true
+    }
+
     func height(for width: CGFloat) -> CGFloat {
         ceil(cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height ?? 0)
     }
@@ -267,8 +291,8 @@ enum Buttons {
     }
 
     /// What is chosen, and that there is more to choose from.
-    static func choice(_ title: String, label: String, action: @escaping () -> Void) -> Fixed {
-        let font = Theme.font(13, .medium), width = min(Draw.width(title, font), 380) + 2
+    static func choice(_ title: String, label: String, room: CGFloat = 420, action: @escaping () -> Void) -> Fixed {
+        let font = Theme.font(13, .medium), width = min(Draw.width(title, font) + 2, max(80, min(420, room) - 42))
         let button = Fixed.make(28, label: "\(label): \(title)", action: action) { bounds in
             Draw.box(bounds, radius: 8, fill: Theme.f0)
             Draw.text(title, in: NSRect(x: 12, y: 0, width: width, height: bounds.height), font: font, color: Theme.ink)

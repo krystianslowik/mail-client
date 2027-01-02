@@ -117,7 +117,7 @@ struct ModelTests {
         #expect(h.model.overlayRows.first { $0.checked }?.title == "engagements-fde/Norwid")
         h.model.setOverlayQuery("pilne")
         h.model.handle(.enter)
-        #expect(h.effects.contains(.createLabel(name: "pilne", kind: .label, accountIDs: ["praca"])))
+        #expect(h.effects.contains(.createLabel(name: "pilne", kind: .label, accountIDs: ["praca"], keys: [ThreadKey("praca", "t1")])))
         try h.model.store.addLabel("praca", MailLabel(id: "new", name: "pilne", isSystem: false, kind: .label))
         h.model.apply(name: "pilne", as: .label)
         #expect(h.model.labelNames(of: h.model.current!).contains("pilne"))

@@ -238,6 +238,8 @@ struct Polish: Strings {
     let remindButton = "Przypomnij"
     let followUpsTitle = "Czekam"
     let looseEndsTitle = "Do załatwienia"
+    let unreadState = "Nieprzeczytane"
+    let markedState = "Zaznaczone"
     let pickSender = "Wyślij z"
     let pickAccount = "Zmień konto"
     let proposesReplies = "Pisz odpowiedzi z wyprzedzeniem"

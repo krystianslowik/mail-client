@@ -11,6 +11,7 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     let searchField = NSTextField()
     private var headerButtons: [NSView] = []
     private var lastCursor: ThreadKey?
+    private var lastMailbox: Mailbox?
     private var lastMarked: Set<ThreadKey> = []
     /// Rows still on their way to their place, by thread: the table reuses its row views.
     private var slides: [ThreadKey: Slide] = [:]
@@ -103,6 +104,8 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         if phase.contains(.mayBegin) || phase.contains(.began) {
             swallowsMomentum = false
             undecided = event.window == window?.windowNumber && model.overlay == nil && model.composer == nil
+                // Not over a page, a menu or the drawer that covers the list.
+                && model.menu == nil && !model.drawerOpen && !isHiddenOrHasHiddenAncestor
         }
         if var current = swipe {
             if phase.contains(.ended) || phase.contains(.cancelled) {
@@ -294,7 +297,9 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         }
         let star = thread.labelIDs.contains("STARRED") ? ", \(model.text.starredTitle)" : ""
         let waits = model.rowMark(thread.key).map { ", \($0)" } ?? ""
-        return "\(model.sender(thread)), \(thread.subject)\(star)\(waits)"
+        let marked = model.marked.contains(thread.key) ? "\(model.text.markedState), " : ""
+        let unread = thread.unread ? "\(model.text.unreadState), " : ""
+        return "\(marked)\(unread)\(model.sender(thread)), \(thread.subject)\(star)\(waits)"
     }
 
     private func setUpTable() {
@@ -356,6 +361,11 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
             language = model.language
             table.reloadData()
         }
+        // Another list with nothing chosen in it begins at its top.
+        if model.mailbox != lastMailbox {
+            lastMailbox = model.mailbox
+            if model.cursor == nil { scroller.contentView.scroll(to: NSPoint(x: 0, y: -10)) }
+        }
         if model.cursor != lastCursor {
             lastCursor = model.cursor
             if let index = rows.firstIndex(where: { if case .thread(let t, _, _, _) = $0 { t.key == model.cursor } else { false } }) {
@@ -369,7 +379,13 @@ final class ThreadListView: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     }
 
     private func repaint() {
-        table.enumerateAvailableRowViews { view, _ in view.subviews.forEach { $0.needsDisplay = true } }
+        table.enumerateAvailableRowViews { view, index in
+            view.subviews.forEach { $0.needsDisplay = true }
+            // Marking does not reload the table, but it is heard.
+            if rows.indices.contains(index), case .thread(let thread, _, _, _) = rows[index] {
+                view.subviews.forEach { ($0 as? RowView)?.setAccessibilityLabel(label(thread)) }
+            }
+        }
     }
 
     // MARK: Motion

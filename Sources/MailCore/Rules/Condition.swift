@@ -57,6 +57,8 @@ public struct Facts: Sendable {
     public var labels: [String]
     /// The address of the account the thread is in.
     public var own: String
+    /// The other addresses the owner sends from in it.
+    public var aliases: Set<String> = []
     /// What a model or the owner has answered about the message, by question.
     public var answers: [String: String] = [:]
 
@@ -105,7 +107,7 @@ public struct Facts: Sendable {
             let parent = wanted.hasPrefix("@") ? String(wanted.dropFirst()) : wanted
             return .of(from.contains { Self.within(Self.domain($0.email), parent) })
         case .to: return .of(recipients.contains { contains($0.email) || contains($0.name) })
-        case .toMe: return .of(recipients.contains { $0.email.lowercased() == own.lowercased() })
+        case .toMe: return .of(recipients.contains { $0.email.lowercased() == own.lowercased() || aliases.contains($0.email.lowercased()) })
         case .subject: return .of(contains(message.subject))
         case .body:
             guard loaded else { return .unknown }

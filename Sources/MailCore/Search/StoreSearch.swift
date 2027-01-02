@@ -141,15 +141,16 @@ extension MailStore {
             case .person(let role, let words):
                 clause = Clause(sql: """
                     EXISTS (SELECT 1 FROM participant p WHERE p.account_id = x.account_id AND p.message_id = x.id
-                      AND p.role = ? AND mail_has_words(p.name || ' ' || p.email, ?))
+                      AND p.role = ? AND \(Self.words(term))(p.name || ' ' || p.email, ?))
                     """, arguments: [role.rawValue, words.joined(separator: " ")])
             case .me(let role):
                 clause = Clause(sql: """
                     EXISTS (SELECT 1 FROM participant p WHERE p.account_id = x.account_id AND p.message_id = x.id
-                      AND p.role = ? AND p.email = (SELECT lower(email) FROM account WHERE id = x.account_id))
+                      AND p.role = ? AND (p.email = (SELECT lower(email) FROM account WHERE id = x.account_id)
+                        OR p.email IN (SELECT email FROM own_address WHERE account_id = x.account_id)))
                     """, arguments: [role.rawValue])
             case .subject(let words):
-                clause = Clause(sql: "mail_has_words(x.subject, ?)", arguments: [words.joined(separator: " ")])
+                clause = Clause(sql: "\(Self.words(term))(x.subject, ?)", arguments: [words.joined(separator: " ")])
             case .filename(let name):
                 clause = Clause(sql: """
                     EXISTS (SELECT 1 FROM attachment a WHERE a.account_id = x.account_id AND a.message_id = x.id
@@ -266,6 +267,9 @@ extension MailStore {
 
     // MARK: SQL functions
 
+    /// Looking for "jan" finds Janina too; leaving "jan" out must not.
+    private static func words(_ term: SearchQuery.Term) -> String { term.negated ? "mail_has_whole_words" : "mail_has_words" }
+
     /// Folding is not something SQL can do.
     static func addSearchFunctions(_ db: Database) {
         db.add(function: DatabaseFunction("mail_has_words", argumentCount: 2, pure: true) { values in
@@ -273,6 +277,12 @@ extension MailStore {
             else { return false }
             let words = Folding.fold(text).split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
             return (" " + words).contains(" " + wanted)
+        })
+        db.add(function: DatabaseFunction("mail_has_whole_words", argumentCount: 2, pure: true) { values in
+            guard let text = String.fromDatabaseValue(values[0]), let wanted = String.fromDatabaseValue(values[1])
+            else { return false }
+            let words = Folding.fold(text).split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+            return (" " + words + " ").contains(" " + wanted + " ")
         })
         db.add(function: DatabaseFunction("mail_contains", argumentCount: 2, pure: true) { values in
             guard let text = String.fromDatabaseValue(values[0]), let wanted = String.fromDatabaseValue(values[1])
