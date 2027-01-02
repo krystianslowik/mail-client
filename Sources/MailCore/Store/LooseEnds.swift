@@ -259,7 +259,7 @@ extension Bundling {
 extension MailStore {
     /// Judges some threads that were last judged by other words, or never. True when there may be more.
     /// The app calls it again and again in the background, so the window never waits for it.
-    public func judgeSome(_ limit: Int = 25) throws -> Bool {
+    public func judgeSome(_ limit: Int = 8) throws -> Bool {
         try write { db in
             try db.execute(sql: """
                 INSERT INTO thread_dirty SELECT account_id, thread_id FROM thread t
