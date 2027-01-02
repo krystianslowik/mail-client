@@ -224,7 +224,7 @@ enum Snapshot {
             model.open(ThreadKey("projekt", "le-client"), byUser: false)
         },
         Scenario(name: "settings-tidy") { model in
-            DemoMail.looseEnds(model)
+            DemoMail.clutter(model)
             model.showSettings(.tidy)
         },
         Scenario(name: "company") { model in

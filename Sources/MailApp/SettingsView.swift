@@ -92,6 +92,9 @@ final class SettingsView: NSView, FormHost {
                    "\(model.undoSeconds)", "\(model.signatureImports)", model.defaultSender ?? "", model.shownAccount?.id ?? ""]
         all += model.accounts.map { "\(model.photos[$0.id] ?? .off)" }
         all += model.accounts.map { "\($0.id)|\($0.needsLogin)|\($0.color ?? -1)|\($0.symbol ?? -1)" }
+        if section == .tidy {
+            all += ["\(model.tidyPage)", "\(model.tidyAge)", "\(String(describing: model.tidying))", "\(model.rules.count)"]
+        }
         if section == .accounts { all.append(model.syncStatus ?? "") }
         if section == .snippets {
             all += model.snippets.map(\.id)

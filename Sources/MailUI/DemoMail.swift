@@ -100,6 +100,24 @@ public enum DemoMail {
         return store
     }
 
+    /// An inbox nobody has cleaned for months.
+    @MainActor
+    public static func clutter(_ model: MailModel) {
+        let senders = [("Sklep Przykładowy", "noreply@sklep.example", 46), ("Kurier", "noreply@kurier.example", 31),
+                       ("Status usługi", "alerts@status.example", 22), ("Gazeta Poranna", "news@gazeta.example", 17)]
+        for (index, sender) in senders.enumerated() {
+            for number in 0..<sender.2 {
+                let id = "cl-\(index)-\(number)"
+                try? model.store.save("prywatne", Message(
+                    id: id, threadID: id, date: model.now().addingTimeInterval(-Double(number * 3 + index + 1) * 86_400),
+                    subject: "Wiadomość \(number + 1)", labelIDs: ["INBOX"],
+                    participants: [.from: [Address(name: sender.0, email: sender.1)], .to: [Address(email: "prywatne@example.com")]],
+                    bodyText: "Treść"))
+            }
+        }
+        model.reload()
+    }
+
     /// Bills, a question left and a draft begun, for the list of loose ends.
     @MainActor
     public static func looseEnds(_ model: MailModel) {
