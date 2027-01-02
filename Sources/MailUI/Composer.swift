@@ -22,6 +22,10 @@ public struct Composer: Equatable, Sendable {
     /// What the body held before anything was typed: the signature.
     var seed = ""
 
+    /// It belongs to a thread of its account. Mail without a Message-ID leaves nothing to refer to,
+    /// but its answer stands under the thread all the same.
+    var isReply: Bool { inline || !draft.inReplyTo.isEmpty }
+
     /// Nothing was written beyond what the app put there.
     var isBlank: Bool {
         var content = content
@@ -288,16 +292,17 @@ extension MailModel {
 
     /// What the message can leave from: for a reply the addresses of its account, else every account as well.
     public var senderChoices: [(title: String, accountID: String, address: String)] {
-        guard let draft = composer?.draft else { return [] }
+        guard let composer else { return [] }
+        let draft = composer.draft
         let others = (aliases[draft.accountID] ?? []).map { (title: $0, accountID: draft.accountID, address: $0) }
         let own = accounts.first { $0.id == draft.accountID }?.email ?? draft.accountID
-        if !draft.inReplyTo.isEmpty { return others.isEmpty ? [] : [(own, draft.accountID, "")] + others }
+        if composer.isReply { return others.isEmpty ? [] : [(own, draft.accountID, "")] + others }
         let all = accounts.map { (title: displayName($0), accountID: $0.id, address: "") } + others
         return all.count > 1 ? all : []
     }
 
     public func setSender(_ accountID: String, address: String = "") {
-        guard var next = composer, next.draft.inReplyTo.isEmpty || next.draft.accountID == accountID else { return }
+        guard var next = composer, !next.isReply || next.draft.accountID == accountID else { return }
         next.draft.accountID = accountID
         next.draft.sender = address
         // An untouched signature follows the sender.

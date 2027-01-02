@@ -27,6 +27,15 @@ struct ProposalTests {
         #expect(h.model.hasProposal(key))
     }
 
+    @Test func aReplyStaysInTheAccountOfItsThread() throws {
+        let h = try harness()
+        h.press("r")
+        // This mail has no Message-ID to refer to.
+        #expect(h.model.composer?.draft.inReplyTo == "" && h.model.senderChoices.isEmpty)
+        h.model.setSender("praca")
+        #expect(h.model.composer?.draft.accountID == "projekt")
+    }
+
     @Test func unchangedItIsNotSentWithoutAQuestion() throws {
         let h = try harness()
         h.model.openProposal()
