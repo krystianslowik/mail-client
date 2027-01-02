@@ -218,8 +218,23 @@ enum Snapshot {
             DemoMail.looseEnds(model)
             model.go(to: .looseEnds)
         }, language: .pl),
+        Scenario(name: "reply-ready") { model in
+            DemoMail.looseEnds(model)
+            let key = ThreadKey("projekt", "le-client")
+            if let since = model.looseEnd(key)?.since {
+                try? model.store.keepProposal(key, since: since, "Cześć Ewa,\n\ntak, podniesiemy limit na czas testów. Jakiej wartości potrzebujecie i do kiedy?")
+            }
+            model.reload()
+            model.go(to: .looseEnds)
+            model.open(key, byUser: false)
+            model.openProposal()
+        },
         Scenario(name: "loose-end-read") { model in
             DemoMail.looseEnds(model)
+            if let since = model.looseEnd(ThreadKey("projekt", "le-client"))?.since {
+                try? model.store.keepProposal(ThreadKey("projekt", "le-client"), since: since, "Cześć Ewa")
+            }
+            model.reload()
             model.go(to: .looseEnds)
             model.open(ThreadKey("projekt", "le-client"), byUser: false)
         },

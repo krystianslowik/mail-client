@@ -26,6 +26,7 @@ final class ThreadPaneView: NSView {
         var scheduled: Draft?
         var followUp: FollowUp?
         var end: LooseEnd?
+        var proposal = false
         var company: CompanyPage?
         var brief: Brief?
         var briefs = false
@@ -134,7 +135,7 @@ final class ThreadPaneView: NSView {
             marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset,
             language: model.language, reading: model.reading, views: chosenViews,
             writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages,
-            review: model.currentReview, scheduled: model.scheduled, followUp: model.currentFollowUp, end: model.currentEnd, company: model.showsCompany ? model.companyPage : nil,
+            review: model.currentReview, scheduled: model.scheduled, followUp: model.currentFollowUp, end: model.currentEnd, proposal: model.cursor.map(model.hasProposal) ?? false, company: model.showsCompany ? model.companyPage : nil,
             brief: model.showsCompany ? model.brief : nil, briefs: model.showsCompany && model.canBrief, snoozed: model.mailbox == .snoozed,
             bin: model.bin, writingList: model.listsWriting,
             icons: model.senderIcons, photos: model.photos, summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize,

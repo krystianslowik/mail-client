@@ -105,6 +105,11 @@ extension MailModel {
         let unfilled = Placeholders.found(in: written)
         if !unfilled.isEmpty { ask("unfilled", unfilled, text.unfilled) }
 
+        // Two keys would send what nobody has read.
+        if let proposed, proposed.draftID == draft.id, body.hasPrefix(proposed.text) {
+            list.append(("\(draft.id) proposal", text.unchangedProposal))
+        }
+
         if draft.files.isEmpty && draft.awaiting == nil
             && AttachmentMention.found(in: body, signature: signature(draft.accountID)) {
             list.append(("\(draft.id) attachment", text.noAttachment))

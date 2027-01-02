@@ -12,7 +12,7 @@ extension MailModel {
 
     /// What is to be done with the thread on screen: a day or a few words.
     public var currentEnd: LooseEnd? {
-        guard let cursor, marked.isEmpty, bin == nil, let end = ends[cursor], end.due != nil || !end.action.isEmpty else { return nil }
+        guard let cursor, marked.isEmpty, bin == nil, let end = ends[cursor], end.due != nil || !end.action.isEmpty || hasProposal(cursor) else { return nil }
         return end
     }
 
@@ -45,7 +45,7 @@ extension MailModel {
         if let wait = followUpMark(key) { return wait }
         guard let end = ends[key] else { return nil }
         if mailbox == .looseEnds || company != nil {
-            let parts = [end.due.map(dueText), end.action.isEmpty ? nil : end.action].compactMap { $0 }
+            let parts = [hasProposal(key) ? text.replyReady : nil, end.due.map(dueText), end.action.isEmpty ? nil : end.action].compactMap { $0 }
             return parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
         }
         return end.group(now: now()) == .soon ? end.due.map(dueText) : nil

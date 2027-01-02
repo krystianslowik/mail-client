@@ -343,4 +343,38 @@ struct AIReadingTests {
         _ = try await s.runner.readNew(me, language: "Polski")
         #expect(try s.store.looseEnds(now: Date()).map(\.kind) == [.promise])
     }
+
+    private func proposals(_ s: Setup, on: Bool = true) throws {
+        var settings = try s.store.aiSettings()
+        settings.proposesReplies = on
+        try s.store.save(settings)
+        for (id, from, to, body, labels) in [("0", me, "ewa@borealis.example", "Hej Ewa", ["SENT"]), ("1", "ewa@borealis.example", me, "Da się podnieść limit?", ["INBOX"]),
+                                             ("2", "obcy@zimny.example", me, "Chcesz kupić leady?", ["INBOX"])] {
+            try s.store.save(me, Message(id: id, threadID: "t" + id, date: Date().addingTimeInterval(-3600), subject: "x", labelIDs: Set(labels),
+                participants: [.from: [Address(email: from)], .to: [Address(email: to)]], bodyText: body))
+        }
+    }
+
+    @Test func aReplyIsWrittenAheadOnlyForPeopleKnown() async throws {
+        let s = try setup()
+        try proposals(s)
+        s.model.text = "Tak, podniesiemy."
+        #expect(try await s.runner.proposeReplies(me, language: "Polski"))
+        #expect(try s.store.proposals() == [ThreadKey(me, "t1"): "Tak, podniesiemy."])
+        // Once for each mail, and no draft comes of it.
+        #expect(try await !s.runner.proposeReplies(me, language: "Polski"))
+        #expect(s.model.asked.count == 1)
+        #expect(try s.store.drafts().isEmpty)
+        // A newer mail makes it old.
+        try s.store.save(me, Message(id: "9", threadID: "t1", date: Date(), subject: "x", labelIDs: ["INBOX"],
+            participants: [.from: [Address(email: "ewa@borealis.example")], .to: [Address(email: me)]], bodyText: "I jeszcze jedno pytanie?"))
+        #expect(try s.store.proposals().isEmpty)
+    }
+
+    @Test func nothingIsWrittenAheadUnlessAskedFor() async throws {
+        let s = try setup()
+        try proposals(s, on: false)
+        #expect(try await !s.runner.proposeReplies(me, language: "Polski"))
+        #expect(s.model.asked.isEmpty && !AISettings().proposesReplies)
+    }
 }

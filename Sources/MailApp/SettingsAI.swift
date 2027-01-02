@@ -18,7 +18,11 @@ extension SettingsView {
         let reads = Segmented.make([text.on, text.off], selected: settings.readsMail ? 0 : 1) { [model] index in
             model.updateAI { $0.readsMail = index == 0 }
         }
-        column.add(group([row(text.readsMail, sub: text.readsMailHint, control: reads)]), gap: 16)
+        let ahead = Segmented.make([text.on, text.off], selected: settings.proposesReplies ? 0 : 1) { [model] index in
+            model.updateAI { $0.proposesReplies = index == 0 }
+        }
+        column.add(group([row(text.readsMail, sub: text.readsMailHint, control: reads),
+                          row(text.proposesReplies, sub: text.proposesRepliesHint, control: ahead)]), gap: 16)
 
         let key = Buttons.make(model.hasKey ? text.changeKey : text.addKey) { [model] in model.askKey() }
         let limit = field(settings.monthlyLimit.formatted(.number.grouping(.never)), placeholder: "20",

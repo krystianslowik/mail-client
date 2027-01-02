@@ -6,12 +6,15 @@ extension ThreadPaneView {
     /// What the mail asks for and by when, over the mail itself, where it can be checked.
     func endCard(_ end: LooseEnd) -> any Sizing {
         let due = end.due.map(model.dueText), pressing = model.isPressing(end.key)
-        let title = end.action.isEmpty ? due ?? "" : end.action, detail = end.action.isEmpty ? nil : due
-        let button = Buttons.make(model.text.finish, key: "D") { [model] in model.finish() }
+        let ready = model.hasProposal(end.key)
+        let title = end.action.isEmpty ? due ?? model.text.replyReady : end.action, detail = end.action.isEmpty ? nil : due
+        var buttons = [Buttons.make(model.text.finish, key: "D") { [model] in model.finish() }]
+        if ready { buttons.insert(Buttons.make(model.text.readReply, symbol: "text.alignleft", kind: .main) { [model] in model.openProposal() }, at: 0) }
+        let taken = buttons.reduce(0) { $0 + $1.frame.width + 6 }
         let card = Fixed.drawing(detail == nil ? 48 : 60) { bounds in
             Draw.box(bounds, radius: 12, fill: Theme.line)
             Draw.box(bounds.insetBy(dx: 1, dy: 1), radius: 11, fill: Theme.page)
-            let width = bounds.width - button.frame.width - 42
+            let width = bounds.width - taken - 36
             Draw.text(title, in: NSRect(x: 16, y: detail == nil ? 15 : 11, width: width, height: 18), font: Theme.font(13, .semibold),
                       color: pressing && detail == nil ? Theme.danger : Theme.ink)
             if let detail {
@@ -20,9 +23,14 @@ extension ThreadPaneView {
             }
         }
         card.toolTip = title
-        card.addSubview(button)
+        buttons.forEach(card.addSubview)
         card.onLayout = { bounds in
-            button.frame.origin = NSPoint(x: bounds.width - button.frame.width - 10, y: (bounds.height - button.frame.height) / 2)
+            var x = bounds.width - 10
+            for button in buttons.reversed() {
+                x -= button.frame.width
+                button.frame.origin = NSPoint(x: x, y: (bounds.height - button.frame.height) / 2)
+                x -= 6
+            }
         }
         return card
     }

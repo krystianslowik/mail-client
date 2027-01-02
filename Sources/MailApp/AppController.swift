@@ -730,9 +730,9 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
                 self?.model.reload()
                 if changed { try await self?.engine(accountID).sync() }
                 // Last: rules and their labels never wait for it.
-                if let language = self?.model.language.name, try await runner.readNew(accountID, language: language) {
-                    self?.model.reload()
-                }
+                guard let language = self?.model.language.name else { return }
+                if try await runner.readNew(accountID, language: language) { self?.model.reload() }
+                if try await runner.proposeReplies(accountID, language: language) { self?.model.reload() }
             } catch AIError.busy {
                 // Tried again after the next sync.
             } catch {

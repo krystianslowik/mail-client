@@ -520,6 +520,19 @@ enum Schema {
             """)
             try ThreadIndex.flush(db)
         }
+        // Answers written ahead, one per thread, for its mail of `since`.
+        migrator.registerMigration("v17") { db in
+            try db.execute(sql: """
+            CREATE TABLE reply_proposal (
+              account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+              thread_id TEXT NOT NULL,
+              since REAL NOT NULL,
+              body TEXT NOT NULL,
+              attempts INTEGER NOT NULL DEFAULT 0,
+              PRIMARY KEY (account_id, thread_id)
+            ) WITHOUT ROWID;
+            """)
+        }
         return migrator
     }
 }

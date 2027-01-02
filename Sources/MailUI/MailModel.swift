@@ -195,6 +195,9 @@ public final class MailModel {
     var lastTidy: [LabelChange] = []
     var labelEdited: String?
     var briefs: [String: Brief] = [:]
+    /// Answers written ahead, and the one the open reply began with.
+    var proposals: [ThreadKey: String] = [:]
+    var proposed: (draftID: String, text: String)?
     var companies: [Company] = []
     var companyChoice = CompanyChoice()
     public internal(set) var companyPage: CompanyPage?
@@ -394,6 +397,7 @@ public final class MailModel {
             ends = Dictionary(try store.looseEnds(accountID: scope, now: now()).map { ($0.key, $0) },
                               uniquingKeysWith: { first, _ in first })
             headings = [:]
+            proposals = try store.proposals(accountID: scope)
             try loadCompanies()
             aliases = try store.aliases()
             workerAddress = try store.workerAddress()
@@ -1319,6 +1323,7 @@ public final class MailModel {
                 (OverlayRow(title: text.remindMe), { self.showFollowUp() }),
             ]
             if canDraft { list.append((OverlayRow(title: text.writeWithAI, shortcut: "⌘J"), { self.showDraftWish() })) }
+            if opensWithProposal { list.append((OverlayRow(title: text.startEmpty), { self.startEmpty() })) }
             if canUndoRewrite { list.append((OverlayRow(title: text.undoRewrite), { self.undoRewrite() })) }
             return list + snippetEntries
         }

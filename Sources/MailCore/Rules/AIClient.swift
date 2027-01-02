@@ -30,6 +30,8 @@ public struct AISettings: Codable, Sendable, Equatable {
     public var skills: [AISkill] = []
     /// New mail of accounts open to the model is read for the list of loose ends.
     public var readsMail = true
+    /// Answers are written ahead for mail that waits for the owner. Costs more, so it is asked for.
+    public var proposesReplies = false
     public init() {}
 
     public init(from decoder: Decoder) throws {
@@ -41,6 +43,7 @@ public struct AISettings: Codable, Sendable, Equatable {
         writeEffort = try values.decodeIfPresent(String.self, forKey: .writeEffort) ?? writeEffort
         writePrompt = try values.decodeIfPresent(String.self, forKey: .writePrompt) ?? writePrompt
         readsMail = try values.decodeIfPresent(Bool.self, forKey: .readsMail) ?? readsMail
+        proposesReplies = try values.decodeIfPresent(Bool.self, forKey: .proposesReplies) ?? proposesReplies
         skills = try values.decodeIfPresent([AISkill].self, forKey: .skills) ?? skills
     }
 }

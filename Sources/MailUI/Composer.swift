@@ -114,9 +114,17 @@ extension MailModel {
             return onChange()
         }
         let account = thread.accountID
-        let draft = replyDraft(kind, to: message, thread: thread.key)
+        var draft = replyDraft(kind, to: message, thread: thread.key)
+        // What was written ahead answers the last mail, not one picked from the thread.
+        let ahead = kind != .forward && message.id == messages.last(where: { !$0.labelIDs.contains("DRAFT") })?.id ? proposals[thread.key] : nil
+        if let ahead { draft.body = ahead + (draft.body.hasPrefix("\n") || draft.body.isEmpty ? "" : "\n\n") + draft.body }
         var composer = Composer(draft, inline: kind != .forward)
+        // As the seed it is no work of the owner's: closing the reply leaves no draft behind.
         composer.seed = composer.body
+        if let ahead {
+            proposed = (draft.id, ahead)
+            composer.problem = text.proposedNote
+        }
         // A mail stored with all its parts and none of them a file has nothing to wait for. What an
         // earlier build stored may lack some, so it is asked for.
         if kind == .forward && (!message.partsComplete || !message.attachments.isEmpty) {
