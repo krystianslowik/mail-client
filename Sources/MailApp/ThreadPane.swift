@@ -286,7 +286,10 @@ final class ThreadPaneView: NSView {
     private func updateContent(_ state: Signature) {
         let column = scroller.column
         // Taking the view out ends its editing, so it is noted before.
-        note?.typing = note.map { $0.editor.window?.firstResponder === $0.editor.textView } ?? false
+        if let editor = note?.editor {
+            let typing = editor.window?.firstResponder === editor.textView
+            note?.typing = typing
+        }
         column.removeAll()
         column.maxContentWidth = 680
         column.insets = NSEdgeInsets(top: compact ? 20 : 32, left: compact ? 20 : 40, bottom: 80, right: compact ? 20 : 40)
