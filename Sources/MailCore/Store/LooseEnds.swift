@@ -128,8 +128,9 @@ enum LooseEndIndex {
             message.bodyText.flatMap { $0.contains { !$0.isWhitespace } ? $0 : nil }
                 ?? message.bodyHTML.map(HTMLText.plain) ?? message.snippet
         }
-        func promise(_ message: Message) -> LooseEnd? {
-            Promise.find(in: words(message), sent: message.date).map {
+        func promise(_ message: Message, _ own: String) -> LooseEnd? {
+            guard Promise.may(own) else { return nil }
+            return Promise.find(in: words(message), sent: message.date).map {
                 LooseEnd(key: key, kind: .promise, since: message.date, due: $0.due, action: $0.words)
             }
         }
@@ -141,7 +142,7 @@ enum LooseEndIndex {
             // Mail to oneself and mail to a machine get no answer.
             let others = try to.filter { try !isOwn($0) && !Bundling.isMachine(from: $0.email) }
             let first = try !row("SELECT 1 FROM thread WHERE account_id = ? AND thread_id = ? AND total > 1")
-            if !others.isEmpty, let promised = promise(message) { return promised }
+            if !others.isEmpty, let promised = promise(message, own) { return promised }
             guard !others.isEmpty, Asking.asks(own) || first && own.count > 200 else { return nil }
             return LooseEnd(key: key, kind: .wait, since: message.date)
         }
@@ -170,7 +171,7 @@ enum LooseEndIndex {
             SELECT m.id FROM message m CROSS JOIN message_label s ON s.account_id = m.account_id AND s.message_id = m.id AND s.label_id = 'SENT'
             WHERE m.account_id = ? AND m.thread_id = ? ORDER BY m.date DESC LIMIT 1
             """), arguments: [key.accountID, key.threadID]), let mine = try MailStore.message(db, key.accountID, id) {
-            return promise(mine)
+            return promise(mine, Asking.own(words(mine)))
         }
         guard turn || due != nil else { return nil }
         return LooseEnd(key: key, kind: turn ? .turn : .due, since: message.date, due: due)

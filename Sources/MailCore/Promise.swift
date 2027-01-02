@@ -18,6 +18,11 @@ extension Promise {
     /// An offer binds nobody: "if you like, I will send it".
     private static let conditional = #"\b(?:jesli|jezeli|gdyby|gdybys|if|unless|falls|wenn)\b"#
 
+    private static let stems = Stems("wysl|przesl|podes|odes|dosl|dam znac|damy znac|odezwe|wroce|sprawdz|przygotuj|zrobie|wrzuce|dorzuce|ogarne|dopytam|potwierdze|zadzwonie|umowie|poprawie|i'll|i\u{2019}ll|we'll|we\u{2019}ll|i will|we will|i am going|i'm going|i\u{2019}m going|let me|ich |wir |melde mich")
+
+    /// Whether it is worth looking; `own` is folded.
+    static func may(_ own: String) -> Bool { stems.begin(in: own) }
+
     /// `text` is what the owner wrote, without the quote.
     static func find(in text: String, sent: Date, calendar: Calendar = .current) -> Promise? {
         let own = (Quotes.splitText(text) ?? text).prefix(12_000)

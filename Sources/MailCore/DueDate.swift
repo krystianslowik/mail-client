@@ -25,11 +25,15 @@ extension DueDate {
                 if near { strong = true }
             }
         }
-        collect(Self.strong, near: true)
-        collect(Self.reversed, near: true)
-        collect(Self.ending, near: true)
-        collect(Self.endingLate, near: true)
-        days += Self.expiring(folded, from: today, calendar: calendar)
+        if Self.strongStems.begin(in: folded) {
+            collect(Self.strong, near: true)
+            collect(Self.reversed, near: true)
+        }
+        if Self.endingStems.begin(in: folded) {
+            collect(Self.ending, near: true)
+            collect(Self.endingLate, near: true)
+        }
+        if Self.expiryStems.begin(in: folded) { days += Self.expiring(folded, from: today, calendar: calendar) }
         if days.isEmpty && person { collect(Self.weak, near: false) }
         guard let day = days.filter({ $0 >= today }).min() ?? days.max() else { return nil }
         return DueDate(day: day, amount: strong ? amount(folded) : nil)
@@ -79,6 +83,11 @@ extension DueDate {
         "(?:" + dayWords + #")\b"#,
         #"\d{1,2} (?:dni|days|tagen|tage)\b"#,
     ].joined(separator: "|")
+
+    // Each holds a word of every branch of the expression it stands before.
+    private static let strongStems = Stems("termin|ostateczny|w terminie|najpozniej|platn|zapla|oplac|oplat|wpla|uregulowac|zahl|fallig|spatestens|frist|bis zum|due|payable|payment|pay by|no later|deadline|respond by|reply by")
+    private static let endingStems = Stems("disabled|deleted|removed|suspended|closed|deactivated|cancel|usuniet|zablokowan|dezaktywowan|zawieszon|geloscht|gesperrt|deaktiviert|geschlossen")
+    private static let expiryStems = Stems("expir|wygas|waznosc|konczy sie|lauft|ablauft")
 
     private static let strong = compile(
         #"\b(?:termin(?:em|ie|u)? (?:platnosci|zaplaty|wplaty|skladania|uplywa)|ostateczny termin|w terminie do"#
@@ -134,6 +143,11 @@ extension DueDate {
     private static let amounts = compile(
         #"\b(?:do zaplaty|kwota|kwote|naleznosc|naleznosci|razem|suma|zu zahlen|rechnungsbetrag|gesamtbetrag|betrag|amount due|amount|total|balance)\b"#
         + #"[^\d€$£]{0,30}?(?:([€$£]) ?("# + money + #")(?!\d)|("# + money + #") ?(zl|pln|eur|euro|€|usd|\$|chf|gbp|£)(?![a-z]))"#)
+
+    /// For the benchmark.
+    static var expressions: [(String, NSRegularExpression)] {
+        [("strong", strong), ("weak", weak), ("reversed", reversed), ("ending", ending), ("endingLate", endingLate), ("expiry", expiry), ("amounts", amounts)]
+    }
 
     private static func compile(_ pattern: String) -> NSRegularExpression {
         try! NSRegularExpression(pattern: pattern)
@@ -220,13 +234,15 @@ enum Asking {
 
     /// Only what the sender wrote, folded, without links: their "?" asks nothing.
     static func own(_ text: String) -> String {
-        Folding.fold(String((Quotes.splitText(text) ?? text).prefix(12_000)))
-            .replacingOccurrences(of: #"https?://\S+"#, with: "", options: .regularExpression)
+        let folded = Folding.fold(String((Quotes.splitText(text) ?? text).prefix(12_000)))
+            return folded.contains("http") ? folded.replacingOccurrences(of: #"https?://\S+"#, with: "", options: .regularExpression) : folded
     }
+
+    private static let settledStems = Stems("no further|no additional|no action|nothing|has been resolved|has been closed|zweryfikowan|pozytywnie|sprawa|nie wymaga|nie musi|kein handlungs|ist erledigt|ist abgeschlossen|ist damit")
 
     /// "No further action is needed": an answer that ends the matter.
     static func settled(_ own: String) -> Bool {
-        !own.contains("?") && own.range(of: #"\bno (?:further |additional )?actions? (?:is |are )?(?:needed|required|necessary)|\bnothing (?:else )?(?:you need|needed|for you) |\bhas been (?:resolved|closed)\b|\bzweryfikowan\w+ pozytywnie|\bpozytywnie zweryfikowan|\bsprawa zostala (?:zamknieta|zakonczona|rozwiazana)|\bnie (?:wymaga|wymagaja) (?:dalszych |dodatkowych )?dzialan|\bnie musi(?:sz| pan| pani) nic|\bkein handlungsbedarf|\bist (?:damit )?(?:erledigt|abgeschlossen)"#,
+        settledStems.begin(in: own) && !own.contains("?") && own.range(of: #"\bno (?:further |additional )?actions? (?:is |are )?(?:needed|required|necessary)|\bnothing (?:else )?(?:you need|needed|for you) |\bhas been (?:resolved|closed)\b|\bzweryfikowan\w+ pozytywnie|\bpozytywnie zweryfikowan|\bsprawa zostala (?:zamknieta|zakonczona|rozwiazana)|\bnie (?:wymaga|wymagaja) (?:dalszych |dodatkowych )?dzialan|\bnie musi(?:sz| pan| pani) nic|\bkein handlungsbedarf|\bist (?:damit )?(?:erledigt|abgeschlossen)"#,
                                           options: .regularExpression) != nil
     }
 
