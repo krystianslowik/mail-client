@@ -298,6 +298,7 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             key = .character(character)
         }
         let typing = (window.firstResponder as? NSTextView)?.isEditable == true
+        if typing, key == .escape, model.overlay == nil, root.pane.leaveNote() { return true }
         // Enter can come before the list has caught up with the field.
         let typed = root.list.searchField.stringValue
         if typing, key == .enter, model.overlay == nil, model.search != nil, model.search != typed {
@@ -507,6 +508,8 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             write(task, thread: thread, accountID: accountID, language: language) { [weak self] text, problem in
                 self?.model.wrote(draftID, text, problem: problem)
             }
+        case .brief(let company, let accountID, let language):
+            brief(company, accountID: accountID, language: language)
         case .renameLabel(let labels, let old, let new):
             rename(labels, from: old, to: new)
         case .deleteLabel(let labels, let name):
@@ -690,6 +693,18 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
                 self?.model.reload()
             } catch {
                 done(nil, self?.explain(error))
+            }
+        }
+    }
+
+    private func brief(_ company: String, accountID: String?, language: String) {
+        guard !demo, let runner = aiRunner() else { return model.briefed(company, nil, problem: model.text.keyMissing) }
+        Task { [weak self] in
+            do {
+                let text = try await runner.brief(company, accountID: accountID, language: language)
+                self?.model.briefed(company, text)
+            } catch {
+                if let self { model.briefed(company, nil, problem: explain(error)) }
             }
         }
     }

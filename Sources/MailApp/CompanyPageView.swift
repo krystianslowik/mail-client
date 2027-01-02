@@ -8,6 +8,16 @@ extension ThreadPaneView {
         let text = model.text
         column.add(Paragraph.make(Company.name(page.domain), size: 24, weight: .semibold))
         column.add(Paragraph.make(page.domain, size: 13, color: Theme.ink2), gap: 4)
+        if let brief = model.brief {
+            let box = Column()
+            box.insets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
+            box.add(Paragraph.make(brief.text ?? text.briefing, size: 13, color: brief.text == nil ? Theme.ink2 : Theme.ink))
+            column.add(Boxed(box), gap: 20)
+        } else if model.canBrief {
+            column.add(Flow([Buttons.make(text.brief, symbol: "text.alignleft") { [model] in model.askBrief() }]), gap: 20)
+        }
+        column.add(Paragraph.make(text.notesTitle, size: 12, weight: .semibold, color: Theme.ink2), gap: 28)
+        column.add(noteEditor(page.domain), gap: 8)
         if !page.people.isEmpty {
             column.add(Paragraph.make(text.peopleTitle, size: 12, weight: .semibold, color: Theme.ink2), gap: 28)
             for (index, person) in page.people.prefix(8).enumerated() {
@@ -27,6 +37,31 @@ extension ThreadPaneView {
                 model.openFile(file)
             }, gap: index == 0 ? 6 : 0)
         }
+    }
+
+    /// Esc gives the keys back to the list. False when no note is being written.
+    func leaveNote() -> Bool {
+        guard let editor = note?.editor, let window = editor.window, window.firstResponder === editor.textView else { return false }
+        window.makeFirstResponder(nil)
+        return true
+    }
+
+    /// Kept between rebuilds: new mail must not take the caret away in the middle of a word.
+    private func noteEditor(_ domain: String) -> SignatureEditor {
+        if let note, note.domain == domain {
+            let typing = note.editor.window?.firstResponder === note.editor.textView || note.typing
+            self.note?.typing = false
+            if typing {
+                DispatchQueue.main.async { note.editor.window?.makeFirstResponder(note.editor.textView) }
+            }
+            return note.editor
+        }
+        let editor = SignatureEditor()
+        editor.textView.string = model.companyNote(domain)
+        editor.textView.setAccessibilityLabel(model.text.notesTitle)
+        editor.changed = { [model] in model.setCompanyNote(domain, $0) }
+        note = (domain, editor, false)
+        return editor
     }
 
     /// One row: what it is, a detail under it, and when it was last seen.

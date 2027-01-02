@@ -6,6 +6,8 @@ public struct LooseEnd: Sendable, Equatable {
     public enum Kind: String, Sendable {
         /// A person wrote last and waits for the owner.
         case turn
+        /// The owner said they would do something, and has not written since.
+        case promise
         /// The owner asked and nobody answered.
         case wait
         /// Only a day to keep.
@@ -15,7 +17,7 @@ public struct LooseEnd: Sendable, Equatable {
     }
 
     /// The order of the list.
-    public enum Group: Int, Sendable, CaseIterable { case soon, turn, wait, later, drafts }
+    public enum Group: Int, Sendable, CaseIterable { case soon, turn, promised, wait, later, drafts }
 
     public var key: ThreadKey
     public var kind: Kind
@@ -36,6 +38,7 @@ public struct LooseEnd: Sendable, Equatable {
         }
         switch kind {
         case .turn: return .turn
+        case .promise: return .promised
         case .wait: return .wait
         case .due: return .later
         case .draft: return .drafts
@@ -113,13 +116,24 @@ enum LooseEndIndex {
                 // A bill is a day to keep, so archiving it does not end it.
                 let machine = Bundling.isMachine(from: from.email, listUnsubscribe: message.listUnsubscribe,
                                                  autoSubmitted: message.autoSubmitted, precedence: message.precedence)
+                if try message.labelIDs.contains("SENT") || isOwn(from) {
+                    return LooseEnd(key: key, kind: .promise, since: message.date, due: due, action: read.action)
+                }
                 return LooseEnd(key: key, kind: machine && due != nil ? .due : .turn, since: message.date, due: due, action: read.action)
             case .ownerWaits: return LooseEnd(key: key, kind: .wait, since: message.date, action: read.action)
             case .nothing, .unsure: return nil
             }
         }
-        let text = message.bodyText.flatMap { $0.contains { !$0.isWhitespace } ? $0 : nil }
-            ?? message.bodyHTML.map(HTMLText.plain) ?? message.snippet
+        func words(_ message: Message) -> String {
+            message.bodyText.flatMap { $0.contains { !$0.isWhitespace } ? $0 : nil }
+                ?? message.bodyHTML.map(HTMLText.plain) ?? message.snippet
+        }
+        func promise(_ message: Message) -> LooseEnd? {
+            Promise.find(in: words(message), sent: message.date).map {
+                LooseEnd(key: key, kind: .promise, since: message.date, due: $0.due, action: $0.words)
+            }
+        }
+        let text = words(message)
         let own = Asking.own(text)
         let to = (message.participants[.to] ?? []) + (message.participants[.cc] ?? []) + (message.participants[.bcc] ?? [])
 
@@ -127,6 +141,7 @@ enum LooseEndIndex {
             // Mail to oneself and mail to a machine get no answer.
             let others = try to.filter { try !isOwn($0) && !Bundling.isMachine(from: $0.email) }
             let first = try !row("SELECT 1 FROM thread WHERE account_id = ? AND thread_id = ? AND total > 1")
+            if !others.isEmpty, let promised = promise(message) { return promised }
             guard !others.isEmpty, Asking.asks(own) || first else { return nil }
             return LooseEnd(key: key, kind: .wait, since: message.date)
         }
@@ -147,6 +162,13 @@ enum LooseEndIndex {
             let direct = try (message.participants[.to] ?? []).contains(where: isOwn)
             let copied = try (message.participants[.cc] ?? []).contains(where: isOwn)
             turn = involved || Asking.asks(own) && (direct || !copied)
+        }
+        // "Thanks, I'll wait for it": what was promised before is still to come.
+        if !turn && due == nil && person && involved, let id = try String.fetchOne(db.cachedStatement(sql: """
+            SELECT m.id FROM message m CROSS JOIN message_label s ON s.account_id = m.account_id AND s.message_id = m.id AND s.label_id = 'SENT'
+            WHERE m.account_id = ? AND m.thread_id = ? ORDER BY m.date DESC LIMIT 1
+            """), arguments: [key.accountID, key.threadID]), let mine = try MailStore.message(db, key.accountID, id) {
+            return promise(mine)
         }
         guard turn || due != nil else { return nil }
         return LooseEnd(key: key, kind: turn ? .turn : .due, since: message.date, due: due)
@@ -185,7 +207,11 @@ extension MailStore {
                 var due = (row["due"] as Double?).map { DueDate(day: Date(timeIntervalSince1970: $0), amount: row["amount"]) }
                 if let day = due?.day, day.timeIntervalSince1970 < ago(14) { due = nil }
                 // Put away by hand: only the day is left of it.
-                if closed == false || since.timeIntervalSince1970 < ago(60) { kind = .due }
+                // Putting the thread away does not keep a promise.
+                let promised = kind == .promise && since.timeIntervalSince1970 >= ago(60)
+                if (closed == false || since.timeIntervalSince1970 < ago(60)) && !promised { kind = .due }
+                // Said today, it needs no reminder yet.
+                if promised && due == nil && since >= today { return nil }
                 if kind == .due && due == nil { return nil }
                 // A snooze hides it, unless the day would pass meanwhile.
                 if let wake: Double = row["wake_at"], due.map({ $0.day.timeIntervalSince1970 > wake }) ?? true { return nil }
@@ -195,7 +221,7 @@ extension MailStore {
                     guard silent, (row["awaited"] as String?) == nil, since.timeIntervalSince1970 >= ago(45) else { return nil }
                 }
                 return LooseEnd(key: ThreadKey(row["account_id"], row["thread_id"]), kind: kind, since: since, due: due,
-                                action: closed == false ? "" : row["action"])
+                                action: closed == false && !promised ? "" : row["action"])
             }
         }
         let open = Set(found.map(\.key))

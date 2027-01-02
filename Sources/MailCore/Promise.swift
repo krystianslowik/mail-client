@@ -1,0 +1,37 @@
+import Foundation
+
+/// What the owner said they would do, in their own words.
+struct Promise: Equatable {
+    /// The sentence, cut to a line.
+    var words: String
+    var due: DueDate?
+}
+
+extension Promise {
+    private static let said = [
+        #"(?<!\bnie )\b(?:wysle|wyslemy|przesle|przeslemy|podesle|podeslemy|odesle|dosle|dam znac|damy znac|odezwe sie|wroce (?:do|z)|sprawdze|sprawdzimy|przygotuje|przygotujemy|zrobie|wrzuce|dorzuce|ogarne|dopytam|potwierdze|zadzwonie|umowie|poprawie)\b"#,
+        #"\b(?:i'll|i will|i am going to|i'm going to|we'll|we will) (?!not\b|never\b)(?:\w+ ){0,2}?(?:send|check|get back|come back|follow up|prepare|share|look|let you know|confirm|update|fix|write|ping|schedule|dig|test|call|forward|provide|add)\b"#,
+        #"\blet me (?:check|look|dig|get back|ask|confirm)\b"#,
+        #"\b(?:ich|wir) (?:\w+ ){0,3}?(?:sende|senden|schicke|schicken|melde|melden|prufe|prufen|kummere|leite|bereite|rufe)\b(?! nicht)"#,
+        #"\bmelde mich\b"#,
+    ].joined(separator: "|")
+    /// An offer binds nobody: "if you like, I will send it".
+    private static let conditional = #"\b(?:jesli|jezeli|gdyby|gdybys|if|unless|falls|wenn)\b"#
+
+    /// `text` is what the owner wrote, without the quote.
+    static func find(in text: String, sent: Date, calendar: Calendar = .current) -> Promise? {
+        let own = (Quotes.splitText(text) ?? text).prefix(12_000)
+        for sentence in own.split(whereSeparator: { ".!?\n\r".contains($0) }) where sentence.contains(where: \.isLetter) {
+            let folded = Folding.fold(String(sentence)).replacingOccurrences(of: "\u{2019}", with: "'")
+            guard folded.range(of: said, options: .regularExpression) != nil,
+                  folded.range(of: conditional, options: .regularExpression) == nil else { continue }
+            let line = sentence.trimmingCharacters(in: .whitespaces)
+            // A date has dots of its own, so it is looked for from the sentence on.
+            let after = String(own[sentence.startIndex...].prefix { $0 != "\n" }.prefix(200))
+            let due = DueDate.find(in: String(sentence), sent: sent, person: true, calendar: calendar)
+                ?? DueDate.mentioned(in: after, sent: sent, calendar: calendar)
+            return Promise(words: line.count > 80 ? line.prefix(79) + "…" : line, due: due)
+        }
+        return nil
+    }
+}

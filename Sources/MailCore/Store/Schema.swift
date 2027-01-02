@@ -510,6 +510,16 @@ enum Schema {
         migrator.registerMigration("v15") { db in
             try db.execute(sql: "ALTER TABLE draft ADD COLUMN sender TEXT NOT NULL DEFAULT ''")
         }
+        // Promises are looked for too, in mail that is here already. What the model read is asked again.
+        migrator.registerMigration("v16") { db in
+            try db.execute(sql: """
+            DELETE FROM loose_end_read;
+            INSERT INTO thread_dirty SELECT account_id, thread_id FROM thread t
+              WHERE latest > CAST(strftime('%s', 'now') AS REAL) - 120 * 86400
+                AND NOT EXISTS (SELECT 1 FROM thread_dirty d WHERE d.account_id = t.account_id AND d.thread_id = t.thread_id);
+            """)
+            try ThreadIndex.flush(db)
+        }
         return migrator
     }
 }

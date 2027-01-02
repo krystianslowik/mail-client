@@ -158,6 +158,8 @@ public enum DemoMail {
             "Dostęp do logów", "Cześć Ewa, czy możesz podesłać logi z wtorku?", ["SENT"])
         try? model.store.keep(AIReading(state: .ownerActs, action: "Podnieś limit zapytań na czas testów", due: "", amount: ""),
                               ThreadKey("projekt", "le-client"), messageID: "le-client")
+        add("promise", "praca", daysAgo: 2, from: ("Alex Nowak", "praca@example.com"), to: "ewa@borealis.example",
+            "Konfiguracja SSO", "Cześć Ewa, sprawdzę to z zespołem i wrócę z odpowiedzią.", ["SENT"])
         add("draft", "praca", daysAgo: 12, from: ("Alex Nowak", "praca@example.com"), to: "jan@norwid.example",
             "Plan na luty", "Hej Jan, zebrałem trzy warianty:", ["DRAFT"])
         model.reload()

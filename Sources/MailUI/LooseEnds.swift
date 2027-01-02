@@ -5,7 +5,7 @@ import MailCore
 extension MailModel {
     /// What calls for the owner now, for the number in the sidebar.
     var looseEndCount: Int {
-        ends.values.filter { [.soon, .turn].contains($0.group(now: now())) }.count
+        ends.values.filter { [.soon, .turn, .promised].contains($0.group(now: now())) }.count
     }
 
     public func looseEnd(_ key: ThreadKey) -> LooseEnd? { ends[key] }
@@ -54,7 +54,7 @@ extension MailModel {
     /// A message of the owner's own says whom it went to, where "Me" would say nothing.
     func addressed(_ threads: [ThreadSummary]) throws -> [ThreadSummary] {
         try threads.map { thread in
-            guard ends[thread.key]?.kind == .wait, thread.peerName == nil,
+            guard [.wait, .promise].contains(ends[thread.key]?.kind), thread.peerName == nil,
                   let first = try store.followUpCandidates(thread.key).first else { return thread }
             var shown = thread
             let name = first.name.isEmpty ? first.email : first.name
@@ -75,6 +75,7 @@ extension MailModel {
             headings[thread.key] = switch group {
             case .soon: text.dueSoon
             case .turn: text.yourTurn
+            case .promised: text.promised
             case .wait: text.noAnswer
             case .later: text.dueLater
             case .drafts: text.drafts

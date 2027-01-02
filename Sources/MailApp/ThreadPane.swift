@@ -27,6 +27,8 @@ final class ThreadPaneView: NSView {
         var followUp: FollowUp?
         var end: LooseEnd?
         var company: CompanyPage?
+        var brief: Brief?
+        var briefs = false
         var snoozed: Bool
         var bin: Mailbox?
         var writingList: Bool
@@ -51,6 +53,7 @@ final class ThreadPaneView: NSView {
     private var toolbarRight: [NSView] = []
     private var fittedWidth: CGFloat = 0
     private var signature: Signature?
+    var note: (domain: String, editor: SignatureEditor, typing: Bool)?
     private var showImages: Set<String> = []
     /// Messages switched by hand to HTML (true) or text (false).
     private var chosenViews: [String: Bool] = [:]
@@ -131,7 +134,8 @@ final class ThreadPaneView: NSView {
             marked: model.marked.count, compact: compact, narrow: narrow, inset: leadingInset,
             language: model.language, reading: model.reading, views: chosenViews,
             writing: model.composer != nil, explains: !model.history.isEmpty, hasDraft: model.currentDraft != nil, remoteImages: model.remoteImages,
-            review: model.currentReview, scheduled: model.scheduled, followUp: model.currentFollowUp, end: model.currentEnd, company: model.showsCompany ? model.companyPage : nil, snoozed: model.mailbox == .snoozed,
+            review: model.currentReview, scheduled: model.scheduled, followUp: model.currentFollowUp, end: model.currentEnd, company: model.showsCompany ? model.companyPage : nil,
+            brief: model.showsCompany ? model.brief : nil, briefs: model.showsCompany && model.canBrief, snoozed: model.mailbox == .snoozed,
             bin: model.bin, writingList: model.listsWriting,
             icons: model.senderIcons, photos: model.photos, summary: model.summary, silent: model.workerSilent, summarizes: model.canSummarize,
             pictures: model.picturesReady, invitations: model.invitationsReady, quotes: openQuotes,
@@ -281,6 +285,8 @@ final class ThreadPaneView: NSView {
 
     private func updateContent(_ state: Signature) {
         let column = scroller.column
+        // Taking the view out ends its editing, so it is noted before.
+        note?.typing = note.map { $0.editor.window?.firstResponder === $0.editor.textView } ?? false
         column.removeAll()
         column.maxContentWidth = 680
         column.insets = NSEdgeInsets(top: compact ? 20 : 32, left: compact ? 20 : 40, bottom: 80, right: compact ? 20 : 40)
@@ -329,6 +335,8 @@ final class ThreadPaneView: NSView {
             column.add(Paragraph.make(model.emptyText, size: 24, weight: .semibold), gap: 120)
             if let problem = state.problem { column.add(note(problem), gap: 10) }
         }
+        // For this pass only: a page opened later does not take the keyboard.
+        note?.typing = false
         scroller.relayout()
         loadVisibleMail()
     }

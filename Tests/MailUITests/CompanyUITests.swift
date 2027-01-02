@@ -17,7 +17,7 @@ struct CompanyUITests {
         #expect(row.count == 1)
         h.model.activate(row)
         #expect(h.model.showsCompany && h.model.cursor == nil && h.model.messages.isEmpty)
-        #expect(h.rows.first == "le-client" && Set(h.rows) == ["le-client", "le-asked", "le-old0", "le-old1"])
+        #expect(h.rows.first == "le-client" && Set(h.rows) == ["le-client", "le-promise", "le-asked", "le-old0", "le-old1"])
         #expect(h.model.headings[h.model.threads[0].key] == "Do załatwienia")
         #expect(h.model.companyPage?.files.count == 2 && h.model.companyPage?.people.count == 2)
     }
@@ -32,7 +32,7 @@ struct CompanyUITests {
         h.model.handle(.escape)
         #expect(h.model.showsCompany)
         h.press("e")
-        #expect(h.rows.count == 4)
+        #expect(h.rows.count == 5)
     }
 
     @Test func gOpensTheCompanyOfAThread() throws {
@@ -56,5 +56,26 @@ struct CompanyUITests {
         h.model.showMenu(sidebar: try #require(h.model.companyRows.first { $0.title == "Borealis" }))
         h.model.runMenu(try #require(h.model.menu?.rows.first { $0.title == h.model.text.hideCompany }?.id))
         #expect(!h.model.companyRows.contains { $0.title == "Borealis" })
+    }
+
+    @Test func aBriefIsAskedForOnceAndGoesStaleWithNewMail() throws {
+        let h = try harness()
+        h.model.go(to: .company("borealis.example"))
+        #expect(!h.model.canBrief)
+        h.model.setKey(true)
+        for var account in h.model.accounts {
+            account.ai = true
+            try h.model.store.updateAccount(account)
+        }
+        h.model.reload()
+        h.model.askBrief()
+        h.model.askBrief()
+        #expect(h.effects.filter { if case .brief = $0 { true } else { false } }.count == 1)
+        h.model.briefed("borealis.example", "Stoi.")
+        #expect(h.model.brief?.text == "Stoi.")
+        try h.model.store.save("projekt", Message(id: "n", threadID: "n", date: h.now.addingTimeInterval(60), subject: "x", labelIDs: ["INBOX"],
+            participants: [.from: [Address(email: "ewa@borealis.example")]], bodyText: "Nowe"))
+        h.model.reload()
+        #expect(h.model.brief == nil)
     }
 }

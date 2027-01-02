@@ -22,7 +22,7 @@ struct LooseEndUITests {
         #expect(try #require(h.rows.firstIndex(of: "le-late")) < #require(h.rows.firstIndex(of: "le-bill")))
         #expect(h.rows.last == "le-draft")
         #expect(h.model.headings[h.model.threads[0].key] == "Termin blisko")
-        #expect(Set(h.model.headings.values) == ["Termin blisko", "Twój ruch", "Bez odpowiedzi", "Później", "Szkice"])
+        #expect(Set(h.model.headings.values) == ["Termin blisko", "Twój ruch", "Obiecane", "Bez odpowiedzi", "Później", "Szkice"])
         #expect(h.model.rowMark(bill) == "Termin jutro  ·  249,00 zł")
         #expect(h.model.isPressing(late) && !h.model.isPressing(bill))
         #expect(h.model.mailboxRows.first { $0.target == .looseEnds }?.count == h.model.looseEndCount)

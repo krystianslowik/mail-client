@@ -238,6 +238,10 @@ public protocol Strings: Sendable {
     var remindButton: String { get }
     var followUpsTitle: String { get }
     var looseEndsTitle: String { get }
+    var promised: String { get }
+    var brief: String { get }
+    var briefing: String { get }
+    var notesTitle: String { get }
     var renameLabel: String { get }
     var deleteLabel: String { get }
     var keepLabel: String { get }

@@ -72,6 +72,8 @@ public enum Effect: Equatable, Sendable {
     /// Ask the user for the model provider's key.
     case askKey
     case copyAgentSetup
+    /// Have the model read the threads of a company, then call `briefed`.
+    case brief(company: String, accountID: String?, language: String)
     /// On the server and here, then call `labelRenamed`. The labels under it are among them.
     case renameLabel([LabelRef], from: String, to: String)
     /// On the server and here, then call `labelDeleted`.
@@ -192,6 +194,7 @@ public final class MailModel {
     public internal(set) var tidying: TidyProgress?
     var lastTidy: [LabelChange] = []
     var labelEdited: String?
+    var briefs: [String: Brief] = [:]
     var companies: [Company] = []
     var companyChoice = CompanyChoice()
     public internal(set) var companyPage: CompanyPage?

@@ -319,4 +319,28 @@ struct AIReadingTests {
         try await s.arrive("1", body: "Czy to działa?")
         await #expect(throws: AIRunner.Stop.limit) { try await s.runner.readNew(me, language: "Polski") }
     }
+
+    @Test func aBriefReadsOnlyOpenAccountsAndNeverTheNotes() async throws {
+        let s = try setup()
+        try s.store.addAccount(id: "closed", email: "x@closed.example")
+        for (account, id, body) in [(me, "1", "Limit blokuje testy"), ("closed", "2", "Tajne")] {
+            try s.store.save(account, Message(id: id, threadID: id, date: Date(), subject: "Temat", labelIDs: ["INBOX"],
+                participants: [.from: [Address(email: "ewa@borealis.example")]], bodyText: body))
+        }
+        try s.store.saveCompanyNote("borealis.example", "Moja notatka")
+        s.model.text = "Testy stoją."
+        #expect(try await s.runner.brief("borealis.example", accountID: nil, language: "Polski") == "Testy stoją.")
+        let sent = "\(try #require(s.model.asked.first))"
+        #expect(sent.contains("Limit blokuje") && !sent.contains("Tajne") && !sent.contains("Moja notatka"))
+        #expect(try s.store.aiSpent() > 0)
+    }
+
+    @Test func whatTheOwnerPromisedIsAPromise() async throws {
+        let s = try setup()
+        try s.store.save(me, Message(id: "1", threadID: "1", date: Date().addingTimeInterval(-2 * 86_400), subject: "x", labelIDs: ["SENT"],
+            participants: [.from: [Address(email: me)], .to: [Address(email: "ewa@borealis.example")]], bodyText: "Zajmę się tym po weekendzie."))
+        s.model.text = answer("owner_must_act", action: "Zajmij się konfiguracją")
+        _ = try await s.runner.readNew(me, language: "Polski")
+        #expect(try s.store.looseEnds(now: Date()).map(\.kind) == [.promise])
+    }
 }

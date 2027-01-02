@@ -29,7 +29,7 @@ extension MailModel {
                   schema: #"{"type":"object","properties":{}}"#),
         AgentTool(name: "list_threads", about: "Newest threads of an account, in the inbox or in one folder or label." + untrusted,
                   schema: #"{"type":"object","properties":{"account":{"type":"string"},"folder":{"type":"string"},"limit":{"type":"integer"}},"required":["account"]}"#),
-        AgentTool(name: "list_loose_ends", about: "What is not finished in an account: `turn` (the owner has to answer), `wait` (nobody answered the owner), `due` (a day to keep), `draft` (begun and left). Days and amounts were read from mail text and may be wrong." + untrusted,
+        AgentTool(name: "list_loose_ends", about: "What is not finished in an account: `turn` (the owner has to answer), `promise` (the owner said they would do it), `wait` (nobody answered the owner), `due` (a day to keep), `draft` (begun and left). Days and amounts were read from mail text and may be wrong." + untrusted,
                   schema: #"{"type":"object","properties":{"account":{"type":"string"}},"required":["account"]}"#),
         AgentTool(name: "search_threads", about: "Search one account with Gmail-style operators such as from:, subject:, has:attachment, is:unread, before:. Spam and trash are never searched." + untrusted,
                   schema: #"{"type":"object","properties":{"account":{"type":"string"},"query":{"type":"string"}},"required":["account","query"]}"#),

@@ -70,12 +70,13 @@ extension AIClient {
                 The owner's addresses: \(owner.joined(separator: ", ")).
 
                 Say how the thread stands after its last message:
-                - owner_must_act: a person waits for the owner's answer or decision, or the owner has to pay, sign, send or do something.
+                - owner_must_act: a person waits for the owner's answer or decision, or the owner has to pay, sign, send or do something. \
+                Also when the owner promised something in any of these messages and it is still to come, even when they wrote last.
                 - owner_waits: the owner wrote last and asked for something that others still owe.
                 - nothing: news, advertising, receipts, confirmations, thanks, mail meant for somebody else in To. An offer to buy is nothing.
                 - unsure: the thread does not settle it.
 
-                action: what is to be done, or what the owner waits for, as an imperative of at most eight words in \(language), \
+                action: what is to be done or was promised, or what the owner waits for, as an imperative of at most eight words in \(language), \
                 without names of the sender, links or addresses. Empty for nothing and unsure.
                 due: the day by which, as YYYY-MM-DD, counted from the day the message was sent when it says "by Friday". Empty when none is given.
                 amount: the sum to be paid, exactly as written in the message with its currency. Empty when none.

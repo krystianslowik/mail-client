@@ -235,7 +235,18 @@ enum Snapshot {
         },
         Scenario(name: "company") { model in
             DemoMail.looseEnds(model)
+            try? model.store.saveCompanyNote("borealis.example", "Ewa decyduje o budżecie. Dzwonić po 14.")
+            model.setKey(true)
+            for var account in model.accounts {
+                account.ai = true
+                try? model.store.updateAccount(account)
+            }
+            model.reload()
             model.go(to: .company("borealis.example"))
+            // The demo has no runner.
+            model.onEffect = { _ in }
+            model.askBrief()
+            model.briefed("borealis.example", "Testy w sandboxie trwają, blokuje je limit zapytań.\n\nPo naszej stronie\nPodniesienie limitu, od dziś.\nOdpowiedź w sprawie SSO, obiecana dwa dni temu.\n\nPo ich stronie\nLogi z wtorku, prośba sprzed ośmiu dni.")
         },
         Scenario(name: "summary") { model in
             model.setKey(true)

@@ -32,6 +32,15 @@ extension DueDate {
         return DueDate(day: day, amount: strong ? amount(folded) : nil)
     }
 
+    /// Any day to come that is named at all: for a sentence already known to be a promise.
+    static func mentioned(in text: String, sent: Date, calendar: Calendar = .current) -> DueDate? {
+        let folded = Folding.fold(text), today = calendar.startOfDay(for: sent)
+        let days = named.matches(in: folded, range: NSRange(folded.startIndex..., in: folded)).compactMap { match in
+            Range(match.range(at: 1), in: folded).flatMap { day(String(folded[$0]), from: today, near: false, calendar: calendar) }
+        }
+        return days.min().map { DueDate(day: $0, amount: nil) }
+    }
+
     // MARK: Words
 
     private static let months: [(words: String, number: Int)] = [
@@ -78,6 +87,7 @@ extension DueDate {
     private static let weak = compile(
         #"\b(?:do|przed|by|until|before|bis|vor)(?: dnia| konca| the| end of| zum| next| nastepnego| nastepnej| dem)? ("# + date + ")")
 
+    private static let named = compile(#"\b("# + date + ")")
     /// "Dnia 12.11.2026 upływa termin zapłaty"
     private static let reversed = compile(
         #"\b("# + date + #")(?: ?r\.?)? (?:uplynie|uplywa|mija|minie|minal|uplynal) termin"#)

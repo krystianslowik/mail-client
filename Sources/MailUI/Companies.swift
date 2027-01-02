@@ -80,6 +80,36 @@ extension MailModel {
     /// The account the company's newest thread is in: the one its people know.
     private var companyAccount: String? { threads.max { $0.date < $1.date }?.accountID }
 
+    /// The brief, while no newer mail of the company has come.
+    public var brief: Brief? {
+        guard let company, let known = briefs[company], known.upTo == threads.map(\.date).max() else { return nil }
+        return known
+    }
+
+    public var canBrief: Bool {
+        company != nil && accounts.contains { (scope == nil || $0.id == scope) && canWrite($0.id) }
+    }
+
+    public func askBrief() {
+        guard canBrief, brief == nil, let company, let latest = threads.map(\.date).max() else { return }
+        briefs[company] = Brief(upTo: latest)
+        onEffect(.brief(company: company, accountID: scope, language: language.name))
+        onChange()
+    }
+
+    public func briefed(_ company: String, _ result: String?, problem: String? = nil) {
+        if let result { briefs[company]?.text = result }
+        else {
+            briefs[company] = nil
+            if let problem { toast = Toast(text: problem, canUndo: false) }
+        }
+        onChange()
+    }
+
+    /// Notes are read as the page opens and written as they are typed.
+    public func companyNote(_ domain: String) -> String { (try? store.companyNote(domain)) ?? "" }
+    public func setCompanyNote(_ domain: String, _ note: String) { attempt { try store.saveCompanyNote(domain, note) } }
+
     public func openFile(_ file: CompanyPage.File) {
         onEffect(.openAttachment(accountID: file.accountID, messageID: file.messageID, file.attachment, save: false))
     }
@@ -101,4 +131,11 @@ extension MailModel {
         toast = Toast(text: text.companyHidden(Company.name(domain)), canUndo: false)
         onChange()
     }
+}
+
+public struct Brief: Equatable, Sendable {
+    /// The newest mail it covers.
+    public var upTo: Date
+    /// nil while it is being written.
+    public var text: String?
 }
