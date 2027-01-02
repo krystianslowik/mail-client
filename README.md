@@ -20,7 +20,7 @@ W Koszu i Spamie E (tam też # i ! odpowiednio) przywraca wątek.
 
 Adresy podpowiadają się z poczty na tym Macu (najpierw ci, do których pisałeś). Pliki i obrazki można przeciągnąć lub wkleić do treści. Linki mailto otwierają okno pisania; żeby działały też z innych programów, wybierz mail-client jako domyślny program pocztowy (Mail > Ustawienia > Ogólne). Podpis można pobrać z Gmaila w Ustawieniach, Pisanie.
 
-Etykietę zmieniasz w folder prawym klikiem na pasku bocznym.
+Prawy klik na etykiecie w pasku: zmiana w folder, nowa nazwa, usunięcie. Usunięcie zdejmuje etykietę z maili także w Gmailu i nie da się go cofnąć; maile zostają. Folderów IMAP i Exchange apka nie usuwa ani nie przemianowuje, bo trzymają maile.
 H odłóż, ⌘⇧↩ wyślij później, S streść wątek, ⌘J napisz z AI.
 
 ## Do załatwienia

@@ -99,6 +99,15 @@ public struct GmailClient: Sendable {
         return MailLabel(id: created.id, name: created.name, isSystem: false, kind: .label)
     }
 
+    public func renameLabel(_ id: String, to name: String) async throws {
+        _ = try await perform("PATCH", base + "/labels/\(id)", try JSONEncoder().encode(["name": name]))
+    }
+
+    /// Gmail takes it off every message at once. The messages stay.
+    public func deleteLabel(_ id: String) async throws {
+        do { _ = try await perform("DELETE", base + "/labels/\(id)", nil) } catch GmailError.notFound {}
+    }
+
     /// The signature set in Gmail for this address, as HTML. `gmail.modify` covers reading it.
     public func signature(_ email: String) async throws -> String {
         struct SendAs: Decodable { var signature: String? }

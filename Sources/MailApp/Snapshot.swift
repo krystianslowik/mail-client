@@ -223,6 +223,12 @@ enum Snapshot {
             model.go(to: .looseEnds)
             model.open(ThreadKey("projekt", "le-client"), byUser: false)
         },
+        Scenario(name: "label-delete") { model in
+            model.askDelete("Umowy")
+        },
+        Scenario(name: "label-rename", dark: true) { model in
+            model.askRename("engagements-fde/Norwid")
+        },
         Scenario(name: "settings-tidy") { model in
             DemoMail.clutter(model)
             model.showSettings(.tidy)

@@ -170,6 +170,17 @@ final class FakeGmail: HTTPTransport, @unchecked Sendable {
             ]
             if start + pageSize < records.count { result["nextPageToken"] = String(start + pageSize) }
             return json(result)
+        case _ where path.hasPrefix("/labels/"):
+            let id = String(path.dropFirst("/labels/".count))
+            guard madeLabels[id] != nil else { return json([:], 404) }
+            if request.method == "DELETE" {
+                madeLabels[id] = nil
+                for key in mail.keys { mail[key]!.labels.remove(id) }
+                return HTTPResponse(status: 204, body: Data())
+            }
+            let body = try! JSONSerialization.jsonObject(with: request.body!) as! [String: String]
+            madeLabels[id] = body["name"]
+            return json(["id": id, "name": body["name"]!, "type": "user"])
         case "/messages/batchModify":
             struct Batch: Decodable { var ids: [String]; var addLabelIds: [String]; var removeLabelIds: [String] }
             let batch = try! JSONDecoder().decode(Batch.self, from: request.body!)

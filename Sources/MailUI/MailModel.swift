@@ -18,7 +18,7 @@ public enum LoginState: Equatable, Sendable {
 }
 
 public enum Overlay: Equatable, Sendable {
-    case commands, folders, labels, snooze, sendLater, followUp, aiDraft, shortcuts, snippetName, sendCheck
+    case commands, folders, labels, snooze, sendLater, followUp, aiDraft, shortcuts, snippetName, sendCheck, renameLabel, deleteLabel
 }
 
 /// Work the model cannot do itself: network, timers, other apps.
@@ -72,6 +72,10 @@ public enum Effect: Equatable, Sendable {
     /// Ask the user for the model provider's key.
     case askKey
     case copyAgentSetup
+    /// On the server and here, then call `labelRenamed`. The labels under it are among them.
+    case renameLabel([LabelRef], from: String, to: String)
+    /// On the server and here, then call `labelDeleted`.
+    case deleteLabel([LabelRef], name: String)
     /// Archive these in the background, in parts, then call `tidied`.
     case tidy([ThreadKey])
     /// Put them back, then call `untidied`.
@@ -187,6 +191,7 @@ public final class MailModel {
     public internal(set) var tidyAge = 30
     public internal(set) var tidying: TidyProgress?
     var lastTidy: [LabelChange] = []
+    var labelEdited: String?
     var companies: [Company] = []
     var companyChoice = CompanyChoice()
     public internal(set) var companyPage: CompanyPage?
@@ -266,7 +271,7 @@ public final class MailModel {
 
     public internal(set) var accounts: [Account] = []
     public private(set) var scope: String?
-    public private(set) var mailbox: Mailbox = .inbox
+    public internal(set) var mailbox: Mailbox = .inbox
     public internal(set) var threads: [ThreadSummary] = []
     public private(set) var cursor: ThreadKey?
     /// Opened from a notification but not among the listed; it stays while it is being looked at.
@@ -1262,7 +1267,7 @@ public final class MailModel {
     // MARK: Overlay
 
     public func show(_ kind: Overlay) {
-        if ![.commands, .sendLater, .followUp, .aiDraft, .shortcuts, .snippetName, .sendCheck].contains(kind) && targets.isEmpty { return }
+        if ![.commands, .sendLater, .followUp, .aiDraft, .shortcuts, .snippetName, .sendCheck, .renameLabel, .deleteLabel].contains(kind) && targets.isEmpty { return }
         // Trash and spam only give back or keep.
         if bin != nil && [.folders, .labels, .snooze].contains(kind) { return }
         overlay = kind
@@ -1293,6 +1298,8 @@ public final class MailModel {
         case .aiDraft: text.wishHint
         case .snippetName: text.snippetName
         case .sendCheck: sendQuestion
+        case .renameLabel: text.renameLabel
+        case .deleteLabel: deleteLabelTitle
         case .shortcuts: text.keyboardShortcuts
         default: text.commands
         }
@@ -1353,6 +1360,10 @@ public final class MailModel {
             + (names(.folder) + names(.label)).map { ($0, .named($0)) }
         if let domain = targetCompany {
             list.insert((OverlayRow(title: text.allFrom(Company.name(domain)), shortcut: "G"), { self.openCompany() }), at: 4)
+        }
+        if case .named(let name) = mailbox, canEditLabel(name) {
+            list.append((OverlayRow(title: "\(text.renameLabel): \(name)"), { self.askRename(name) }))
+            list.append((OverlayRow(title: "\(text.deleteLabel): \(name)"), { self.askDelete(name) }))
         }
         for company in companies.prefix(30) {
             list.append((OverlayRow(title: text.goTo(Company.name(company.domain))), { self.go(to: .company(company.domain)) }))
@@ -1425,6 +1436,10 @@ public final class MailModel {
             return snippetNameEntries
         case .sendCheck:
             return sendCheckEntries
+        case .renameLabel:
+            return renameLabelEntries
+        case .deleteLabel:
+            return deleteLabelEntries
         case .followUp:
             return followUpEntries
         case .shortcuts:
@@ -1547,7 +1562,7 @@ public final class MailModel {
             case .up where count > 0: overlayIndex = (overlayIndex + count - 1) % count
             case .enter: choose(overlayIndex)
             // A digit picks a time at once.
-            case .character(let c) where overlay == .sendCheck
+            case .character(let c) where [.sendCheck, .deleteLabel].contains(overlay)
                 || (overlay == .snooze || overlay == .sendLater || overlay == .followUp) && !customTime:
                 guard let digit = c.wholeNumberValue, (1...count).contains(digit) else { return true }
                 choose(digit - 1)

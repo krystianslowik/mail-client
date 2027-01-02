@@ -238,6 +238,19 @@ struct English: Strings {
     let remindButton = "Remind me"
     let followUpsTitle = "Waiting"
     let looseEndsTitle = "Loose ends"
+    let renameLabel = "Rename"
+    let deleteLabel = "Delete"
+    let keepLabel = "Keep"
+    let deleteLabelForGood = "Delete for good"
+    func renameTo(_ name: String) -> String { "Rename to \(name)" }
+    func labelTaken(_ name: String) -> String { "\(name) already exists" }
+    func labelRenamed(_ name: String) -> String { "Renamed to \(name)" }
+    func labelDeleted(_ name: String) -> String { "\(name) deleted" }
+    func rulesGoOff(_ count: Int) -> String { count == 1 ? "1 rule goes off." : "\(count) rules go off." }
+    func deleteLabelQuestion(_ name: String) -> String { "Delete \(name)?" }
+    func deleteLabelNote(_ threads: Int) -> String { "\(threads == 1 ? "1 thread loses" : "\(threads) threads lose") it, in Gmail too. No undo." }
+    let typeNewName = "Type a new name"
+    func labelEditFailed(_ name: String, _ error: String) -> String { "Could not change \(name): \(error)" }
     let tidyTitle = "Clean up"
     let tidyKeeps = "Starred mail, drafts, loose ends and mail you wait on stay. Nothing is deleted."
     let olderThan = "Older than"

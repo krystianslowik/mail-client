@@ -124,6 +124,10 @@ public protocol MailProvider: Sendable {
     func labels() async throws -> [MailLabel]
     func createLabel(_ name: String, kind: LabelKind) async throws -> MailLabel
 
+    /// For labels only. A server whose folders hold the mail has neither.
+    func renameLabel(_ id: String, to name: String) async throws
+    func deleteLabel(_ id: String) async throws
+
     /// The cursor of this moment. Read before a full listing, so nothing falls between the two.
     func startCursor() async throws -> String
     /// Newest first. A `badRequest` with a page token restarts that listing.
@@ -163,6 +167,8 @@ public protocol MailProvider: Sendable {
 
 extension MailProvider {
     public func applyToAll(_ messageIDs: [String], add: [String], remove: [String]) async throws -> Bool { false }
+    public func renameLabel(_ id: String, to name: String) async throws { throw ProviderError.badRequest("labels cannot be renamed here") }
+    public func deleteLabel(_ id: String) async throws { throw ProviderError.badRequest("labels cannot be deleted here") }
 }
 
 /// What the worker needs besides. Gmail only.

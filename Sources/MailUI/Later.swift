@@ -229,6 +229,7 @@ extension MailModel {
 
     /// Under the picker: without the worker a later message needs this app.
     public var laterNote: String? {
+        if overlay == .deleteLabel { return deleteLabelNote }
         guard overlay == .sendLater else { return nil }
         let account = composer?.draft.accountID ?? drafts.first { $0.id == rescheduling }?.accountID
         let delegated = accounts.first { $0.id == account }?.worker == true && can(account, .worker) && !workerAddress.isEmpty && hasWorkerSecret

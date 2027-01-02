@@ -238,6 +238,19 @@ struct Polish: Strings {
     let remindButton = "Przypomnij"
     let followUpsTitle = "Czekam"
     let looseEndsTitle = "Do załatwienia"
+    let renameLabel = "Zmień nazwę"
+    let deleteLabel = "Usuń"
+    let keepLabel = "Zostaw"
+    let deleteLabelForGood = "Usuń na stałe"
+    func renameTo(_ name: String) -> String { "Zmień na \(name)" }
+    func labelTaken(_ name: String) -> String { "\(name) już istnieje" }
+    func labelRenamed(_ name: String) -> String { "Nowa nazwa: \(name)" }
+    func labelDeleted(_ name: String) -> String { "Usunięto: \(name)" }
+    func rulesGoOff(_ count: Int) -> String { count == 1 ? "Wyłączy 1 regułę." : "Wyłączy reguły: \(count)." }
+    func deleteLabelQuestion(_ name: String) -> String { "Usunąć \(name)?" }
+    func deleteLabelNote(_ threads: Int) -> String { "Wątki: \(threads), też w Gmailu. Bez cofania." }
+    let typeNewName = "Wpisz nową nazwę"
+    func labelEditFailed(_ name: String, _ error: String) -> String { "Nie zmieniłem \(name): \(error)" }
     let tidyTitle = "Sprzątanie"
     let tidyKeeps = "Zostają: z gwiazdką, szkice, sprawy do załatwienia i te, na które czekasz. Nic nie jest usuwane."
     let olderThan = "Starsze niż"

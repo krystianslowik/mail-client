@@ -507,6 +507,10 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             write(task, thread: thread, accountID: accountID, language: language) { [weak self] text, problem in
                 self?.model.wrote(draftID, text, problem: problem)
             }
+        case .renameLabel(let labels, let old, let new):
+            rename(labels, from: old, to: new)
+        case .deleteLabel(let labels, let name):
+            delete(labels, name: name)
         case .tidy(let keys):
             tidy(keys)
         case .untidy(let changes):
@@ -763,6 +767,47 @@ final class AppController: NSObject, NSWindowDelegate, NSMenuItemValidation {
                 if let self { model.reportProblem(model.text.bodyFailed) }
             }
         }
+    }
+
+    private func rename(_ labels: [LabelRef], from old: String, to new: String) {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                for label in labels {
+                    let name = new + label.name.dropFirst(old.count)
+                    if !demo && !label.isLocal { try await provider(label.accountID).renameLabel(label.id, to: name) }
+                    try model.store.renameLabel(label, to: name)
+                }
+                model.labelRenamed(from: old, to: new)
+            } catch {
+                // What was renamed stays so; asking again does the rest, and only then the rules follow.
+                model.reload()
+                model.reportProblem(model.text.labelEditFailed(old, error.localizedDescription))
+            }
+        }
+    }
+
+    private func delete(_ labels: [LabelRef], name: String) {
+        let store = model.store
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                // First, or a sync in between would let a rule make the label again.
+                try store.switchOffRules(using: name)
+                for label in labels {
+                    if !demo && !label.isLocal { try await provider(label.accountID).deleteLabel(label.id) }
+                    try await Self.drop(label, in: store)
+                }
+                model.labelDeleted(name)
+            } catch {
+                model.reload()
+                model.reportProblem(model.text.labelEditFailed(name, error.localizedDescription))
+            }
+        }
+    }
+
+    private nonisolated static func drop(_ label: LabelRef, in store: MailStore) async throws {
+        try await Task.detached { while try store.dropLabel(label) {} }.value
     }
 
     /// In parts off the main thread: each holds the store for a moment only.

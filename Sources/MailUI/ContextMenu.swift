@@ -149,6 +149,12 @@ extension MailModel {
                 self?.newRule(filing: name, as: isFolder ? .folder : .label)
             },
         ])
+        if canEditLabel(name) {
+            b.menu.groups.append([
+                b.item(text.renameLabel + "…", "pencil") { [weak self] in self?.askRename(name) },
+                b.item(text.deleteLabel + "…", "trash", danger: true) { [weak self] in self?.askDelete(name) },
+            ])
+        }
         present(b)
     }
 

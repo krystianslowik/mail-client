@@ -8,6 +8,8 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     let field = NSTextField()
     private var rowViews: [NSView] = []
     private var shown = false
+    /// One list may follow another without a moment in between.
+    private var shownKind: Overlay?
     private var typedTime = false
 
     override var isFlipped: Bool { true }
@@ -42,7 +44,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     }
 
     func update() {
-        guard model.overlay != nil else {
+        guard let kind = model.overlay else {
             // What is typed next must not land in the hidden field.
             if let editor = field.currentEditor(), window?.firstResponder === editor { window?.makeFirstResponder(nil) }
             isHidden = true
@@ -53,10 +55,11 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         // Opened by the mouse it fades in; from the keyboard it is there to be typed into.
         if isHidden, case .fade(let duration) = MotionSettings.style(.overlay) { motionFadeIn(duration) }
         isHidden = false
-        if !shown || (model.customTime && !typedTime) {
+        if !shown || kind != shownKind || (model.customTime && !typedTime) {
             typedTime = model.customTime
             shown = true
-            field.stringValue = ""
+            shownKind = kind
+            field.stringValue = model.overlayQuery
             window?.makeFirstResponder(field)
         }
         field.placeholderString = model.overlayTitle
@@ -115,6 +118,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         }
         if rows.isEmpty {
             let hint = model.overlay == .snooze || model.overlay == .sendLater ? model.text.typeTime
+                : model.overlay == .renameLabel ? model.text.typeNewName
                 : model.overlay == .followUp ? model.text.typeDays : model.text.typeToCreate
             let empty = Canvas.drawing { bounds in
                 Draw.text(hint, in: bounds.insetBy(dx: 24, dy: 0),

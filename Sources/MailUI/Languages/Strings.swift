@@ -238,6 +238,19 @@ public protocol Strings: Sendable {
     var remindButton: String { get }
     var followUpsTitle: String { get }
     var looseEndsTitle: String { get }
+    var renameLabel: String { get }
+    var deleteLabel: String { get }
+    var keepLabel: String { get }
+    var deleteLabelForGood: String { get }
+    func renameTo(_ name: String) -> String
+    func labelTaken(_ name: String) -> String
+    func labelRenamed(_ name: String) -> String
+    func labelDeleted(_ name: String) -> String
+    func rulesGoOff(_ count: Int) -> String
+    func deleteLabelQuestion(_ name: String) -> String
+    func deleteLabelNote(_ threads: Int) -> String
+    var typeNewName: String { get }
+    func labelEditFailed(_ name: String, _ error: String) -> String
     var tidyTitle: String { get }
     var tidyKeeps: String { get }
     var olderThan: String { get }
