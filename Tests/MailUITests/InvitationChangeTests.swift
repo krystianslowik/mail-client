@@ -44,6 +44,16 @@ struct InvitationChangeTests {
         #expect(changes(try event(sequence: 1), [try event()]) == nil)
     }
 
+    @Test func aStrangerCannotUpdateAMeeting() throws {
+        let model = try model()
+        let message = try #require(model.messages.last), account = try #require(model.cursor?.accountID)
+        let event = try #require(model.calendarEvent(message, of: account))
+        #expect(model.eventChanges(event, of: message, in: account) != nil)
+        var forged = message
+        forged.participants[.from] = [Address(name: "Ola", email: "x@obcy.example")]
+        #expect(model.eventChanges(event, of: forged, in: account) == nil)
+    }
+
     @Test func guestsAreComparedUnlessHidden() throws {
         let new = try event(sequence: 1, guests: ["a@x.pl", "me@x.pl", "b@x.pl"])
         #expect(changes(new, [try event()])?.added.map(\.email) == ["b@x.pl"])

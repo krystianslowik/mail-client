@@ -320,7 +320,8 @@ final class RootView: NSView {
             }
         }
         // Over the list, clear of the rail and its settings button.
-        toast.frame = NSRect(x: card.frame.minX + 12, y: bounds.height - 68, width: 340, height: 48)
+        toast.frame = NSRect(x: card.frame.minX + 12, y: bounds.height - 68, width: toastWidth, height: 48)
+        toastButton?.setFrameOrigin(NSPoint(x: toastWidth - (toastButton?.frame.width ?? 0) - 10, y: 10))
     }
 
     private func style(_ moment: Motion.Moment) -> Motion.Style {
@@ -359,6 +360,12 @@ final class RootView: NSView {
         }
     }
 
+    private var toastWidth: CGFloat {
+        guard let current = model.toast else { return 340 }
+        let wanted = Draw.width(current.text, Theme.font(13)) + (current.canUndo ? 124 : 36)
+        return max(340, min(ceil(wanted), bounds.width - card.frame.minX - 24))
+    }
+
     private func updateToast() {
         guard model.toast != toastShown else { return }
         // Only its coming and going move; the countdown changes the text every second.
@@ -372,6 +379,8 @@ final class RootView: NSView {
             return
         }
         toast.isHidden = false
+        // Wide enough for what it says, such as the day that is still open.
+        toast.setFrameSize(NSSize(width: toastWidth, height: 48))
         toast.painter = { bounds in
             Draw.box(bounds, radius: 14, fill: Theme.line)
             Draw.box(bounds.insetBy(dx: 1, dy: 1), radius: 13, fill: Theme.panel)
@@ -380,7 +389,7 @@ final class RootView: NSView {
         }
         if current.canUndo {
             let button = Buttons.make(model.text.undo, key: "Z") { [model] in model.undo() }
-            button.frame.origin = NSPoint(x: 340 - button.frame.width - 10, y: 10)
+            button.frame.origin = NSPoint(x: toastWidth - button.frame.width - 10, y: 10)
             toast.addSubview(button)
             toastButton = button
         }

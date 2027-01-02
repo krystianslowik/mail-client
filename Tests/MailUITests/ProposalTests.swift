@@ -36,6 +36,20 @@ struct ProposalTests {
         #expect(h.model.composer?.draft.accountID == "projekt")
     }
 
+    @Test func itIsKnownAsWrittenByTheModelAlsoLater() throws {
+        let h = try harness()
+        h.model.openProposal()
+        let composer = try #require(h.model.composer)
+        _ = try h.model.store.saveDraft(composer.content)
+        h.model.closeComposer()
+        // Another was opened since, or the app was started again.
+        h.model.proposed = nil
+        h.model.editDraft(composer.draft.id)
+        let before = h.model.sends
+        h.model.send()
+        #expect(h.model.sends == before && h.model.composer != nil)
+    }
+
     @Test func unchangedItIsNotSentWithoutAQuestion() throws {
         let h = try harness()
         h.model.openProposal()

@@ -303,6 +303,30 @@ struct AIReadingTests {
         #expect(off.model.asked.isEmpty)
     }
 
+    @Test func aServiceThatIsDownCostsNoMailItsTries() async throws {
+        let s = try setup()
+        for id in ["1", "2", "3"] { try await s.arrive(id, body: "Czy to działa?") }
+        for _ in 0..<5 {
+            s.model.replies = Array(repeating: (404, "", ""), count: 9)
+            await #expect(throws: AIError.self) { try await s.runner.readNew(me, language: "Polski") }
+        }
+        s.model.replies = []
+        s.model.asked = []
+        s.model.text = answer("nothing")
+        _ = try await s.runner.readNew(me, language: "Polski")
+        #expect(s.model.asked.count == 3)
+    }
+
+    @Test func oneBadMailDoesNotHoldUpTheRest() async throws {
+        let s = try setup()
+        for id in ["1", "2", "3"] { try await s.arrive(id, body: "Czy to działa?") }
+        s.model.text = answer("nothing")
+        s.model.replies = [(400, "", "")]
+        #expect(try await s.runner.readNew(me, language: "Polski"))
+        #expect(s.model.asked.count == 3)
+        #expect(try s.store.unreadByModel(me, now: Date()).count == 1)
+    }
+
     @Test func advertisingIsNotSent() async throws {
         let s = try setup()
         try s.store.save(me, Message(id: "p", threadID: "p", date: Date(), subject: "Rabat", labelIDs: ["INBOX", "CATEGORY_PROMOTIONS"],
